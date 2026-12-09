@@ -1,0 +1,103 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QHash>
+#include <QSortFilterProxyModel>
+#include <QStringList>
+#include <QUrl>
+
+#include "gdtf.h"
+
+// The fixture types the user can place: every .gdtf in the library folder,
+// read on a worker thread. MVR files and GDTF Share downloads add theirs here.
+class Library : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(QString folder READ folder CONSTANT)
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+
+public:
+    enum Roles {
+        FileNameRole = Qt::UserRole + 1,
+        ManufacturerRole,
+        NameRole,
+        LabelRole,
+        ModesRole,      // [{ name, footprint }]
+        MovingRole,
+        WeightRole,
+        PowerRole,
+        BeamAngleRole,
+        HasThumbnailRole,
+        SearchRole,
+    };
+
+    // `folder` defaults to ~/.local/share/rigplan/library.
+    explicit Library(const QString &folder = QString(), QObject *parent = nullptr);
+
+    QString folder() const { return m_folder; }
+    bool loading() const { return m_pending > 0; }
+    int count() const { return int(m_types.size()); }
+    QString lastError() const { return m_lastError; }
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    // Reads every .gdtf in the folder again.
+    Q_INVOKABLE void reload();
+    // Copies .gdtf files into the library, then reads them. The originals are
+    // never changed. Returns how many were added.
+    Q_INVOKABLE int importFiles(const QList<QUrl> &urls);
+    // Stores bytes (from an MVR or a download) under `fileName`, unless a
+    // file of that name is already there, and reads it.
+    bool addData(const QString &fileName, const QByteArray &data, QString *error = nullptr);
+    // Reads one file synchronously; tests and the command line use it.
+    bool loadNow(const QString &path);
+
+    const GdtfType *type(const QString &fileName) const;
+    // The type to draw and total up for `fileName`. Files trimmed down by
+    // other software (Capture's, inside its MVRs) have no dimensions or beam;
+    // a complete file for the same fixture in the library stands in for them.
+    const GdtfType *visual(const QString &fileName) const;
+    Q_INVOKABLE QVariantMap info(const QString &fileName) const;
+    Q_INVOKABLE int rowOf(const QString &fileName) const;
+    QByteArray thumbnail(const QString &fileName, QString *format) const;
+
+signals:
+    void loadingChanged();
+    void countChanged();
+    void lastErrorChanged();
+    void typeAdded(const QString &fileName);
+
+private:
+    void insert(const GdtfType &type);
+    void loadAsync(const QStringList &paths);
+    void setError(const QString &message);
+
+    QString m_folder;
+    QList<GdtfType> m_types; // kept sorted by label
+    int m_pending = 0;
+    QString m_lastError;
+};
+
+// The library as the list shows it: filtered by what the user types.
+class LibraryFilter : public QSortFilterProxyModel {
+    Q_OBJECT
+    Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
+
+public:
+    explicit LibraryFilter(Library *library, QObject *parent = nullptr);
+    QString query() const { return m_query; }
+    void setQuery(const QString &query);
+    Q_INVOKABLE QString fileNameAt(int row) const;
+
+signals:
+    void queryChanged();
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
+
+private:
+    QString m_query;
+};

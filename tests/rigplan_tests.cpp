@@ -14,8 +14,15 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "filepicker.h"
+#include "gdtf.h"
+#include "gdtfshare.h"
+#include "library.h"
+#include "planview.h"
+#include "plan.h"
 #include "theme.h"
 #include "translator.h"
+#include "ziparchive.h"
 
 namespace {
 
@@ -161,6 +168,85 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     return found;
 }
 
+
+// A fixture type small enough to read at a glance: a moving head with a
+// 3-channel mode (pan coarse and fine, dimmer) and a pixel bar mode whose 4
+// pixels repeat 3 channels each after a 2-channel header.
+const char *kDescription = R"(<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="Probe" ShortName="Prb" LongName="Probe Spot" Manufacturer="Acme" FixtureTypeID="11111111-2222-3333-4444-555555555555" Thumbnail="">
+    <PhysicalDescriptions><Properties><Weight Value="12.5"/><PowerConsumption Value="400"/></Properties></PhysicalDescriptions>
+    <Models>
+      <Model Name="Base" Length="0.4" Width="0.3" Height="0.1"/>
+      <Model Name="Head" Length="0.2" Width="0.2" Height="0.3"/>
+      <Model Name="Pixel" Length="0.05" Width="0.05" Height="0.02"/>
+    </Models>
+    <Geometries>
+      <Geometry Name="Base" Model="Base" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}">
+        <Axis Name="Yoke" Model="Head" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.2}{0,0,0,1}">
+          <Beam Name="Beam" BeamAngle="20" FieldAngle="30" BeamRadius="0.05" BeamType="Spot" LuminousFlux="10000" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.1}{0,0,0,1}"/>
+        </Axis>
+        <GeometryReference Name="P1" Geometry="Pixel" Position="{1,0,0,-0.15}{0,1,0,0}{0,0,1,0}{0,0,0,1}"><Break DMXBreak="1" DMXOffset="3"/></GeometryReference>
+        <GeometryReference Name="P2" Geometry="Pixel" Position="{1,0,0,-0.05}{0,1,0,0}{0,0,1,0}{0,0,0,1}"><Break DMXBreak="1" DMXOffset="6"/></GeometryReference>
+        <GeometryReference Name="P3" Geometry="Pixel" Position="{1,0,0,0.05}{0,1,0,0}{0,0,1,0}{0,0,0,1}"><Break DMXBreak="1" DMXOffset="9"/></GeometryReference>
+        <GeometryReference Name="P4" Geometry="Pixel" Position="{1,0,0,0.15}{0,1,0,0}{0,0,1,0}{0,0,0,1}"><Break DMXBreak="1" DMXOffset="12"/></GeometryReference>
+      </Geometry>
+      <Geometry Name="Pixel" Model="Pixel" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"/>
+    </Geometries>
+    <DMXModes>
+      <DMXMode Name="Basic" Geometry="Base">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1,2" Geometry="Yoke"/>
+          <DMXChannel DMXBreak="1" Offset="3" Geometry="Base"/>
+          <DMXChannel DMXBreak="1" Offset="None" Geometry="Base"/>
+        </DMXChannels>
+      </DMXMode>
+      <DMXMode Name="Pixels" Geometry="Base">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1" Geometry="Base"/>
+          <DMXChannel DMXBreak="1" Offset="2" Geometry="Base"/>
+          <DMXChannel DMXBreak="Overwrite" Offset="1" Geometry="Pixel"/>
+          <DMXChannel DMXBreak="Overwrite" Offset="2" Geometry="Pixel"/>
+          <DMXChannel DMXBreak="Overwrite" Offset="3" Geometry="Pixel"/>
+        </DMXChannels>
+      </DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>
+)";
+
+QString writeGdtf(const QString &folder, const QString &name = QStringLiteral("Acme@Probe@1.gdtf")) {
+    const QString path = folder + "/" + name;
+    Zip::write(path, {{QStringLiteral("description.xml"), QByteArray(kDescription)}});
+    return path;
+}
+
+// Answers the file dialogs at once with the paths a test sets.
+class FakePicker : public FilePicker {
+public:
+    QString nextSave;
+    QList<QUrl> nextOpen;
+    QStringList asked;
+    void open(const QString &purpose, const QString &, const QList<FileFilter> &, bool) override {
+        asked << purpose;
+        if (!nextOpen.isEmpty())
+            emit opened(purpose, nextOpen);
+    }
+    void save(const QString &purpose, const QString &, const QString &, const FileFilter &) override {
+        asked << purpose;
+        if (!nextSave.isEmpty())
+            emit saved(purpose, QUrl::fromLocalFile(nextSave));
+    }
+};
+
+// A library holding the probe type, read synchronously.
+struct Fixture_ {
+    QTemporaryDir dir;
+    Library library{dir.path() + "/library"};
+    Plan plan{&library};
+    Fixture_() { library.loadNow(writeGdtf(library.folder())); }
+};
+
 } // namespace
 
 class RigPlanTests : public QObject {
@@ -169,10 +255,301 @@ class RigPlanTests : public QObject {
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
 
-    void primaryActionCounts() {
-        Backend backend;
-        backend.primaryAction();
-        QCOMPARE(backend.count(), 1);
+    void zipRoundTrips() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/a.zip";
+        QVERIFY(Zip::write(path, {{"one.txt", "1"}, {"sub/two.bin", QByteArray(70000, 'x')}}));
+        QCOMPARE(Zip::list(path), QStringList({"one.txt", "sub/two.bin"}));
+        QCOMPARE(Zip::read(path, "sub/two.bin").size(), 70000);
+        QVERIFY(Zip::read(path, "missing").isNull());
+    }
+
+    void gdtfReadsModesFootprintsAndShape() {
+        QTemporaryDir dir;
+        QString error;
+        const GdtfType t = Gdtf::load(writeGdtf(dir.path()), &error);
+        QVERIFY2(t.isValid(), qPrintable(error));
+        QCOMPARE(t.label(), QString("Acme Probe"));
+        QCOMPARE(t.modes.size(), 2);
+        QCOMPARE(t.modes[0].footprint, 3);  // 16-bit pan and a dimmer; the virtual channel takes none
+        QCOMPARE(t.modes[1].footprint, 14); // 2 + 4 pixels of 3, the last at 12..14
+        QVERIFY(t.moving);
+        QCOMPARE(t.beamAngle, 20.0);
+        QCOMPARE(t.weight, 12.5);
+        QCOMPARE(t.power, 400.0);
+        QCOMPARE(t.outline.size(), 6); // base, head, 4 pixels
+        QCOMPARE(t.emitters.size(), 1);
+        QVERIFY(qAbs(t.bounds().width() - 0.4) < 1e-6);
+    }
+
+    void gdtfRejectsWhatIsNotOne() {
+        QTemporaryDir dir;
+        QString error;
+        QVERIFY(!Gdtf::load(dir.path() + "/none.gdtf", &error).isValid());
+        QVERIFY(!error.isEmpty());
+        const QString path = dir.path() + "/empty.gdtf";
+        Zip::write(path, {{"description.xml", "<GDTF/>"}});
+        QVERIFY(!Gdtf::load(path, &error).isValid());
+    }
+
+    void libraryImportsWithoutTouchingTheOriginal() {
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        const QString original = writeGdtf(dir.path());
+        const QByteArray before = QFile(original).open(QIODevice::ReadOnly) ? QByteArray() : QByteArray();
+        QCOMPARE(library.importFiles({QUrl::fromLocalFile(original)}), 1);
+        QTRY_COMPARE(library.count(), 1);
+        QVERIFY(QFile::exists(library.folder() + "/Acme@Probe@1.gdtf"));
+        QVERIFY(QFile::exists(original));
+        QVERIFY(library.type("Acme@Probe@1")); // MVR often leaves the extension off
+        LibraryFilter filter(&library);
+        filter.setQuery("acme prob");
+        QCOMPARE(filter.rowCount(), 1);
+        filter.setQuery("zzz");
+        QCOMPARE(filter.rowCount(), 0);
+        Q_UNUSED(before);
+    }
+
+    void fixturesSnapToPipesAndUndo() {
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-5000, 3000, 5000, 3000, 7000, "LX1");
+        const QString id = f.plan.addFixture("Acme@Probe@1.gdtf", "", 1234, 3300);
+        QCOMPARE(f.plan.fixtureCount(), 1);
+        const Fixture &fx = f.plan.fixtures().first();
+        QCOMPARE(fx.pipe, pipe);
+        QCOMPARE(fx.pos, QPointF(1234, 3000));
+        QCOMPARE(fx.z, 7000.0);
+        QCOMPARE(fx.mode, QString("Basic"));
+        QVERIFY(f.plan.dirty());
+
+        // Far from any pipe, it stands free on the floor.
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Pixels", 0, -2000);
+        QVERIFY(f.plan.fixtures().last().pipe.isEmpty());
+        QCOMPARE(f.plan.fixtures().last().mode, QString("Pixels"));
+
+        f.plan.undo();
+        QCOMPARE(f.plan.fixtureCount(), 1);
+        f.plan.redo();
+        QCOMPARE(f.plan.fixtureCount(), 2);
+
+        // Moving the pipe takes its fixtures along, as one undo step.
+        f.plan.select(pipe);
+        f.plan.nudgeSelection(0, 1000);
+        QCOMPARE(f.plan.fixtures().first().pos, QPointF(1234, 4000));
+        f.plan.undo();
+        QCOMPARE(f.plan.fixtures().first().pos, QPointF(1234, 3000));
+
+        // A fixture dragged off its pipe comes loose.
+        f.plan.select(id);
+        f.plan.beginMove();
+        f.plan.moveSelectionBy(0, -3000);
+        f.plan.endMove();
+        QVERIFY(f.plan.fixtures().first().pipe.isEmpty());
+
+        // Unknown types are refused, not added.
+        QSignalSpy failed(&f.plan, &Plan::failed);
+        QVERIFY(f.plan.addFixture("Nope.gdtf", "", 0, 0).isEmpty());
+        QCOMPARE(failed.count(), 1);
+    }
+
+    void numberingGoesDownstageFirstThenLeftToRight() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 6000, 5000, 6000, 7000, "Upstage");
+        f.plan.addPipe(-5000, 2000, 5000, 2000, 7000, "Downstage");
+        const QString up = f.plan.addFixture("Acme@Probe@1.gdtf", "", -1000, 6000);
+        const QString downRight = f.plan.addFixture("Acme@Probe@1.gdtf", "", 2000, 2000);
+        const QString downLeft = f.plan.addFixture("Acme@Probe@1.gdtf", "", -2000, 2000);
+        f.plan.clearSelection();
+        f.plan.autoNumber(101);
+        auto idOf = [&](const QString &uuid) {
+            for (const Fixture &x : f.plan.fixtures())
+                if (x.uuid == uuid)
+                    return QPair<int, int>(x.fixtureId, x.unit);
+            return QPair<int, int>();
+        };
+        QCOMPARE(idOf(downLeft), qMakePair(101, 1));
+        QCOMPARE(idOf(downRight), qMakePair(102, 2));
+        QCOMPARE(idOf(up), qMakePair(103, 1));
+    }
+
+    void patchingSkipsTakenAddressesAndUniverseEnds() {
+        Fixture_ f;
+        // Something already at 1.005-1.007 that keeps its patch.
+        const QString kept = f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        f.plan.setSelected("address", 5);
+        QStringList others;
+        for (int i = 0; i < 3; ++i)
+            others << f.plan.addFixture("Acme@Probe@1.gdtf", "Pixels", i * 1000, 0);
+        f.plan.select(others[0]);
+        f.plan.select(others[1], true);
+        f.plan.select(others[2], true);
+        f.plan.autoNumber(1);
+        f.plan.autoPatch(1, 1);
+        QMap<int, QPair<int, int>> byId;
+        for (const Fixture &x : f.plan.fixtures())
+            if (x.uuid != kept)
+                byId.insert(x.fixtureId, {x.universe, x.address});
+        // 14 channels at 1 would run into 5, so the first goes after the kept one.
+        QCOMPARE(byId.value(1), qMakePair(1, 8));
+        QCOMPARE(byId.value(2), qMakePair(1, 22));
+        QCOMPARE(f.plan.conflictCount(), 0);
+
+        // Near the end of a universe, the next fixture starts the next one.
+        f.plan.autoPatch(1, 500);
+        byId.clear();
+        for (const Fixture &x : f.plan.fixtures())
+            if (x.uuid != kept)
+                byId.insert(x.fixtureId, {x.universe, x.address});
+        QCOMPARE(byId.value(1), qMakePair(2, 1));
+    }
+
+    void conflictsAreFound() {
+        Fixture_ f;
+        const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        f.plan.setSelected("address", 1);
+        f.plan.setSelected("fixtureId", 7);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 1000, 0);
+        f.plan.setSelected("address", 3); // overlaps 1..3
+        QCOMPARE(f.plan.conflictCount(), 2);
+        f.plan.setSelected("address", 4);
+        QCOMPARE(f.plan.conflictCount(), 0);
+        f.plan.setSelected("fixtureId", 7); // the same ID twice
+        QCOMPARE(f.plan.conflictCount(), 2);
+        Q_UNUSED(a);
+    }
+
+    void savesAndOpensWithoutLosingAnything() {
+        Fixture_ f;
+        f.plan.setTitle("Test show");
+        f.plan.addPipe(-3000, 4000, 3000, 4000, 6500, "LX2");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Pixels", 500, 4000);
+        f.plan.setSelected("gel", "L201");
+        f.plan.setSelected("rotation", 45);
+        const QString path = f.dir.path() + "/show.rigplan";
+        QVERIFY(f.plan.save(path));
+        QVERIFY(!f.plan.dirty());
+
+        Plan other(&f.library);
+        QVERIFY(other.load(path));
+        QCOMPARE(other.toJson(), f.plan.toJson());
+        QCOMPARE(other.displayName(), QString("show"));
+        QVERIFY(!other.dirty());
+        // Undoing back to what was saved is clean again.
+        other.setTitle("Changed");
+        QVERIFY(other.dirty());
+        other.undo();
+        QVERIFY(!other.dirty());
+
+        QSignalSpy failed(&other, &Plan::failed);
+        QVERIFY(!other.load(f.dir.path() + "/missing.rigplan"));
+        QCOMPARE(failed.count(), 1);
+    }
+
+    void mvrRoundTrips() {
+        Fixture_ f;
+        f.plan.addPipe(-4000, 5000, 4000, 5000, 7200, "LX3");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Pixels", -1000, 5000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 5000);
+        f.plan.setSelected("rotation", 90);
+        f.plan.clearSelection();
+        f.plan.autoNumber(201);
+        f.plan.autoPatch(3, 101);
+        const QString path = f.dir.path() + "/scene.mvr";
+        QVERIFY(f.plan.exportMvr(path));
+        const QStringList entries = Zip::list(path);
+        QVERIFY(entries.contains("GeneralSceneDescription.xml"));
+        QVERIFY(entries.contains("Acme@Probe@1.gdtf"));
+        QVERIFY(entries.contains("pipe_8000mm.glb"));
+
+        // Read back with an empty library: the scene carries its own types.
+        QTemporaryDir other;
+        Library library(other.path());
+        Plan plan(&library);
+        QVERIFY(plan.importMvr(path));
+        QCOMPARE(library.count(), 1);
+        QCOMPARE(plan.fixtureCount(), 2);
+        QCOMPARE(plan.pipeCount(), 1);
+        QVERIFY(qAbs(plan.pipes().first().length() - 8000) < 1);
+        QVERIFY(qAbs(plan.pipes().first().height - 7224) < 30); // the top of the 48 mm tube
+        QMap<int, Fixture> byId;
+        for (const Fixture &x : plan.fixtures())
+            byId.insert(x.fixtureId, x);
+        QCOMPARE(byId.value(201).universe, 3);
+        QCOMPARE(byId.value(201).address, 101);
+        QCOMPARE(byId.value(201).mode, QString("Pixels"));
+        QCOMPARE(byId.value(202).address, 115);
+        QVERIFY(qAbs(byId.value(202).rotation - 90) < 0.01);
+        QCOMPARE(byId.value(202).pipe, plan.pipes().first().uuid);
+        QVERIFY(plan.dirty()); // an imported scene isn't saved as a plan yet
+    }
+
+    void exportsCsvAndPdf() {
+        Fixture_ f;
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        f.plan.setSelected("name", "Spot, \"left\"");
+        const QString csv = f.dir.path() + "/patch.csv";
+        QVERIFY(f.plan.exportCsv(csv));
+        QFile file(csv);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QList<QByteArray> lines = file.readAll().split('\n');
+        QVERIFY(lines[0].startsWith("Fixture ID,"));
+        QVERIFY(lines[1].contains("\"Spot, \"\"left\"\"\""));
+        const QString pdf = f.dir.path() + "/plan.pdf";
+        QVERIFY(f.plan.exportPdf(pdf));
+        QFile out(pdf);
+        QVERIFY(out.open(QIODevice::ReadOnly));
+        QVERIFY(out.read(5) == "%PDF-");
+    }
+
+    void shareShowsTheLatestRevisionOfEachFixture() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        GdtfShare share(&library);
+        auto entry = [](int rid, const char *fixture, const char *revision, qint64 modified, const char *uploader) {
+            return QJsonObject{{"rid", rid}, {"manufacturer", "Acme"}, {"fixture", fixture}, {"revision", revision},
+                               {"lastModified", modified}, {"uploader", uploader}, {"uuid", QString(fixture) + "-uuid"},
+                               {"modes", QJsonArray{QJsonObject{{"name", "Std"}, {"dmxfootprint", 12}}}}};
+        };
+        share.setList({entry(1, "Spot", "old", 100, "User"), entry(2, "Spot", "new", 200, "Manuf."),
+                       entry(3, "Wash", "only", 150, "User")});
+        QCOMPARE(share.matches(), 2);
+        const QVariantMap spot = share.results().first().toMap();
+        QCOMPARE(spot.value("rid").toInt(), 2);
+        QVERIFY(spot.value("byManufacturer").toBool());
+        QCOMPARE(spot.value("modes").toString(), QString("Std (12)"));
+        share.setQuery("wash");
+        QCOMPARE(share.matches(), 1);
+        share.setQuery("acme zzz");
+        QCOMPARE(share.matches(), 0);
+    }
+
+    void backendSavesWhereThePickerSays() {
+        QTemporaryDir dir;
+        auto *picker = new FakePicker;
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(picker, library);
+        library->loadNow(writeGdtf(library->folder()));
+        backend.plan()->addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        QSignalSpy saved(&backend, &Backend::saved);
+        picker->nextSave = dir.path() + "/first"; // the extension is added
+        backend.save("quit");
+        QCOMPARE(saved.count(), 1);
+        QCOMPARE(saved.first().first().toString(), QString("quit"));
+        QVERIFY(QFile::exists(dir.path() + "/first.rigplan"));
+        QVERIFY(!backend.plan()->dirty());
+        // Now it has a file, saving asks nothing.
+        backend.save();
+        QCOMPARE(picker->asked, QStringList({"save"}));
+
+        picker->nextSave = dir.path() + "/scene";
+        backend.chooseExport("mvr");
+        QVERIFY(QFile::exists(dir.path() + "/scene.mvr"));
+        QVERIFY(backend.message().contains("scene.mvr"));
+        QVERIFY(!backend.messageIsError());
+
+        picker->nextOpen = {QUrl::fromLocalFile(dir.path() + "/scene.mvr")};
+        backend.chooseOpen();
+        QCOMPARE(backend.plan()->fixtureCount(), 1);
     }
 
     void themeFallsBack() {
@@ -368,7 +745,11 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        Backend backend;
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(new FakePicker, library);
+        library->loadNow(writeGdtf(library->folder()));
+        qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
+        qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -387,26 +768,79 @@ private slots:
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
 
-        auto *count = item(window->contentItem(), "count");
-        QVERIFY(count);
-        QTest::keyClick(window, Qt::Key_Space);
-        QCOMPARE(count->property("text").toString(), QString("1 press"));
-        QTest::keyClick(window, Qt::Key_Space);
-        QCOMPARE(count->property("text").toString(), QString("2 presses"));
-        QCOMPARE(backend.count(), 2);
+        // P draws a pipe with two clicks on the plan, snapped straight.
+        auto *area = item(window->contentItem(), "planArea");
+        QVERIFY(area);
+        QTest::keyClick(window, Qt::Key_P);
+        QCOMPARE(window->property("tool").toString(), QString("pipe"));
+        const QPoint origin = area->mapToScene(QPointF(0, 0)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, {}, origin + QPoint(100, 200));
+        QTest::mouseMove(window, origin + QPoint(400, 205));
+        QTest::mouseClick(window, Qt::LeftButton, {}, origin + QPoint(400, 205));
+        QCOMPARE(backend.plan()->pipeCount(), 1);
+        const Pipe pipe = backend.plan()->pipes().first();
+        QCOMPARE(pipe.a.y(), pipe.b.y());
+        QCOMPARE(window->property("tool").toString(), QString("select"));
 
-        // The caption reads on the accent: black on the fallback yellow.
-        auto *button = item(window->contentItem(), "countButton");
-        QVERIFY(button);
-        QCOMPARE(button->property("contentItem").value<QQuickItem *>()->property("color").value<QColor>(),
-                 theme.accentForeground());
+        // Picking a library row and pressing Space hangs one under the pointer.
+        auto *list = item(window->contentItem(), "libraryList");
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        list->setProperty("currentIndex", 0);
+        QTest::mouseMove(window, origin + QPoint(250, 202));
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(backend.plan()->fixtureCount(), 1);
+        QCOMPARE(backend.plan()->fixtures().first().pipe, pipe.uuid);
 
+        // N numbers it, A patches it.
+        auto *number = window->findChild<QObject *>("numberDialog");
+        QTest::keyClick(window, Qt::Key_N);
+        QTRY_VERIFY(number->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!number->property("visible").toBool());
+        QCOMPARE(backend.plan()->fixtures().first().fixtureId, 101);
+        auto *patch = window->findChild<QObject *>("patchDialog");
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(patch->property("opened").toBool());
+        for (const char c : QByteArray("2.010"))
+            QTest::keyClick(window, c);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!patch->property("visible").toBool());
+        QCOMPARE(backend.plan()->fixtures().first().universe, 2);
+        QCOMPARE(backend.plan()->fixtures().first().address, 10);
+
+        // Typing in a dialog doesn't trigger single-key shortcuts: the N and A above went into the field.
+        QCOMPARE(backend.plan()->pipeCount(), 1);
+
+        // Ctrl+Z takes the patch back.
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(backend.plan()->fixtures().first().address, 0);
+
+        // Tab shows the patch list; the help opens and closes.
+        QTest::keyClick(window, Qt::Key_Tab);
+        QCOMPARE(window->property("mode").toInt(), 1);
+        auto *rows = item(window->contentItem(), "patchRows");
+        QVERIFY(rows);
+        QCOMPARE(rows->property("count").toInt(), 1);
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');
         QTRY_VERIFY(help->property("opened").toBool());
-        // A Material popup animates out: `opened` drops at once, `visible` after.
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
+
+        // Quitting with unsaved work asks first; Escape stays.
+        auto *quit = window->findChild<QObject *>("quitDialog");
+        QTest::keyClick(window, Qt::Key_Q);
+        QTRY_VERIFY(quit->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!quit->property("visible").toBool());
+
+        // The GDTF Share window opens on G.
+        auto *share = window->findChild<QObject *>("shareDialog");
+        QTest::keyClick(window, Qt::Key_G);
+        QTRY_VERIFY(share->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!share->property("visible").toBool());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

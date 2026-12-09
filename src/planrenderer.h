@@ -1,0 +1,46 @@
+#pragma once
+
+#include <QColor>
+#include <QPointF>
+#include <QRectF>
+#include <QString>
+#include <QTransform>
+
+class QPainter;
+class Plan;
+struct GdtfType;
+
+// How the plan is drawn: the window passes the theme's colors, the PDF
+// passes ink on paper.
+struct PlanStyle {
+    QColor background = Qt::white;
+    QColor ink = Qt::black;
+    QColor muted = QColor(140, 140, 140);
+    QColor grid = QColor(225, 225, 225);
+    QColor accent = QColor(0, 120, 215);
+    QColor accentInk = Qt::white;
+    QColor conflict = QColor(210, 40, 40);
+    QColor symbolFill = QColor(245, 245, 245);
+    double labelPx = 12;   // text size for labels, in device pixels
+    double lineWidth = 1;  // in device pixels
+    bool showGrid = true;
+    bool showSelection = true;
+    bool showPatch = true;
+};
+
+namespace PlanRenderer {
+
+// Plan millimetres to device pixels, with `pxPerMeter` and the plan point
+// `center` in the middle of `viewport`. Y goes up the plan (upstage) and
+// down the screen.
+QTransform transform(const QRectF &viewport, const QPointF &center, double pxPerMeter);
+
+void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
+           const PlanStyle &style);
+
+// One fixture type's symbol, centered on `at` in device pixels, for a
+// legend or a placement preview.
+void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, double pxPerMeter,
+                 double rotation, const QColor &fill, const QColor &ink, double lineWidth);
+
+} // namespace PlanRenderer

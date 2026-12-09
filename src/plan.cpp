@@ -1,0 +1,1010 @@
+#include "plan.h"
+
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLineF>
+#include <QSaveFile>
+#include <QSet>
+#include <QUuid>
+#include <QFile>
+
+#include <algorithm>
+#include <cmath>
+
+#include "library.h"
+#include "mvr.h"
+
+namespace {
+constexpr int kUndoLimit = 200;
+// How far from a pipe, in millimetres, a fixture still snaps onto it.
+constexpr double kSnap = 600;
+
+QString newUuid() {
+    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+}
+
+double distanceToSegment(const QPointF &p, const QPointF &a, const QPointF &b, QPointF *closest) {
+    const QPointF ab = b - a;
+    const double len2 = QPointF::dotProduct(ab, ab);
+    double t = len2 > 0 ? QPointF::dotProduct(p - a, ab) / len2 : 0;
+    t = std::clamp(t, 0.0, 1.0);
+    const QPointF c = a + ab * t;
+    if (closest)
+        *closest = c;
+    return QLineF(p, c).length();
+}
+
+QPointF rotated(const QPointF &p, const QPointF &around, double degrees) {
+    const double r = qDegreesToRadians(degrees);
+    const QPointF d = p - around;
+    return around + QPointF(d.x() * std::cos(r) - d.y() * std::sin(r), d.x() * std::sin(r) + d.y() * std::cos(r));
+}
+} // namespace
+
+double Pipe::length() const {
+    return QLineF(a, b).length();
+}
+
+Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(library) {
+    m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    updateRows();
+    updateSelectionInfo();
+    // A type arriving in the library changes footprints and the patch's conflicts.
+    if (m_library)
+        connect(m_library, &Library::typeAdded, this, [this] {
+            updateRows();
+            updateSelectionInfo();
+            ++m_revision;
+            emit changed();
+        });
+}
+
+void Plan::fail(const QString &message) {
+    emit failed(message);
+}
+
+QString Plan::displayName() const {
+    if (!m_filePath.isEmpty())
+        return QFileInfo(m_filePath).completeBaseName();
+    return m_title.isEmpty() ? tr("Untitled plan") : m_title;
+}
+
+bool Plan::dirty() const {
+    return QJsonDocument(toJson()).toJson(QJsonDocument::Compact) != m_saved;
+}
+
+void Plan::setTitle(const QString &title) {
+    if (title == m_title)
+        return;
+    checkpoint();
+    m_title = title;
+    commit();
+    emit filePathChanged();
+}
+
+void Plan::setVenue(const QString &venue) {
+    if (venue == m_venue)
+        return;
+    checkpoint();
+    m_venue = venue;
+    commit();
+}
+
+int Plan::footprint(const Fixture &f) const {
+    if (!m_library)
+        return 1;
+    const GdtfType *t = m_library->type(f.type);
+    if (!t)
+        return 1;
+    const int i = t->modeIndex(f.mode);
+    return i >= 0 ? std::max(1, t->modes[i].footprint) : 1;
+}
+
+const Pipe *Plan::pipe(const QString &uuid) const {
+    for (const Pipe &p : m_pipes)
+        if (p.uuid == uuid)
+            return &p;
+    return nullptr;
+}
+
+Pipe *Plan::pipeMut(const QString &uuid) {
+    for (Pipe &p : m_pipes)
+        if (p.uuid == uuid)
+            return &p;
+    return nullptr;
+}
+
+Fixture *Plan::fixture(const QString &uuid) {
+    for (Fixture &f : m_fixtures)
+        if (f.uuid == uuid)
+            return &f;
+    return nullptr;
+}
+
+QList<Fixture *> Plan::selectedFixtures() {
+    QList<Fixture *> list;
+    for (Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid))
+            list.append(&f);
+    return list;
+}
+
+QList<Fixture *> Plan::fixturesInScope() {
+    QList<Fixture *> list = selectedFixtures();
+    if (list.isEmpty())
+        for (Fixture &f : m_fixtures)
+            list.append(&f);
+    return list;
+}
+
+QRectF Plan::extent() const {
+    QRectF r;
+    auto add = [&r](const QRectF &box) { r = r.isNull() ? box : r.united(box); };
+    for (const Pipe &p : m_pipes)
+        add(QRectF(p.a, p.b).normalized().adjusted(-200, -200, 200, 200));
+    for (const Fixture &f : m_fixtures)
+        add(QRectF(f.pos - QPointF(400, 400), QSizeF(800, 800)));
+    if (r.isNull())
+        r = QRectF(-6000, -2000, 12000, 10000);
+    return r;
+}
+
+// ---------------------------------------------------------------- undo
+
+void Plan::checkpoint() {
+    m_undo.append(QJsonDocument(toJson()).toJson(QJsonDocument::Compact));
+    if (m_undo.size() > kUndoLimit)
+        m_undo.removeFirst();
+    m_redo.clear();
+}
+
+void Plan::commit() {
+    ++m_revision;
+    updateRows();
+    updateSelectionInfo();
+    emit changed();
+}
+
+void Plan::restore(const QByteArray &state) {
+    fromJson(QJsonDocument::fromJson(state).object());
+    // Keep only the selected items that still exist.
+    QStringList kept;
+    for (const QString &uuid : std::as_const(m_selection))
+        if (pipe(uuid) || fixture(uuid))
+            kept.append(uuid);
+    if (kept != m_selection) {
+        m_selection = kept;
+        emit selectionChanged();
+    }
+    commit();
+}
+
+void Plan::undo() {
+    if (m_undo.isEmpty())
+        return;
+    m_redo.append(QJsonDocument(toJson()).toJson(QJsonDocument::Compact));
+    restore(m_undo.takeLast());
+}
+
+void Plan::redo() {
+    if (m_redo.isEmpty())
+        return;
+    m_undo.append(QJsonDocument(toJson()).toJson(QJsonDocument::Compact));
+    restore(m_redo.takeLast());
+}
+
+// ---------------------------------------------------------------- editing
+
+QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe) const {
+    QString best;
+    double bestDistance = tolerance;
+    for (const Pipe &pipe : m_pipes) {
+        QPointF c;
+        const double d = distanceToSegment(p, pipe.a, pipe.b, &c);
+        if (d <= bestDistance) {
+            bestDistance = d;
+            best = pipe.uuid;
+            if (onPipe)
+                *onPipe = c;
+        }
+    }
+    return best;
+}
+
+void Plan::attachToPipe(Fixture &f, double tolerance) {
+    QPointF on;
+    const QString uuid = snapToPipe(f.pos, tolerance, &on);
+    if (uuid.isEmpty()) {
+        f.pipe.clear();
+        return;
+    }
+    const Pipe *p = pipe(uuid);
+    f.pipe = uuid;
+    f.pos = on;
+    f.z = p->height;
+}
+
+QString Plan::addPipe(double x1, double y1, double x2, double y2, double height, const QString &name) {
+    checkpoint();
+    Pipe p;
+    p.uuid = newUuid();
+    p.a = QPointF(x1, y1);
+    p.b = QPointF(x2, y2);
+    p.height = height > 0 ? height : 6000;
+    p.name = name.isEmpty() ? tr("LX %1").arg(m_pipes.size() + 1) : name;
+    m_pipes.append(p);
+    m_selection = {p.uuid};
+    emit selectionChanged();
+    commit();
+    return p.uuid;
+}
+
+QString Plan::addFixture(const QString &type, const QString &mode, double x, double y) {
+    const GdtfType *t = m_library ? m_library->type(type) : nullptr;
+    if (!t) {
+        fail(tr("%1 is not in the library").arg(type));
+        return {};
+    }
+    checkpoint();
+    Fixture f;
+    f.uuid = newUuid();
+    f.type = t->fileName;
+    f.mode = t->modeIndex(mode) >= 0 ? mode : (t->modes.isEmpty() ? QString() : t->modes.first().name);
+    f.name = t->shortName.isEmpty() ? t->name : t->shortName;
+    f.pos = QPointF(x, y);
+    attachToPipe(f, kSnap);
+    if (f.pipe.isEmpty())
+        f.z = 0;
+    m_fixtures.append(f);
+    m_selection = {f.uuid};
+    emit selectionChanged();
+    commit();
+    return f.uuid;
+}
+
+void Plan::deleteSelection() {
+    if (m_selection.isEmpty())
+        return;
+    checkpoint();
+    const QSet<QString> gone(m_selection.cbegin(), m_selection.cend());
+    m_pipes.removeIf([&](const Pipe &p) { return gone.contains(p.uuid); });
+    m_fixtures.removeIf([&](const Fixture &f) { return gone.contains(f.uuid); });
+    // Fixtures left on a deleted pipe stay where they were, unattached.
+    for (Fixture &f : m_fixtures)
+        if (gone.contains(f.pipe))
+            f.pipe.clear();
+    m_selection.clear();
+    emit selectionChanged();
+    commit();
+}
+
+void Plan::duplicateSelection() {
+    if (m_selection.isEmpty())
+        return;
+    checkpoint();
+    const QPointF offset(500, -500);
+    QStringList copies;
+    QHash<QString, QString> pipeCopies;
+    for (const Pipe &p : QList<Pipe>(m_pipes)) {
+        if (!m_selection.contains(p.uuid))
+            continue;
+        Pipe c = p;
+        c.uuid = newUuid();
+        c.a += offset;
+        c.b += offset;
+        c.name = p.name + QStringLiteral(" ") + tr("copy");
+        pipeCopies.insert(p.uuid, c.uuid);
+        m_pipes.append(c);
+        copies.append(c.uuid);
+    }
+    for (const Fixture &f : QList<Fixture>(m_fixtures)) {
+        const bool onCopiedPipe = pipeCopies.contains(f.pipe);
+        if (!m_selection.contains(f.uuid) && !onCopiedPipe)
+            continue;
+        Fixture c = f;
+        c.uuid = newUuid();
+        c.pos += offset;
+        c.address = 0;
+        c.fixtureId = 0;
+        c.pipe = pipeCopies.value(f.pipe);
+        if (c.pipe.isEmpty())
+            attachToPipe(c, kSnap);
+        m_fixtures.append(c);
+        copies.append(c.uuid);
+    }
+    m_selection = copies;
+    emit selectionChanged();
+    commit();
+}
+
+void Plan::rotateSelection(double degrees) {
+    if (m_selection.isEmpty())
+        return;
+    checkpoint();
+    for (Pipe &p : m_pipes) {
+        if (!m_selection.contains(p.uuid))
+            continue;
+        const QPointF c = p.center();
+        p.a = rotated(p.a, c, degrees);
+        p.b = rotated(p.b, c, degrees);
+        for (Fixture &f : m_fixtures)
+            if (f.pipe == p.uuid && !m_selection.contains(f.uuid)) {
+                f.pos = rotated(f.pos, c, degrees);
+                f.rotation = std::fmod(f.rotation + degrees + 360, 360);
+            }
+    }
+    for (Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid))
+            f.rotation = std::fmod(f.rotation + degrees + 360, 360);
+    commit();
+}
+
+void Plan::setSelected(const QString &key, const QVariant &value) {
+    if (m_selection.isEmpty())
+        return;
+    checkpoint();
+    const QByteArray before = m_undo.last();
+    for (Fixture *f : selectedFixtures()) {
+        if (key == QLatin1String("name")) f->name = value.toString();
+        else if (key == QLatin1String("mode")) f->mode = value.toString();
+        else if (key == QLatin1String("fixtureId")) f->fixtureId = std::max(0, value.toInt());
+        else if (key == QLatin1String("unit")) f->unit = std::max(0, value.toInt());
+        else if (key == QLatin1String("universe")) f->universe = std::clamp(value.toInt(), 1, 63999);
+        else if (key == QLatin1String("address")) f->address = std::clamp(value.toInt(), 0, 512);
+        else if (key == QLatin1String("z")) f->z = value.toDouble();
+        else if (key == QLatin1String("rotation")) f->rotation = std::fmod(value.toDouble() + 360, 360);
+        else if (key == QLatin1String("gel")) f->gel = value.toString();
+        else if (key == QLatin1String("purpose")) f->purpose = value.toString();
+        else if (key == QLatin1String("x") && m_selection.size() == 1) { f->pos.setX(value.toDouble()); f->pipe.clear(); }
+        else if (key == QLatin1String("y") && m_selection.size() == 1) { f->pos.setY(value.toDouble()); f->pipe.clear(); }
+        else if (key == QLatin1String("type")) {
+            const GdtfType *t = m_library ? m_library->type(value.toString()) : nullptr;
+            if (t) {
+                f->type = t->fileName;
+                if (t->modeIndex(f->mode) < 0)
+                    f->mode = t->modes.isEmpty() ? QString() : t->modes.first().name;
+            }
+        }
+    }
+    for (Pipe &p : m_pipes) {
+        if (!m_selection.contains(p.uuid))
+            continue;
+        if (key == QLatin1String("name")) {
+            p.name = value.toString();
+        } else if (key == QLatin1String("height")) {
+            p.height = value.toDouble();
+            for (Fixture &f : m_fixtures)
+                if (f.pipe == p.uuid)
+                    f.z = p.height;
+        } else if (key == QLatin1String("length") && value.toDouble() > 0) {
+            // Keeps the pipe's center and direction.
+            const QPointF c = p.center();
+            const double len = p.length();
+            const QPointF dir = len > 0 ? (p.b - p.a) / len : QPointF(1, 0);
+            const double half = value.toDouble() / 2;
+            p.a = c - dir * half;
+            p.b = c + dir * half;
+        } else if ((key == QLatin1String("x") || key == QLatin1String("y")) && m_selection.size() == 1) {
+            const QPointF c = p.center();
+            const QPointF d = key == QLatin1String("x") ? QPointF(value.toDouble() - c.x(), 0) : QPointF(0, value.toDouble() - c.y());
+            p.a += d;
+            p.b += d;
+            for (Fixture &f : m_fixtures)
+                if (f.pipe == p.uuid)
+                    f.pos += d;
+        }
+    }
+    // Nothing changed (a field committed its own value): no undo step.
+    if (QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == before) {
+        m_undo.removeLast();
+        return;
+    }
+    commit();
+}
+
+void Plan::distributeSelection() {
+    QList<Fixture *> list = selectedFixtures();
+    if (list.size() < 2)
+        return;
+    const Pipe *p = pipe(list.first()->pipe);
+    if (!p)
+        return;
+    for (Fixture *f : list)
+        if (f->pipe != p->uuid)
+            return;
+    checkpoint();
+    const QPointF dir = p->b - p->a;
+    const double len2 = QPointF::dotProduct(dir, dir);
+    std::sort(list.begin(), list.end(), [&](Fixture *x, Fixture *y) {
+        return QPointF::dotProduct(x->pos - p->a, dir) < QPointF::dotProduct(y->pos - p->a, dir);
+    });
+    // Equal gaps, with half a gap at each end of the pipe.
+    const int n = int(list.size());
+    for (int i = 0; i < n; ++i)
+        list[i]->pos = p->a + dir * ((i + 0.5) / n);
+    Q_UNUSED(len2);
+    commit();
+}
+
+void Plan::autoNumber(int first) {
+    QList<Fixture *> list = fixturesInScope();
+    if (list.isEmpty())
+        return;
+    checkpoint();
+    // Downstage pipes first; along a pipe, from left to right as the plan reads.
+    auto pipeY = [this](const Fixture *f) {
+        const Pipe *p = pipe(f->pipe);
+        return p ? p->center().y() : f->pos.y();
+    };
+    std::stable_sort(list.begin(), list.end(), [&](Fixture *a, Fixture *b) {
+        const bool pa = !a->pipe.isEmpty(), pb = !b->pipe.isEmpty();
+        if (pa != pb)
+            return pa;
+        if (a->pipe != b->pipe) {
+            if (std::abs(pipeY(a) - pipeY(b)) > 1)
+                return pipeY(a) < pipeY(b);
+            return a->pipe < b->pipe;
+        }
+        if (std::abs(a->pos.x() - b->pos.x()) > 1)
+            return a->pos.x() < b->pos.x();
+        return a->pos.y() < b->pos.y();
+    });
+    QHash<QString, int> units;
+    int id = std::max(1, first);
+    for (Fixture *f : list) {
+        f->fixtureId = id++;
+        f->unit = ++units[f->pipe];
+    }
+    commit();
+}
+
+void Plan::autoPatch(int universe, int address) {
+    QList<Fixture *> list = fixturesInScope();
+    if (list.isEmpty())
+        return;
+    checkpoint();
+    QSet<Fixture *> patching(list.cbegin(), list.cend());
+    std::stable_sort(list.begin(), list.end(), [](Fixture *a, Fixture *b) {
+        const int ia = a->fixtureId > 0 ? a->fixtureId : INT_MAX, ib = b->fixtureId > 0 ? b->fixtureId : INT_MAX;
+        return ia < ib;
+    });
+    // Addresses held by fixtures that keep their patch.
+    auto taken = [&](int u, int from, int to) {
+        for (const Fixture &f : m_fixtures) {
+            if (patching.contains(const_cast<Fixture *>(&f)) || f.address <= 0 || f.universe != u)
+                continue;
+            const int end = f.address + footprint(f) - 1;
+            if (from <= end && f.address <= to)
+                return end;
+        }
+        return 0;
+    };
+    int u = std::max(1, universe), a = std::clamp(address, 1, 512);
+    for (Fixture *f : list) {
+        const int size = footprint(*f);
+        for (int guard = 0; guard < 100000; ++guard) {
+            if (a + size - 1 > 512) {
+                ++u;
+                a = 1;
+                continue;
+            }
+            const int blockedUntil = taken(u, a, a + size - 1);
+            if (blockedUntil == 0)
+                break;
+            a = blockedUntil + 1;
+        }
+        f->universe = u;
+        f->address = a;
+        a += size;
+    }
+    commit();
+}
+
+void Plan::unpatchSelection() {
+    QList<Fixture *> list = selectedFixtures();
+    if (list.isEmpty())
+        return;
+    checkpoint();
+    for (Fixture *f : list)
+        f->address = 0;
+    commit();
+}
+
+void Plan::beginMove() {
+    m_moveStart.clear();
+    for (const Pipe &p : m_pipes)
+        if (m_selection.contains(p.uuid))
+            m_moveStart.insert(p.uuid, {p.a, p.b});
+    for (const Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid) || m_moveStart.contains(f.pipe))
+            m_moveStart.insert(f.uuid, {f.pos, QPointF()});
+    if (m_moveStart.isEmpty())
+        return;
+    checkpoint();
+    m_moving = true;
+}
+
+void Plan::moveSelectionBy(double dx, double dy) {
+    if (!m_moving)
+        return;
+    const QPointF d(dx, dy);
+    for (Pipe &p : m_pipes) {
+        const auto it = m_moveStart.constFind(p.uuid);
+        if (it != m_moveStart.constEnd()) {
+            p.a = it->first + d;
+            p.b = it->second + d;
+        }
+    }
+    for (Fixture &f : m_fixtures) {
+        const auto it = m_moveStart.constFind(f.uuid);
+        if (it != m_moveStart.constEnd())
+            f.pos = it->first + d;
+    }
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::endMove() {
+    if (!m_moving)
+        return;
+    m_moving = false;
+    // A fixture dropped near a pipe hangs on it; one dragged off is free.
+    // Fixtures that moved with their pipe stay on it.
+    for (Fixture &f : m_fixtures) {
+        if (!m_moveStart.contains(f.uuid))
+            continue;
+        if (!f.pipe.isEmpty() && m_moveStart.contains(f.pipe))
+            continue;
+        const QString before = f.pipe;
+        attachToPipe(f, kSnap);
+        if (f.pipe.isEmpty() && !before.isEmpty())
+            f.z = 0;
+    }
+    m_moveStart.clear();
+    if (QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == m_undo.last()) {
+        m_undo.removeLast();
+        return;
+    }
+    commit();
+}
+
+void Plan::nudgeSelection(double dx, double dy) {
+    beginMove();
+    moveSelectionBy(dx, dy);
+    endMove();
+}
+
+// ---------------------------------------------------------------- selection
+
+QString Plan::itemAt(double x, double y, double tolerance) const {
+    const QPointF p(x, y);
+    // Fixtures sit on top of pipes, so they are found first.
+    QString best;
+    double bestDistance = 1e12;
+    for (const Fixture &f : m_fixtures) {
+        const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
+        const QRectF b = t ? t->bounds() : QRectF(-0.15, -0.15, 0.3, 0.3);
+        const double radius = std::max(b.width(), b.height()) * 500 + tolerance;
+        const double d = QLineF(p, f.pos).length();
+        if (d <= radius && d < bestDistance) {
+            bestDistance = d;
+            best = f.uuid;
+        }
+    }
+    if (!best.isEmpty())
+        return best;
+    for (const Pipe &pipe : m_pipes) {
+        const double d = distanceToSegment(p, pipe.a, pipe.b, nullptr);
+        if (d <= tolerance && d < bestDistance) {
+            bestDistance = d;
+            best = pipe.uuid;
+        }
+    }
+    return best;
+}
+
+void Plan::select(const QString &uuid, bool additive) {
+    QStringList next = additive ? m_selection : QStringList();
+    if (!uuid.isEmpty()) {
+        if (additive && next.contains(uuid))
+            next.removeAll(uuid);
+        else if (!next.contains(uuid))
+            next.append(uuid);
+    }
+    if (next == m_selection)
+        return;
+    m_selection = next;
+    emit selectionChanged();
+    updateSelectionInfo();
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
+    const QRectF r = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
+    QStringList next = additive ? m_selection : QStringList();
+    for (const Fixture &f : m_fixtures)
+        if (r.contains(f.pos) && !next.contains(f.uuid))
+            next.append(f.uuid);
+    for (const Pipe &p : m_pipes)
+        if (r.contains(p.a) && r.contains(p.b) && !next.contains(p.uuid))
+            next.append(p.uuid);
+    if (next == m_selection)
+        return;
+    m_selection = next;
+    emit selectionChanged();
+    updateSelectionInfo();
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::selectAll() {
+    QStringList next;
+    for (const Fixture &f : m_fixtures)
+        next.append(f.uuid);
+    for (const Pipe &p : m_pipes)
+        next.append(p.uuid);
+    m_selection = next;
+    emit selectionChanged();
+    updateSelectionInfo();
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::clearSelection() {
+    select(QString(), false);
+}
+
+void Plan::selectSameType() {
+    QSet<QString> types;
+    for (const Fixture *f : selectedFixtures())
+        types.insert(f->type);
+    if (types.isEmpty())
+        return;
+    QStringList next;
+    for (const Fixture &f : m_fixtures)
+        if (types.contains(f.type))
+            next.append(f.uuid);
+    m_selection = next;
+    emit selectionChanged();
+    updateSelectionInfo();
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::updateSelectionInfo() {
+    QVariantMap info;
+    QList<const Fixture *> fixtures;
+    QList<const Pipe *> pipes;
+    for (const Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid))
+            fixtures.append(&f);
+    for (const Pipe &p : m_pipes)
+        if (m_selection.contains(p.uuid))
+            pipes.append(&p);
+    info.insert(QStringLiteral("fixtures"), int(fixtures.size()));
+    info.insert(QStringLiteral("pipes"), int(pipes.size()));
+    info.insert(QStringLiteral("kind"), fixtures.isEmpty() && pipes.isEmpty() ? QStringLiteral("none")
+                                         : pipes.isEmpty() ? QStringLiteral("fixture")
+                                         : fixtures.isEmpty() ? QStringLiteral("pipe")
+                                                              : QStringLiteral("mixed"));
+
+    // A value shown for several items is the common one, or empty when they differ.
+    auto common = [&](auto get) -> QVariant {
+        if (fixtures.isEmpty())
+            return {};
+        const QVariant first = get(*fixtures.first());
+        for (const Fixture *f : fixtures)
+            if (get(*f) != first)
+                return {};
+        return first;
+    };
+    if (!fixtures.isEmpty()) {
+        info.insert(QStringLiteral("type"), common([](const Fixture &f) { return QVariant(f.type); }));
+        info.insert(QStringLiteral("mode"), common([](const Fixture &f) { return QVariant(f.mode); }));
+        info.insert(QStringLiteral("name"), common([](const Fixture &f) { return QVariant(f.name); }));
+        info.insert(QStringLiteral("fixtureId"), common([](const Fixture &f) { return QVariant(f.fixtureId); }));
+        info.insert(QStringLiteral("unit"), common([](const Fixture &f) { return QVariant(f.unit); }));
+        info.insert(QStringLiteral("universe"), common([](const Fixture &f) { return QVariant(f.universe); }));
+        info.insert(QStringLiteral("address"), common([](const Fixture &f) { return QVariant(f.address); }));
+        info.insert(QStringLiteral("z"), common([](const Fixture &f) { return QVariant(qRound(f.z)); }));
+        info.insert(QStringLiteral("rotation"), common([](const Fixture &f) { return QVariant(qRound(f.rotation)); }));
+        info.insert(QStringLiteral("gel"), common([](const Fixture &f) { return QVariant(f.gel); }));
+        info.insert(QStringLiteral("purpose"), common([](const Fixture &f) { return QVariant(f.purpose); }));
+        info.insert(QStringLiteral("footprint"), common([this](const Fixture &f) { return QVariant(footprint(f)); }));
+        const Fixture *f = fixtures.first();
+        if (fixtures.size() == 1) {
+            info.insert(QStringLiteral("x"), qRound(f->pos.x()));
+            info.insert(QStringLiteral("y"), qRound(f->pos.y()));
+            const Pipe *p = pipe(f->pipe);
+            info.insert(QStringLiteral("pipeName"), p ? p->name : QString());
+        }
+        const QString type = info.value(QStringLiteral("type")).toString();
+        if (!type.isEmpty() && m_library) {
+            info.insert(QStringLiteral("typeInfo"), m_library->info(type));
+            const GdtfType *t = m_library->type(type);
+            info.insert(QStringLiteral("missing"), t == nullptr);
+        }
+        // The same pipe for all of them, so they can be spread along it.
+        info.insert(QStringLiteral("samePipe"), !common([](const Fixture &f) { return QVariant(f.pipe); }).toString().isEmpty());
+    }
+    if (pipes.size() == 1 && fixtures.isEmpty()) {
+        const Pipe *p = pipes.first();
+        info.insert(QStringLiteral("name"), p->name);
+        info.insert(QStringLiteral("height"), qRound(p->height));
+        info.insert(QStringLiteral("length"), qRound(p->length()));
+        info.insert(QStringLiteral("x"), qRound(p->center().x()));
+        info.insert(QStringLiteral("y"), qRound(p->center().y()));
+        int count = 0;
+        for (const Fixture &f : m_fixtures)
+            count += f.pipe == p->uuid;
+        info.insert(QStringLiteral("hung"), count);
+    }
+    if (info != m_selectionInfo) {
+        m_selectionInfo = info;
+        emit selectionInfoChanged();
+    }
+}
+
+void Plan::updateRows() {
+    // Conflicts: two fixtures sharing an address, or a Fixture ID.
+    m_conflicting.clear();
+    QHash<int, QList<const Fixture *>> byUniverse;
+    QHash<int, QList<const Fixture *>> byId;
+    for (const Fixture &f : m_fixtures) {
+        if (f.address > 0)
+            byUniverse[f.universe].append(&f);
+        if (f.fixtureId > 0)
+            byId[f.fixtureId].append(&f);
+        if (f.address > 0 && f.address + footprint(f) - 1 > 512)
+            m_conflicting.insert(f.uuid);
+    }
+    for (auto &list : byUniverse) {
+        std::sort(list.begin(), list.end(), [](const Fixture *a, const Fixture *b) { return a->address < b->address; });
+        int reach = 0;
+        const Fixture *reacher = nullptr;
+        for (const Fixture *f : list) {
+            if (f->address <= reach) {
+                m_conflicting.insert(f->uuid);
+                m_conflicting.insert(reacher->uuid);
+            }
+            const int end = f->address + footprint(*f) - 1;
+            if (end > reach) {
+                reach = end;
+                reacher = f;
+            }
+        }
+    }
+    for (const auto &list : std::as_const(byId))
+        if (list.size() > 1)
+            for (const Fixture *f : list)
+                m_conflicting.insert(f->uuid);
+    m_conflicts = int(m_conflicting.size());
+
+    QList<const Fixture *> sorted;
+    for (const Fixture &f : m_fixtures)
+        sorted.append(&f);
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Fixture *a, const Fixture *b) {
+        const int ia = a->fixtureId > 0 ? a->fixtureId : INT_MAX, ib = b->fixtureId > 0 ? b->fixtureId : INT_MAX;
+        if (ia != ib)
+            return ia < ib;
+        if (a->universe != b->universe)
+            return a->universe < b->universe;
+        return a->address < b->address;
+    });
+    m_rows.clear();
+    for (const Fixture *f : sorted) {
+        const GdtfType *t = m_library ? m_library->type(f->type) : nullptr;
+        const Pipe *p = pipe(f->pipe);
+        const int size = footprint(*f);
+        m_rows.append(QVariantMap{
+            {QStringLiteral("uuid"), f->uuid},
+            {QStringLiteral("fixtureId"), f->fixtureId},
+            {QStringLiteral("unit"), f->unit},
+            {QStringLiteral("name"), f->name},
+            {QStringLiteral("type"), t ? t->label() : f->type},
+            {QStringLiteral("mode"), f->mode},
+            {QStringLiteral("footprint"), size},
+            {QStringLiteral("universe"), f->universe},
+            {QStringLiteral("address"), f->address},
+            {QStringLiteral("end"), f->address > 0 ? f->address + size - 1 : 0},
+            {QStringLiteral("pipe"), p ? p->name : QString()},
+            {QStringLiteral("gel"), f->gel},
+            {QStringLiteral("conflict"), m_conflicting.contains(f->uuid)},
+            {QStringLiteral("selected"), m_selection.contains(f->uuid)},
+        });
+    }
+}
+
+// ---------------------------------------------------------------- files
+
+QJsonObject Plan::toJson() const {
+    QJsonArray pipes, fixtures;
+    for (const Pipe &p : m_pipes)
+        pipes.append(QJsonObject{
+            {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("name"), p.name},
+            {QStringLiteral("x1"), p.a.x()}, {QStringLiteral("y1"), p.a.y()},
+            {QStringLiteral("x2"), p.b.x()}, {QStringLiteral("y2"), p.b.y()},
+            {QStringLiteral("height"), p.height},
+        });
+    for (const Fixture &f : m_fixtures)
+        fixtures.append(QJsonObject{
+            {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
+            {QStringLiteral("mode"), f.mode}, {QStringLiteral("name"), f.name},
+            {QStringLiteral("pipe"), f.pipe}, {QStringLiteral("gel"), f.gel},
+            {QStringLiteral("purpose"), f.purpose},
+            {QStringLiteral("x"), f.pos.x()}, {QStringLiteral("y"), f.pos.y()}, {QStringLiteral("z"), f.z},
+            {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
+            {QStringLiteral("unit"), f.unit}, {QStringLiteral("universe"), f.universe},
+            {QStringLiteral("address"), f.address},
+        });
+    return {
+        {QStringLiteral("format"), QStringLiteral("rigplan")},
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("title"), m_title},
+        {QStringLiteral("venue"), m_venue},
+        {QStringLiteral("pipes"), pipes},
+        {QStringLiteral("fixtures"), fixtures},
+    };
+}
+
+bool Plan::fromJson(const QJsonObject &json, QString *error) {
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("rigplan")) {
+        if (error)
+            *error = tr("This is not a Rig Plan file");
+        return false;
+    }
+    m_title = json.value(QStringLiteral("title")).toString();
+    m_venue = json.value(QStringLiteral("venue")).toString();
+    m_pipes.clear();
+    m_fixtures.clear();
+    for (const QJsonValue &v : json.value(QStringLiteral("pipes")).toArray()) {
+        const QJsonObject o = v.toObject();
+        Pipe p;
+        p.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+        p.name = o.value(QStringLiteral("name")).toString();
+        p.a = QPointF(o.value(QStringLiteral("x1")).toDouble(), o.value(QStringLiteral("y1")).toDouble());
+        p.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
+        p.height = o.value(QStringLiteral("height")).toDouble(6000);
+        m_pipes.append(p);
+    }
+    for (const QJsonValue &v : json.value(QStringLiteral("fixtures")).toArray()) {
+        const QJsonObject o = v.toObject();
+        Fixture f;
+        f.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+        f.type = o.value(QStringLiteral("type")).toString();
+        f.mode = o.value(QStringLiteral("mode")).toString();
+        f.name = o.value(QStringLiteral("name")).toString();
+        f.pipe = o.value(QStringLiteral("pipe")).toString();
+        f.gel = o.value(QStringLiteral("gel")).toString();
+        f.purpose = o.value(QStringLiteral("purpose")).toString();
+        f.pos = QPointF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble());
+        f.z = o.value(QStringLiteral("z")).toDouble();
+        f.rotation = o.value(QStringLiteral("rotation")).toDouble();
+        f.fixtureId = o.value(QStringLiteral("fixtureId")).toInt();
+        f.unit = o.value(QStringLiteral("unit")).toInt();
+        f.universe = o.value(QStringLiteral("universe")).toInt(1);
+        f.address = o.value(QStringLiteral("address")).toInt();
+        m_fixtures.append(f);
+    }
+    return true;
+}
+
+void Plan::clear() {
+    m_title.clear();
+    m_venue.clear();
+    m_pipes.clear();
+    m_fixtures.clear();
+    m_selection.clear();
+    m_undo.clear();
+    m_redo.clear();
+    m_filePath.clear();
+    m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    emit filePathChanged();
+    emit selectionChanged();
+    commit();
+}
+
+bool Plan::save(const QString &path) {
+    const QString target = path.isEmpty() ? m_filePath : path;
+    if (target.isEmpty()) {
+        fail(tr("Choose where to save the plan"));
+        return false;
+    }
+    const QByteArray state = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    QSaveFile file(target);
+    file.setDirectWriteFallback(false);
+    const QByteArray pretty = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
+    if (!file.open(QIODevice::WriteOnly) || file.write(pretty) != pretty.size() || !file.commit()) {
+        fail(tr("Could not save %1: %2").arg(QFileInfo(target).fileName(), file.errorString()));
+        return false;
+    }
+    m_saved = state;
+    if (m_filePath != target) {
+        m_filePath = target;
+        emit filePathChanged();
+    }
+    emit changed();
+    return true;
+}
+
+bool Plan::load(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        fail(tr("Could not open %1: %2").arg(QFileInfo(path).fileName(), file.errorString()));
+        return false;
+    }
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
+    QString error;
+    if (doc.isNull() || !fromJson(doc.object(), &error)) {
+        fail(tr("Could not open %1: %2").arg(QFileInfo(path).fileName(),
+                                              error.isEmpty() ? parseError.errorString() : error));
+        return false;
+    }
+    m_selection.clear();
+    m_undo.clear();
+    m_redo.clear();
+    m_filePath = path;
+    m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    emit filePathChanged();
+    emit selectionChanged();
+    commit();
+    return true;
+}
+
+bool Plan::exportCsv(const QString &path) {
+    auto field = [](QString s) {
+        if (s.contains(QLatin1Char(',')) || s.contains(QLatin1Char('"')) || s.contains(QLatin1Char('\n')))
+            s = QLatin1Char('"') + s.replace(QStringLiteral("\""), QStringLiteral("\"\"")) + QLatin1Char('"');
+        return s;
+    };
+    QByteArray out = "Fixture ID,Unit,Name,Type,Mode,Channels,Universe,Address,Position,Gel,Purpose,X (mm),Y (mm),Z (mm)\n";
+    for (const QVariant &v : std::as_const(m_rows)) {
+        const QVariantMap r = v.toMap();
+        const Fixture *f = nullptr;
+        for (const Fixture &x : m_fixtures)
+            if (x.uuid == r.value(QStringLiteral("uuid")).toString())
+                f = &x;
+        if (!f)
+            continue;
+        QStringList cells = {
+            f->fixtureId > 0 ? QString::number(f->fixtureId) : QString(),
+            f->unit > 0 ? QString::number(f->unit) : QString(),
+            field(f->name), field(r.value(QStringLiteral("type")).toString()), field(f->mode),
+            QString::number(footprint(*f)),
+            f->address > 0 ? QString::number(f->universe) : QString(),
+            f->address > 0 ? QString::number(f->address) : QString(),
+            field(r.value(QStringLiteral("pipe")).toString()), field(f->gel), field(f->purpose),
+            QString::number(qRound(f->pos.x())), QString::number(qRound(f->pos.y())), QString::number(qRound(f->z)),
+        };
+        out += cells.join(QLatin1Char(',')).toUtf8() + '\n';
+    }
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) || file.write(out) != out.size() || !file.commit()) {
+        fail(tr("Could not write %1: %2").arg(QFileInfo(path).fileName(), file.errorString()));
+        return false;
+    }
+    return true;
+}
+
+bool Plan::exportMvr(const QString &path) {
+    QString error;
+    if (!Mvr::write(*this, path, &error)) {
+        fail(tr("Could not export %1: %2").arg(QFileInfo(path).fileName(), error));
+        return false;
+    }
+    return true;
+}
+
+bool Plan::importMvr(const QString &path) {
+    QString error, summary;
+    if (!Mvr::read(*this, path, &error, &summary)) {
+        fail(tr("Could not read %1: %2").arg(QFileInfo(path).fileName(), error));
+        return false;
+    }
+    emit notice(tr("Read %1").arg(summary));
+    return true;
+}

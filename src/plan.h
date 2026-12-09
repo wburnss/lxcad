@@ -1,0 +1,185 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QObject>
+#include <QPointF>
+#include <QRectF>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+class Library;
+
+// A pipe, a bar or a truss that fixtures hang on, seen from above.
+// Plan coordinates are millimetres, as in MVR: X towards stage right as the
+// audience sees it, Y upstage, Z up from the stage floor.
+struct Pipe {
+    QString uuid;
+    QString name;
+    QPointF a, b;
+    double height = 6000;
+
+    QPointF center() const { return (a + b) / 2; }
+    double length() const;
+};
+
+struct Fixture {
+    QString uuid;
+    QString type;      // the .gdtf file name in the library
+    QString mode;
+    QString name;
+    QString pipe;      // the pipe it hangs on, if any
+    QString gel;
+    QString purpose;
+    QPointF pos;
+    double z = 6000;
+    double rotation = 0; // degrees, counter-clockwise from above
+    int fixtureId = 0;   // 0 is none
+    int unit = 0;
+    int universe = 1;
+    int address = 0;     // 0 is unpatched
+};
+
+// The lighting plan being edited: pipes, fixtures, their numbers and their
+// patch, with undo, saving, and the selection the window acts on.
+class Plan : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
+    Q_PROPERTY(QString venue READ venue WRITE setVenue NOTIFY changed)
+    Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
+    Q_PROPERTY(QString displayName READ displayName NOTIFY filePathChanged)
+    Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
+    Q_PROPERTY(int revision READ revision NOTIFY changed)
+    Q_PROPERTY(int fixtureCount READ fixtureCount NOTIFY changed)
+    Q_PROPERTY(int pipeCount READ pipeCount NOTIFY changed)
+    Q_PROPERTY(int conflictCount READ conflictCount NOTIFY changed)
+    Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
+    Q_PROPERTY(QStringList selection READ selection NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY selectionInfoChanged)
+
+public:
+    explicit Plan(Library *library, QObject *parent = nullptr);
+
+    QString title() const { return m_title; }
+    void setTitle(const QString &title);
+    QString venue() const { return m_venue; }
+    void setVenue(const QString &venue);
+    QString filePath() const { return m_filePath; }
+    QString displayName() const;
+    bool dirty() const;
+    bool canUndo() const { return !m_undo.isEmpty(); }
+    bool canRedo() const { return !m_redo.isEmpty(); }
+    int revision() const { return m_revision; }
+    int fixtureCount() const { return int(m_fixtures.size()); }
+    int pipeCount() const { return int(m_pipes.size()); }
+    int conflictCount() const { return m_conflicts; }
+    QVariantList rows() const { return m_rows; }
+    QStringList selection() const { return m_selection; }
+    QVariantMap selectionInfo() const { return m_selectionInfo; }
+
+    const QList<Pipe> &pipes() const { return m_pipes; }
+    const QList<Fixture> &fixtures() const { return m_fixtures; }
+    Library *library() const { return m_library; }
+    bool isSelected(const QString &uuid) const { return m_selection.contains(uuid); }
+    bool hasConflict(const QString &uuid) const { return m_conflicting.contains(uuid); }
+    int footprint(const Fixture &f) const;
+    const Pipe *pipe(const QString &uuid) const;
+    // Everything drawn, in millimetres; a default stage when the plan is empty.
+    Q_INVOKABLE QRectF extent() const;
+
+    // Editing. Positions are in millimetres.
+    Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());
+    Q_INVOKABLE QString addFixture(const QString &type, const QString &mode, double x, double y);
+    Q_INVOKABLE void deleteSelection();
+    Q_INVOKABLE void duplicateSelection();
+    Q_INVOKABLE void rotateSelection(double degrees);
+    Q_INVOKABLE void setSelected(const QString &key, const QVariant &value);
+    // Spreads the selected fixtures evenly along their pipe.
+    Q_INVOKABLE void distributeSelection();
+    // Numbers the selected fixtures (all when none are) from `first`,
+    // downstage pipe first, then from stage left to stage right as the plan reads.
+    Q_INVOKABLE void autoNumber(int first);
+    // Patches the selected fixtures (all when none are) in Fixture ID order,
+    // from universe.address on, skipping addresses already taken and never
+    // splitting a fixture across universes.
+    Q_INVOKABLE void autoPatch(int universe, int address);
+    Q_INVOKABLE void unpatchSelection();
+
+    // Dragging: begin once, move by the total offset since then, end once.
+    Q_INVOKABLE void beginMove();
+    Q_INVOKABLE void moveSelectionBy(double dx, double dy);
+    Q_INVOKABLE void endMove();
+    // Arrow keys: one step, undoable.
+    Q_INVOKABLE void nudgeSelection(double dx, double dy);
+
+    // Selection.
+    Q_INVOKABLE QString itemAt(double x, double y, double tolerance) const;
+    Q_INVOKABLE void select(const QString &uuid, bool additive = false);
+    Q_INVOKABLE void selectIn(double x1, double y1, double x2, double y2, bool additive = false);
+    Q_INVOKABLE void selectAll();
+    Q_INVOKABLE void clearSelection();
+    Q_INVOKABLE void selectSameType();
+
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
+
+    // Files.
+    Q_INVOKABLE void clear();
+    Q_INVOKABLE bool save(const QString &path = QString());
+    Q_INVOKABLE bool load(const QString &path);
+    Q_INVOKABLE bool exportMvr(const QString &path);
+    Q_INVOKABLE bool importMvr(const QString &path);
+    Q_INVOKABLE bool exportCsv(const QString &path);
+    Q_INVOKABLE bool exportPdf(const QString &path);
+
+    QJsonObject toJson() const;
+    bool fromJson(const QJsonObject &json, QString *error = nullptr);
+
+    // Where a point lands on the nearest pipe within `tolerance` mm, for
+    // snapping; returns an empty uuid when no pipe is close enough.
+    QString snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe) const;
+
+    // MVR reading and writing live in mvr.cpp; they work on the plan directly.
+    friend class Mvr;
+
+signals:
+    void changed();
+    void filePathChanged();
+    void selectionChanged();
+    void selectionInfoChanged();
+    void failed(const QString &message);
+    void notice(const QString &message);
+
+private:
+    void checkpoint();
+    void commit();
+    void restore(const QByteArray &state);
+    void updateSelectionInfo();
+    void updateRows();
+    Fixture *fixture(const QString &uuid);
+    Pipe *pipeMut(const QString &uuid);
+    QList<Fixture *> selectedFixtures();
+    QList<Fixture *> fixturesInScope(); // selected ones, or all when none are
+    void attachToPipe(Fixture &f, double tolerance);
+    void fail(const QString &message);
+
+    Library *m_library;
+    QString m_title;
+    QString m_venue;
+    QString m_filePath;
+    QList<Pipe> m_pipes;
+    QList<Fixture> m_fixtures;
+    QStringList m_selection;
+    QVariantMap m_selectionInfo;
+    QVariantList m_rows;
+    QSet<QString> m_conflicting;
+    int m_conflicts = 0;
+    int m_revision = 0;
+    QByteArray m_saved;
+    QList<QByteArray> m_undo, m_redo;
+    // The state when a drag began, to move by the total offset.
+    QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
+    bool m_moving = false;
+};

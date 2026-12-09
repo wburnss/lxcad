@@ -1,0 +1,148 @@
+#include "planview.h"
+
+#include <QPainter>
+
+#include <algorithm>
+#include <cmath>
+
+#include "library.h"
+#include "planrenderer.h"
+
+PlanView::PlanView(QQuickItem *parent) : QQuickPaintedItem(parent) {
+    setAntialiasing(true);
+    setAcceptedMouseButtons(Qt::NoButton);
+    for (auto signal : {&PlanView::viewChanged, &PlanView::styleChanged, &PlanView::overlayChanged})
+        connect(this, signal, this, [this] { update(); });
+}
+
+void PlanView::setPlan(Plan *plan) {
+    if (m_plan == plan)
+        return;
+    if (m_plan)
+        disconnect(m_plan, nullptr, this, nullptr);
+    m_plan = plan;
+    if (m_plan)
+        connect(m_plan, &Plan::changed, this, [this] { update(); });
+    emit planChanged();
+    update();
+}
+
+void PlanView::setPxPerMeter(double value) {
+    value = std::clamp(value, 2.0, 2000.0);
+    if (qFuzzyCompare(value, m_pxPerMeter))
+        return;
+    m_pxPerMeter = value;
+    emit viewChanged();
+}
+
+void PlanView::setCenterX(double value) {
+    if (qFuzzyCompare(value, m_center.x()))
+        return;
+    m_center.setX(value);
+    emit viewChanged();
+}
+
+void PlanView::setCenterY(double value) {
+    if (qFuzzyCompare(value, m_center.y()))
+        return;
+    m_center.setY(value);
+    emit viewChanged();
+}
+
+QTransform PlanView::transform() const {
+    return PlanRenderer::transform(QRectF(0, 0, width(), height()), m_center, m_pxPerMeter);
+}
+
+QPointF PlanView::toPlan(double x, double y) const {
+    return transform().inverted().map(QPointF(x, y));
+}
+
+QPointF PlanView::toView(double x, double y) const {
+    return transform().map(QPointF(x, y));
+}
+
+void PlanView::zoomAt(double factor, double x, double y) {
+    // The plan point under the pointer stays under it.
+    const QPointF before = toPlan(x, y);
+    setPxPerMeter(m_pxPerMeter * factor);
+    const QPointF after = toPlan(x, y);
+    m_center += before - after;
+    emit viewChanged();
+}
+
+void PlanView::panBy(double dx, double dy) {
+    m_center += QPointF(-dx, dy) * (1000.0 / m_pxPerMeter);
+    emit viewChanged();
+}
+
+void PlanView::fit() {
+    if (!m_plan || width() <= 0 || height() <= 0)
+        return;
+    const QRectF r = m_plan->extent().adjusted(-1500, -1500, 1500, 1500);
+    m_pxPerMeter = std::clamp(std::min(width() / r.width(), height() / r.height()) * 1000, 2.0, 2000.0);
+    m_center = r.center();
+    emit viewChanged();
+}
+
+QPointF PlanView::snapped(double x, double y, double step) const {
+    if (step <= 0)
+        return {x, y};
+    return {std::round(x / step) * step, std::round(y / step) * step};
+}
+
+void PlanView::paint(QPainter *painter) {
+    if (!m_plan)
+        return;
+    PlanStyle style;
+    style.background = m_background;
+    style.ink = m_foreground;
+    style.muted = m_muted;
+    QColor grid = m_foreground;
+    grid.setAlphaF(0.07);
+    style.grid = grid;
+    style.accent = m_accent;
+    style.conflict = m_conflict;
+    QColor fill = m_foreground;
+    fill.setAlphaF(0.08);
+    style.symbolFill = fill;
+    style.labelPx = std::clamp(m_pxPerMeter * 0.22, 10.0, 15.0);
+    style.showPatch = m_showPatch;
+    const QRectF viewport(0, 0, width(), height());
+    const QTransform t = transform();
+    PlanRenderer::paint(*painter, *m_plan, t, viewport, style);
+
+    painter->setRenderHint(QPainter::Antialiasing);
+    if (!m_ghostType.isEmpty()) {
+        const GdtfType *type = m_plan->library() ? m_plan->library()->visual(m_ghostType) : nullptr;
+        QColor ink = m_accent;
+        ink.setAlphaF(0.8);
+        QColor ghostFill = m_accent;
+        ghostFill.setAlphaF(0.2);
+        // Over a pipe, the preview sits where the fixture will snap.
+        QPointF at = m_ghostAt, on;
+        if (!m_plan->snapToPipe(at, 600, &on).isEmpty())
+            at = on;
+        PlanRenderer::paintSymbol(*painter, type, t.map(at), m_pxPerMeter, 0, ghostFill, ink, 1.5);
+    }
+    if (m_pipePreview) {
+        QPen pen(m_accent, std::max(3.0, 0.05 * m_pxPerMeter));
+        pen.setCapStyle(Qt::FlatCap);
+        painter->setPen(pen);
+        const QPointF a = t.map(m_pipeFrom), b = t.map(m_pipeTo);
+        painter->drawLine(a, b);
+        painter->setPen(m_accent);
+        QFont font = painter->font();
+        font.setPixelSize(13);
+        painter->setFont(font);
+        const double meters = QLineF(m_pipeFrom, m_pipeTo).length() / 1000.0;
+        painter->drawText(QRectF(b.x() + 10, b.y() - 24, 120, 20), Qt::AlignLeft | Qt::AlignVCenter,
+                          QLocale().toString(meters, 'f', 2) + QStringLiteral(" m"));
+    }
+    if (!m_band.isNull()) {
+        QColor fillBand = m_accent;
+        fillBand.setAlphaF(0.12);
+        painter->setPen(QPen(m_accent, 1, Qt::DashLine));
+        painter->setBrush(fillBand);
+        painter->drawRect(m_band.normalized());
+    }
+}

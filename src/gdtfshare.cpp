@@ -1,0 +1,353 @@
+#include "gdtfshare.h"
+
+#include <QDir>
+#include <QFile>
+#include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocale>
+#include <QNetworkAccessManager>
+#include <QNetworkCookieJar>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QUrlQuery>
+
+#include <algorithm>
+
+#include "library.h"
+
+namespace {
+const QString kApi = QStringLiteral("https://gdtf-share.com/apis/public/");
+const QString kKeyringService = QStringLiteral("rigplan-gdtf-share");
+// How long a downloaded list stays fresh: the API asks for about two hours.
+constexpr qint64 kListLifetime = 2 * 60 * 60;
+constexpr int kShown = 200;
+
+QString safeFileName(QString s) {
+    static const QRegularExpression bad(QStringLiteral("[/\\\\:*?\"<>|\\x00-\\x1f]"));
+    s.replace(bad, QStringLiteral("_"));
+    return s.trimmed();
+}
+} // namespace
+
+GdtfShare::GdtfShare(Library *library, QObject *parent)
+    : QObject(parent), m_library(library), m_net(new QNetworkAccessManager(this)) {
+    m_net->setCookieJar(new QNetworkCookieJar(m_net));
+    m_net->setTransferTimeout(60000);
+    loadCache();
+}
+
+void GdtfShare::setStatus(const QString &status, bool error) {
+    m_status = status;
+    m_statusIsError = error;
+    emit stateChanged();
+}
+
+void GdtfShare::beginBusy() {
+    ++m_busy;
+    emit stateChanged();
+}
+
+void GdtfShare::endBusy() {
+    m_busy = std::max(0, m_busy - 1);
+    emit stateChanged();
+}
+
+QString GdtfShare::cachePath() const {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/rigplan");
+}
+
+void GdtfShare::loadCache() {
+    QFile file(cachePath() + QStringLiteral("/gdtf-share.json"));
+    if (file.open(QIODevice::ReadOnly)) {
+        const QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
+        m_listTime = QDateTime::fromSecsSinceEpoch(qint64(o.value(QStringLiteral("time")).toDouble()));
+        // The API's terms: a cache is never older than a day.
+        if (m_listTime.secsTo(QDateTime::currentDateTime()) < 24 * 60 * 60)
+            m_list = o.value(QStringLiteral("list")).toArray();
+    }
+    QFile downloads(cachePath() + QStringLiteral("/gdtf-share-downloads.json"));
+    if (downloads.open(QIODevice::ReadOnly)) {
+        const QJsonObject o = QJsonDocument::fromJson(downloads.readAll()).object();
+        for (auto it = o.begin(); it != o.end(); ++it)
+            m_downloads.insert(it.key().toInt(), it.value().toString());
+    }
+    filter();
+}
+
+void GdtfShare::saveDownloads() const {
+    QJsonObject o;
+    for (auto it = m_downloads.cbegin(); it != m_downloads.cend(); ++it)
+        o.insert(QString::number(it.key()), it.value());
+    QDir().mkpath(cachePath());
+    QSaveFile file(cachePath() + QStringLiteral("/gdtf-share-downloads.json"));
+    file.setDirectWriteFallback(false);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        file.commit();
+    }
+}
+
+void GdtfShare::start() {
+    if (m_signedIn || m_busy > 0)
+        return;
+    // `secret-tool search` prints the attributes and the secret of the saved login.
+    auto *process = new QProcess(this);
+    beginBusy();
+    connect(process, &QProcess::finished, this, [this, process](int code) {
+        process->deleteLater();
+        endBusy();
+        if (code != 0)
+            return;
+        const QString text = QString::fromUtf8(process->readAllStandardOutput() + process->readAllStandardError());
+        static const QRegularExpression userLine(QStringLiteral("^attribute\\.user = (.*)$"), QRegularExpression::MultilineOption);
+        static const QRegularExpression secretLine(QStringLiteral("^secret = (.*)$"), QRegularExpression::MultilineOption);
+        const QString user = userLine.match(text).captured(1).trimmed();
+        const QString password = secretLine.match(text).captured(1);
+        if (user.isEmpty() || password.isEmpty())
+            return;
+        m_hasSavedLogin = true;
+        post(user, password, false);
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        process->deleteLater();
+        endBusy();
+        setStatus(tr("secret-tool is missing, so the login can't be remembered (install libsecret)"), true);
+    });
+    process->start(QStringLiteral("secret-tool"), {QStringLiteral("search"), QStringLiteral("--unlock"),
+                                                   QStringLiteral("service"), kKeyringService});
+}
+
+void GdtfShare::signIn(const QString &user, const QString &password, bool remember) {
+    if (user.trimmed().isEmpty() || password.isEmpty()) {
+        setStatus(tr("Enter your GDTF Share user name and password"), true);
+        return;
+    }
+    post(user.trimmed(), password, remember);
+}
+
+void GdtfShare::post(const QString &user, const QString &password, bool remember) {
+    QNetworkRequest request(QUrl(kApi + QStringLiteral("login.php")));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("user"), user}, {QStringLiteral("password"), password}})
+                                .toJson(QJsonDocument::Compact);
+    beginBusy();
+    setStatus(tr("Signing in…"));
+    QNetworkReply *reply = m_net->post(request, body);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, user, password, remember] {
+        reply->deleteLater();
+        endBusy();
+        const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
+        if (!o.value(QStringLiteral("result")).toBool()) {
+            m_signedIn = false;
+            const QString why = o.value(QStringLiteral("error")).toString();
+            setStatus(tr("Could not sign in: %1").arg(why.isEmpty() ? reply->errorString() : why), true);
+            return;
+        }
+        m_signedIn = true;
+        m_user = user;
+        m_password = password;
+        m_retried = false;
+        setStatus(QString());
+        if (remember) {
+            auto *store = new QProcess(this);
+            connect(store, &QProcess::finished, store, &QObject::deleteLater);
+            connect(store, &QProcess::finished, this, [this](int code) {
+                if (code == 0) {
+                    m_hasSavedLogin = true;
+                    emit stateChanged();
+                } else {
+                    setStatus(tr("Signed in, but the keyring would not keep the password"), true);
+                }
+            });
+            store->start(QStringLiteral("secret-tool"),
+                         {QStringLiteral("store"), QStringLiteral("--label"), QStringLiteral("Rig Plan: GDTF Share"),
+                          QStringLiteral("service"), kKeyringService, QStringLiteral("user"), user});
+            store->write(password.toUtf8());
+            store->closeWriteChannel();
+        }
+        emit stateChanged();
+        if (m_list.isEmpty() || m_listTime.secsTo(QDateTime::currentDateTime()) > kListLifetime)
+            fetchList();
+    });
+}
+
+void GdtfShare::signOut() {
+    m_signedIn = false;
+    m_password.clear();
+    m_net->setCookieJar(new QNetworkCookieJar(m_net));
+    if (m_hasSavedLogin) {
+        auto *clear = new QProcess(this);
+        connect(clear, &QProcess::finished, clear, &QObject::deleteLater);
+        clear->start(QStringLiteral("secret-tool"), {QStringLiteral("clear"), QStringLiteral("service"), kKeyringService});
+        m_hasSavedLogin = false;
+    }
+    setStatus(QString());
+}
+
+void GdtfShare::refresh() {
+    if (!m_signedIn) {
+        setStatus(tr("Sign in to refresh the list"));
+        return;
+    }
+    fetchList();
+}
+
+void GdtfShare::fetchList() {
+    beginBusy();
+    setStatus(tr("Downloading the fixture list…"));
+    QNetworkReply *reply = m_net->get(QNetworkRequest(QUrl(kApi + QStringLiteral("getList.php"))));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        endBusy();
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
+        if (code == 401 && !m_retried && !m_password.isEmpty()) {
+            // The session lasts two hours; sign in again once.
+            m_retried = true;
+            post(m_user, m_password, false);
+            return;
+        }
+        if (!o.value(QStringLiteral("result")).toBool()) {
+            setStatus(tr("Could not get the list: %1").arg(o.value(QStringLiteral("error")).toString(reply->errorString())), true);
+            return;
+        }
+        m_list = o.value(QStringLiteral("list")).toArray();
+        m_listTime = QDateTime::currentDateTime();
+        QDir().mkpath(cachePath());
+        QSaveFile file(cachePath() + QStringLiteral("/gdtf-share.json"));
+        file.setDirectWriteFallback(false);
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write(QJsonDocument(QJsonObject{{QStringLiteral("time"), double(m_listTime.toSecsSinceEpoch())},
+                                                 {QStringLiteral("list"), m_list}})
+                           .toJson(QJsonDocument::Compact));
+            file.commit();
+        }
+        setStatus(QString());
+        filter();
+    });
+}
+
+void GdtfShare::setList(const QJsonArray &list) {
+    m_list = list;
+    m_listTime = QDateTime::currentDateTime();
+    filter();
+}
+
+void GdtfShare::setQuery(const QString &query) {
+    if (query == m_query)
+        return;
+    m_query = query;
+    filter();
+}
+
+void GdtfShare::filter() {
+    // One entry per fixture: its latest revision.
+    QHash<QString, QJsonObject> latest;
+    const QStringList words = m_query.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QJsonValue &v : std::as_const(m_list)) {
+        const QJsonObject o = v.toObject();
+        const QString haystack = o.value(QStringLiteral("manufacturer")).toString() + QLatin1Char(' ')
+                                 + o.value(QStringLiteral("fixture")).toString();
+        bool match = true;
+        for (const QString &w : words)
+            if (!haystack.contains(w, Qt::CaseInsensitive)) {
+                match = false;
+                break;
+            }
+        if (!match)
+            continue;
+        const QString key = o.value(QStringLiteral("uuid")).toString(haystack);
+        const auto it = latest.constFind(key);
+        if (it == latest.constEnd()
+            || o.value(QStringLiteral("lastModified")).toVariant().toLongLong() > it->value(QStringLiteral("lastModified")).toVariant().toLongLong())
+            latest.insert(key, o);
+    }
+    QList<QJsonObject> sorted = latest.values();
+    std::sort(sorted.begin(), sorted.end(), [](const QJsonObject &a, const QJsonObject &b) {
+        const int m = a.value(QStringLiteral("manufacturer")).toString().compare(b.value(QStringLiteral("manufacturer")).toString(), Qt::CaseInsensitive);
+        if (m != 0)
+            return m < 0;
+        return a.value(QStringLiteral("fixture")).toString().compare(b.value(QStringLiteral("fixture")).toString(), Qt::CaseInsensitive) < 0;
+    });
+    m_matches = int(sorted.size());
+    m_results.clear();
+    for (const QJsonObject &o : std::as_const(sorted)) {
+        if (m_results.size() >= kShown)
+            break;
+        QStringList modes;
+        for (const QJsonValue &m : o.value(QStringLiteral("modes")).toArray())
+            modes.append(QStringLiteral("%1 (%2)").arg(m.toObject().value(QStringLiteral("name")).toString())
+                             .arg(m.toObject().value(QStringLiteral("dmxfootprint")).toInt()));
+        const int rid = o.value(QStringLiteral("rid")).toVariant().toInt();
+        const QString downloaded = m_downloads.value(rid);
+        m_results.append(QVariantMap{
+            {QStringLiteral("rid"), rid},
+            {QStringLiteral("manufacturer"), o.value(QStringLiteral("manufacturer")).toString()},
+            {QStringLiteral("fixture"), o.value(QStringLiteral("fixture")).toString()},
+            {QStringLiteral("revision"), o.value(QStringLiteral("revision")).toString()},
+            // The API's terms: say whether the manufacturer or a user made it.
+            {QStringLiteral("byManufacturer"), o.value(QStringLiteral("uploader")).toString().startsWith(QLatin1String("Manuf"))},
+            {QStringLiteral("rating"), o.value(QStringLiteral("rating")).toVariant().toDouble()},
+            {QStringLiteral("modes"), modes.join(QStringLiteral(", "))},
+            {QStringLiteral("inLibrary"), !downloaded.isEmpty() && m_library && m_library->type(downloaded)},
+        });
+    }
+    emit resultsChanged();
+}
+
+void GdtfShare::download(int rid) {
+    if (!m_signedIn) {
+        setStatus(tr("Sign in to download"));
+        return;
+    }
+    QJsonObject entry;
+    for (const QJsonValue &v : std::as_const(m_list))
+        if (v.toObject().value(QStringLiteral("rid")).toVariant().toInt() == rid)
+            entry = v.toObject();
+    QUrl url(kApi + QStringLiteral("downloadFile.php"));
+    url.setQuery(QUrlQuery{{QStringLiteral("rid"), QString::number(rid)}});
+    beginBusy();
+    m_downloading = entry.value(QStringLiteral("fixture")).toString();
+    setStatus(tr("Downloading %1…").arg(m_downloading));
+    QNetworkReply *reply = m_net->get(QNetworkRequest(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, rid, entry] {
+        reply->deleteLater();
+        endBusy();
+        m_downloading.clear();
+        const QByteArray data = reply->readAll();
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        // A .gdtf is a ZIP; an error comes back as JSON.
+        if (code != 200 || !data.startsWith("PK")) {
+            const QString why = QJsonDocument::fromJson(data).object().value(QStringLiteral("error")).toString(reply->errorString());
+            setStatus(tr("Could not download: %1").arg(why), true);
+            return;
+        }
+        QString name = QStringLiteral("%1@%2@%3.gdtf")
+                           .arg(safeFileName(entry.value(QStringLiteral("manufacturer")).toString()),
+                                safeFileName(entry.value(QStringLiteral("fixture")).toString()),
+                                safeFileName(entry.value(QStringLiteral("revision")).toString()));
+        // The server names the file; its name is the one other software expects.
+        static const QRegularExpression disposition(QStringLiteral("filename=\"?([^\";]+)"));
+        const QString served = QUrl::fromPercentEncoding(
+            disposition.match(QString::fromUtf8(reply->rawHeader("Content-Disposition"))).captured(1).toUtf8());
+        if (served.endsWith(QLatin1String(".gdtf"), Qt::CaseInsensitive))
+            name = safeFileName(served);
+        QString error;
+        if (!m_library || !m_library->addData(name, data, &error)) {
+            setStatus(tr("Could not add it to the library: %1").arg(error), true);
+            return;
+        }
+        m_downloads.insert(rid, name);
+        saveDownloads();
+        setStatus(QString());
+        filter();
+        emit downloaded(name);
+    });
+}

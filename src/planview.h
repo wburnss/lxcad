@@ -1,0 +1,76 @@
+#pragma once
+
+#include <QColor>
+#include <QPointer>
+#include <QQuickPaintedItem>
+
+#include "plan.h"
+
+// The plan on screen. It draws through PlanRenderer, as the PDF does, and
+// converts between window pixels and plan millimetres for the QML that
+// handles the mouse.
+class PlanView : public QQuickPaintedItem {
+    Q_OBJECT
+    Q_PROPERTY(Plan *plan READ plan WRITE setPlan NOTIFY planChanged)
+    Q_PROPERTY(double pxPerMeter READ pxPerMeter WRITE setPxPerMeter NOTIFY viewChanged)
+    Q_PROPERTY(double centerX READ centerX WRITE setCenterX NOTIFY viewChanged)
+    Q_PROPERTY(double centerY READ centerY WRITE setCenterY NOTIFY viewChanged)
+    Q_PROPERTY(QColor background MEMBER m_background NOTIFY styleChanged)
+    Q_PROPERTY(QColor foreground MEMBER m_foreground NOTIFY styleChanged)
+    Q_PROPERTY(QColor muted MEMBER m_muted NOTIFY styleChanged)
+    Q_PROPERTY(QColor accent MEMBER m_accent NOTIFY styleChanged)
+    Q_PROPERTY(QColor conflict MEMBER m_conflict NOTIFY styleChanged)
+    Q_PROPERTY(bool showPatch MEMBER m_showPatch NOTIFY styleChanged)
+    // What the next click places: a preview under the pointer.
+    Q_PROPERTY(QString ghostType MEMBER m_ghostType NOTIFY overlayChanged)
+    Q_PROPERTY(QPointF ghostAt MEMBER m_ghostAt NOTIFY overlayChanged)
+    // A pipe being drawn, from its first click to the pointer, in plan mm.
+    Q_PROPERTY(bool pipePreview MEMBER m_pipePreview NOTIFY overlayChanged)
+    Q_PROPERTY(QPointF pipeFrom MEMBER m_pipeFrom NOTIFY overlayChanged)
+    Q_PROPERTY(QPointF pipeTo MEMBER m_pipeTo NOTIFY overlayChanged)
+    // A selection rectangle, in window pixels.
+    Q_PROPERTY(QRectF band MEMBER m_band NOTIFY overlayChanged)
+
+public:
+    explicit PlanView(QQuickItem *parent = nullptr);
+
+    Plan *plan() const { return m_plan; }
+    void setPlan(Plan *plan);
+    double pxPerMeter() const { return m_pxPerMeter; }
+    void setPxPerMeter(double value);
+    double centerX() const { return m_center.x(); }
+    void setCenterX(double value);
+    double centerY() const { return m_center.y(); }
+    void setCenterY(double value);
+
+    Q_INVOKABLE QPointF toPlan(double x, double y) const;
+    Q_INVOKABLE QPointF toView(double x, double y) const;
+    Q_INVOKABLE void zoomAt(double factor, double x, double y);
+    Q_INVOKABLE void panBy(double dx, double dy);
+    Q_INVOKABLE void fit();
+    // A plan point snapped to `step` millimetres.
+    Q_INVOKABLE QPointF snapped(double x, double y, double step) const;
+
+    void paint(QPainter *painter) override;
+
+signals:
+    void planChanged();
+    void viewChanged();
+    void styleChanged();
+    void overlayChanged();
+
+private:
+    QTransform transform() const;
+
+    QPointer<Plan> m_plan;
+    double m_pxPerMeter = 40;
+    QPointF m_center{0, 3000};
+    QColor m_background = Qt::black, m_foreground = Qt::white, m_muted = Qt::gray, m_accent = QColor(0xFF, 0xD6, 0x0A),
+           m_conflict = Qt::red;
+    bool m_showPatch = true;
+    QString m_ghostType;
+    QPointF m_ghostAt;
+    bool m_pipePreview = false;
+    QPointF m_pipeFrom, m_pipeTo;
+    QRectF m_band;
+};

@@ -1,0 +1,386 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+// What is selected, and its settings: a fixture's mode, numbers and patch,
+// a pipe's length and trim, or the plan's own title when nothing is.
+Rectangle {
+    id: inspector
+    color: win.panel
+    signal numberRequested()
+    signal patchRequested()
+
+    readonly property var info: plan.selectionInfo
+    readonly property var typeInfo: info.typeInfo || ({})
+
+    // Metres for the eye, millimetres for the plan.
+    function meters(mm) {
+        return mm === undefined || mm === null || mm === "" ? "" : (mm / 1000).toLocaleString(Qt.locale(), 'f', 2)
+    }
+    function parseNumber(text) {
+        let n = Number.fromLocaleString(Qt.locale(), text.trim())
+        if (isNaN(n)) n = parseFloat(text.replace(",", "."))
+        return n
+    }
+    function setMeters(key, text) {
+        const n = parseNumber(text)
+        if (!isNaN(n)) plan.setSelected(key, Math.round(n * 1000))
+    }
+    function asText(v) { return v === undefined || v === null ? "" : String(v) }
+
+    Flickable {
+        anchors.fill: parent
+        contentHeight: column.implicitHeight + 24
+        clip: true
+        ScrollBar.vertical: ScrollBar {}
+
+        ColumnLayout {
+            id: column
+            x: 14
+            y: 12
+            width: parent.width - 28
+            spacing: 10
+
+            // Nothing selected: the plan itself.
+            ColumnLayout {
+                visible: inspector.info.kind === "none"
+                Layout.fillWidth: true
+                spacing: 10
+                Label { text: qsTr("Plan"); font.bold: true; font.pixelSize: 14 }
+                InspectorField {
+                    Layout.fillWidth: true
+                    label: qsTr("Title")
+                    value: plan.title
+                    onCommitted: (t) => plan.title = t
+                }
+                InspectorField {
+                    Layout.fillWidth: true
+                    label: qsTr("Venue")
+                    value: plan.venue
+                    onCommitted: (t) => plan.venue = t
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: win.muted
+                    font.pixelSize: 12
+                    text: qsTr("Click a fixture or a pipe to change it. Drag around several to select them all.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Number all…")
+                        flat: true
+                        enabled: plan.fixtureCount > 0
+                        Material.roundedScale: theme.radius
+                        focusPolicy: Qt.NoFocus
+                        onClicked: inspector.numberRequested()
+                    }
+                    Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Patch all…")
+                        flat: true
+                        enabled: plan.fixtureCount > 0
+                        Material.roundedScale: theme.radius
+                        focusPolicy: Qt.NoFocus
+                        onClicked: inspector.patchRequested()
+                    }
+                }
+            }
+
+            // One or more fixtures.
+            ColumnLayout {
+                visible: inspector.info.kind === "fixture" || inspector.info.kind === "mixed"
+                Layout.fillWidth: true
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Rectangle {
+                        visible: inspector.typeInfo.hasThumbnail === true
+                        Layout.preferredWidth: 56
+                        Layout.preferredHeight: 56
+                        radius: Math.min(4, theme.radius)
+                        color: "white"
+                        Image {
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            source: inspector.typeInfo.hasThumbnail ? "image://gdtf/" + encodeURIComponent(inspector.typeInfo.fileName) : ""
+                            sourceSize: Qt.size(112, 112)
+                            fillMode: Image.PreserveAspectFit
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Label {
+                            Layout.fillWidth: true
+                            text: inspector.info.fixtures > 1 ? qsTr("%Ln fixtures", "", inspector.info.fixtures)
+                                  : (inspector.typeInfo.name || qsTr("Fixture"))
+                            font.bold: true
+                            font.pixelSize: 14
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: inspector.info.missing ? qsTr("Fixture type missing from the library")
+                                  : inspector.typeInfo.manufacturer || qsTr("Several types")
+                            color: inspector.info.missing ? win.danger : win.muted
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    visible: (inspector.typeInfo.modes || []).length > 0
+                    Label { text: qsTr("Mode"); font.pixelSize: 11; color: win.muted }
+                    ComboBox {
+                        id: modeCombo
+                        Layout.fillWidth: true
+                        Material.roundedScale: theme.radius
+                        font.pixelSize: 12
+                        readonly property var modes: inspector.typeInfo.modes || []
+                        model: modes.map(m => qsTr("%1 (%Ln ch)", "", m.footprint).arg(m.name))
+                        currentIndex: modes.findIndex(m => m.name === inspector.info.mode)
+                        displayText: currentIndex < 0 ? "—" : currentText
+                        onActivated: (i) => plan.setSelected("mode", modes[i].name)
+                    }
+                }
+
+                InspectorField {
+                    Layout.fillWidth: true
+                    label: qsTr("Name")
+                    value: inspector.asText(inspector.info.name)
+                    onCommitted: (t) => plan.setSelected("name", t)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Fixture ID")
+                        numeric: true
+                        value: inspector.info.fixtureId > 0 ? String(inspector.info.fixtureId) : ""
+                        onCommitted: (t) => plan.setSelected("fixtureId", parseInt(t) || 0)
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Unit")
+                        numeric: true
+                        value: inspector.info.unit > 0 ? String(inspector.info.unit) : ""
+                        onCommitted: (t) => plan.setSelected("unit", parseInt(t) || 0)
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Universe")
+                        numeric: true
+                        value: inspector.info.address > 0 ? inspector.asText(inspector.info.universe) : ""
+                        onCommitted: (t) => plan.setSelected("universe", parseInt(t) || 1)
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Address")
+                        numeric: true
+                        value: inspector.info.address > 0 ? String(inspector.info.address) : ""
+                        onCommitted: (t) => plan.setSelected("address", parseInt(t) || 0)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    font.pixelSize: 12
+                    color: win.muted
+                    visible: inspector.info.footprint > 0
+                    text: inspector.info.address > 0
+                          ? qsTr("%Ln channels, up to %1", "", inspector.info.footprint).arg(inspector.info.address + inspector.info.footprint - 1)
+                          : qsTr("%Ln channels, not patched", "", inspector.info.footprint || 0)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Number…")
+                        flat: true
+                        Material.roundedScale: theme.radius
+                        focusPolicy: Qt.NoFocus
+                        onClicked: inspector.numberRequested()
+                    }
+                    Button {
+                        Layout.fillWidth: true
+                        text: qsTr("Patch…")
+                        flat: true
+                        Material.roundedScale: theme.radius
+                        focusPolicy: Qt.NoFocus
+                        onClicked: inspector.patchRequested()
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Height")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.z)
+                        onCommitted: (t) => inspector.setMeters("z", t)
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Rotation")
+                        suffix: "°"
+                        numeric: true
+                        value: inspector.asText(inspector.info.rotation)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setSelected("rotation", n) }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: inspector.info.fixtures === 1
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Across")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.x)
+                        onCommitted: (t) => inspector.setMeters("x", t)
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Upstage")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.y)
+                        onCommitted: (t) => inspector.setMeters("y", t)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: inspector.info.fixtures === 1
+                    font.pixelSize: 12
+                    color: win.muted
+                    text: inspector.info.pipeName ? qsTr("Hangs on %1").arg(inspector.info.pipeName) : qsTr("Not on a pipe")
+                }
+                InspectorField {
+                    Layout.fillWidth: true
+                    label: qsTr("Gel or color")
+                    value: inspector.asText(inspector.info.gel)
+                    onCommitted: (t) => plan.setSelected("gel", t)
+                }
+                InspectorField {
+                    Layout.fillWidth: true
+                    label: qsTr("Purpose")
+                    value: inspector.asText(inspector.info.purpose)
+                    onCommitted: (t) => plan.setSelected("purpose", t)
+                }
+                Button {
+                    Layout.fillWidth: true
+                    visible: inspector.info.fixtures > 1 && inspector.info.samePipe === true
+                    text: qsTr("Spread along the pipe")
+                    flat: true
+                    Material.roundedScale: theme.radius
+                    focusPolicy: Qt.NoFocus
+                    onClicked: plan.distributeSelection()
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: inspector.typeInfo.weight > 0 || inspector.typeInfo.power > 0
+                    font.pixelSize: 12
+                    color: win.muted
+                    wrapMode: Text.Wrap
+                    text: [inspector.typeInfo.weight > 0 ? qsTr("%1 kg").arg(Number(inspector.typeInfo.weight).toLocaleString(Qt.locale(), 'f', 1)) : "",
+                           inspector.typeInfo.power > 0 ? qsTr("%1 W").arg(Math.round(inspector.typeInfo.power)) : "",
+                           inspector.typeInfo.beamAngle > 0 ? qsTr("beam %1°").arg(Number(inspector.typeInfo.beamAngle).toLocaleString(Qt.locale(), 'f', 1)) : ""]
+                          .filter(s => s !== "").join(" · ")
+                }
+            }
+
+            // One pipe.
+            ColumnLayout {
+                visible: inspector.info.kind === "pipe"
+                Layout.fillWidth: true
+                spacing: 10
+                Label {
+                    text: inspector.info.pipes > 1 ? qsTr("%Ln pipes", "", inspector.info.pipes) : qsTr("Pipe")
+                    font.bold: true
+                    font.pixelSize: 14
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.pipes === 1
+                    spacing: 10
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Name")
+                        value: inspector.asText(inspector.info.name)
+                        onCommitted: (t) => plan.setSelected("name", t)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        InspectorField {
+                            Layout.fillWidth: true
+                            label: qsTr("Length")
+                            suffix: "m"
+                            numeric: true
+                            value: inspector.meters(inspector.info.length)
+                            onCommitted: (t) => inspector.setMeters("length", t)
+                        }
+                        InspectorField {
+                            Layout.fillWidth: true
+                            label: qsTr("Trim height")
+                            suffix: "m"
+                            numeric: true
+                            value: inspector.meters(inspector.info.height)
+                            onCommitted: (t) => inspector.setMeters("height", t)
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        InspectorField {
+                            Layout.fillWidth: true
+                            label: qsTr("Across")
+                            suffix: "m"
+                            numeric: true
+                            value: inspector.meters(inspector.info.x)
+                            onCommitted: (t) => inspector.setMeters("x", t)
+                        }
+                        InspectorField {
+                            Layout.fillWidth: true
+                            label: qsTr("Upstage")
+                            suffix: "m"
+                            numeric: true
+                            value: inspector.meters(inspector.info.y)
+                            onCommitted: (t) => inspector.setMeters("y", t)
+                        }
+                    }
+                    Label {
+                        font.pixelSize: 12
+                        color: win.muted
+                        text: qsTr("%Ln fixtures hang on it", "", inspector.info.hung || 0)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 12
+                    color: win.muted
+                    text: qsTr("Fixtures on a pipe move with it. R turns it a quarter turn.")
+                }
+            }
+        }
+    }
+}

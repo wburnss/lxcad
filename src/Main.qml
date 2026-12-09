@@ -2,15 +2,16 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Rigplan
 
 ApplicationWindow {
     id: win
-    width: 960
-    height: 680
-    minimumWidth: 640
-    minimumHeight: 460
+    width: 1280
+    height: 800
+    minimumWidth: 900
+    minimumHeight: 560
     visible: true
-    title: "Rig Plan"
+    title: (plan.dirty ? "• " : "") + plan.displayName + " — Rig Plan"
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -19,50 +20,524 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property var plan: backend.plan
+    readonly property color muted: theme.colors.dark_foreground || Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.6)
+    readonly property color panel: theme.colors.dark_background || Qt.darker(theme.background, theme.light ? 1.04 : 1.25)
+    readonly property color line: theme.colors.selection || Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.15)
+    readonly property color danger: theme.colors.red || "#e05555"
 
-    Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
-    Shortcut { sequence: "Space"; onActivated: backend.primaryAction() }
+    // 0 shows the plan, 1 the patch list.
+    property int mode: 0
+    // "select", "place" (the library's fixture type goes where you click) or "pipe".
+    property string tool: "select"
+    property string placeType: libraryPane.currentFileName
+    property string placeMode: libraryPane.currentMode
+    // Single-key shortcuts stay off while a field has the keyboard or a dialog is up.
+    readonly property bool typing: (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition"))
+                                   || shareDialog.opened || numberDialog.opened || patchDialog.opened || quitDialog.opened
+    // What to do once the plan is saved or its changes are dropped.
+    property string afterSave: ""
 
-    // Right-to-left languages mirror the window; the Translator sets the
-    // application's layout direction.
+    function carryOn(action) {
+        if (action === "quit") Qt.quit()
+        else if (action === "new") backend.newPlan()
+        else if (action === "open") backend.chooseOpen()
+    }
+    // Asks first when there is unsaved work.
+    function guarded(action) {
+        if (plan.dirty) { afterSave = action; quitDialog.open() }
+        else carryOn(action)
+    }
+    function placeAtPointer() {
+        if (placeType === "") return
+        const p = planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY)
+                                         : planView.toPlan(planView.width / 2, planView.height / 2)
+        plan.addFixture(placeType, placeMode, p.x, p.y)
+    }
+
+    Connections {
+        target: backend
+        function onSaved(then) { if (then !== "") win.carryOn(then) }
+    }
+    onClosing: (close) => { if (plan.dirty) { close.accepted = false; guarded("quit") } }
+
+    Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "Q"; enabled: !win.typing; onActivated: win.guarded("quit") }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.guarded("quit") }
+    Shortcut { sequences: [StandardKey.New]; onActivated: win.guarded("new") }
+    Shortcut { sequences: [StandardKey.Open]; onActivated: win.guarded("open") }
+    Shortcut { sequences: [StandardKey.Save]; onActivated: backend.save() }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: backend.saveAs() }
+    Shortcut { sequence: "Ctrl+E"; onActivated: backend.chooseExport("mvr") }
+    Shortcut { sequence: "Ctrl+P"; onActivated: backend.chooseExport("pdf") }
+    Shortcut { sequence: "Ctrl+Shift+E"; onActivated: backend.chooseExport("csv") }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: !win.typing; onActivated: plan.undo() }
+    Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: !win.typing; onActivated: plan.redo() }
+    Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: win.placeAtPointer() }
+    Shortcut { sequence: "P"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false } }
+    Shortcut { sequence: "V"; enabled: !win.typing; onActivated: win.tool = "select" }
+    Shortcut {
+        sequence: "Escape"; enabled: !win.typing
+        onActivated: {
+            if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false }
+            else plan.clearSelection()
+        }
+    }
+    Shortcut { sequences: [StandardKey.Delete, "Backspace"]; enabled: !win.typing; onActivated: plan.deleteSelection() }
+    Shortcut { sequence: "Ctrl+D"; enabled: !win.typing; onActivated: plan.duplicateSelection() }
+    Shortcut { sequence: "Ctrl+A"; enabled: !win.typing; onActivated: plan.selectAll() }
+    Shortcut { sequence: "T"; enabled: !win.typing; onActivated: plan.selectSameType() }
+    Shortcut { sequence: "R"; enabled: !win.typing; onActivated: plan.rotateSelection(90) }
+    Shortcut { sequence: "Shift+R"; enabled: !win.typing; onActivated: plan.rotateSelection(-90) }
+    Shortcut { sequence: "D"; enabled: !win.typing; onActivated: plan.distributeSelection() }
+    Shortcut { sequence: "N"; enabled: !win.typing; onActivated: numberDialog.open() }
+    Shortcut { sequence: "A"; enabled: !win.typing; onActivated: patchDialog.open() }
+    Shortcut { sequence: "U"; enabled: !win.typing; onActivated: plan.unpatchSelection() }
+    Shortcut { sequence: "F"; enabled: !win.typing; onActivated: planView.fit() }
+    Shortcut { sequences: ["+", "="]; enabled: !win.typing; onActivated: planView.zoomAt(1.25, planView.width / 2, planView.height / 2) }
+    Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
+    Shortcut { sequence: "L"; enabled: !win.typing; onActivated: planView.showPatch = !planView.showPatch }
+    Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = win.mode === 0 ? 1 : 0 }
+    Shortcut { sequences: ["/", StandardKey.Find]; onActivated: libraryPane.focusSearch() }
+    Shortcut { sequence: "G"; enabled: !win.typing; onActivated: shareDialog.open() }
+    Shortcut { sequence: "I"; enabled: !win.typing; onActivated: backend.chooseGdtf() }
+    Shortcut { sequence: "Left"; enabled: !win.typing; onActivated: plan.nudgeSelection(-100, 0) }
+    Shortcut { sequence: "Right"; enabled: !win.typing; onActivated: plan.nudgeSelection(100, 0) }
+    Shortcut { sequence: "Up"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, 100) }
+    Shortcut { sequence: "Down"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, -100) }
+    Shortcut { sequence: "Shift+Left"; enabled: !win.typing; onActivated: plan.nudgeSelection(-1000, 0) }
+    Shortcut { sequence: "Shift+Right"; enabled: !win.typing; onActivated: plan.nudgeSelection(1000, 0) }
+    Shortcut { sequence: "Shift+Up"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, 1000) }
+    Shortcut { sequence: "Shift+Down"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, -1000) }
+
     Item {
         anchors.fill: parent
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
-        // The app's one job goes here.
         ColumnLayout {
-            anchors.centerIn: parent
-            spacing: 24
+            anchors.fill: parent
+            spacing: 0
 
-            Label {
-                objectName: "count"
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("%Ln presses", "", backend.count)
-                font.pixelSize: 32
+            // The toolbar.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                color: win.panel
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    spacing: 4
+
+                    Label {
+                        text: plan.displayName
+                        font.pixelSize: 16
+                        font.bold: true
+                        elide: Text.ElideRight
+                        Layout.maximumWidth: 260
+                    }
+                    Label {
+                        visible: plan.dirty
+                        text: qsTr("unsaved")
+                        color: win.muted
+                        font.pixelSize: 12
+                    }
+                    Item { Layout.fillWidth: true }
+
+                    ToolTab { text: qsTr("Plan"); checked: win.mode === 0; onClicked: win.mode = 0 }
+                    ToolTab { text: qsTr("Patch"); checked: win.mode === 1; onClicked: win.mode = 1 }
+                    Item { Layout.preferredWidth: 12 }
+                    ToolTab {
+                        text: qsTr("Select")
+                        checked: win.tool === "select"
+                        onClicked: win.tool = "select"
+                    }
+                    ToolTab {
+                        text: qsTr("Draw pipe")
+                        checked: win.tool === "pipe"
+                        onClicked: { win.mode = 0; win.tool = "pipe" }
+                    }
+                    Item { Layout.preferredWidth: 12 }
+                    ToolTab { text: qsTr("Open"); onClicked: win.guarded("open") }
+                    ToolTab { text: qsTr("Save"); onClicked: backend.save() }
+                    ToolTab {
+                        id: exportButton
+                        text: qsTr("Export")
+                        onClicked: exportMenu.open()
+                        Menu {
+                            id: exportMenu
+                            y: exportButton.height
+                            Material.roundedScale: theme.radius
+                            MenuItem { text: qsTr("MVR scene for the console…"); onTriggered: backend.chooseExport("mvr") }
+                            MenuItem { text: qsTr("PDF plan…"); onTriggered: backend.chooseExport("pdf") }
+                            MenuItem { text: qsTr("Patch list as CSV…"); onTriggered: backend.chooseExport("csv") }
+                        }
+                    }
+                    ToolTab { text: "?"; onClicked: help.open() }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: win.line }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 0
+
+                LibraryPane {
+                    id: libraryPane
+                    Layout.preferredWidth: 290
+                    Layout.fillHeight: true
+                    onPlaceRequested: { win.mode = 0; win.tool = "place" }
+                    onShareRequested: shareDialog.open()
+                }
+                Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: win.line }
+
+                StackLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    currentIndex: win.mode
+
+                    Item {
+                        PlanView {
+                            id: planView
+                            objectName: "planView"
+                            anchors.fill: parent
+                            plan: backend.plan
+                            background: theme.background
+                            foreground: theme.foreground
+                            muted: win.muted
+                            accent: theme.accent
+                            conflict: win.danger
+                            ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
+                            ghostAt: planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : Qt.point(0, 0)
+                            Component.onCompleted: fitLater.start()
+                        }
+                        // Fits the plan once the window has its real size.
+                        Timer { id: fitLater; interval: 50; onTriggered: planView.fit() }
+                        Connections {
+                            target: plan
+                            function onFilePathChanged() { fitLater.restart() }
+                        }
+
+                        MouseArea {
+                            id: planArea
+                            objectName: "planArea"
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                            preventStealing: true
+                            cursorShape: win.tool === "select" ? (dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor) : Qt.CrossCursor
+
+                            property bool pointerInside: containsMouse
+                            property real pointerX: mouseX
+                            property real pointerY: mouseY
+                            property bool pipeStarted: false
+                            property point pipeFrom
+                            property bool dragging: false
+                            property bool banding: false
+                            property bool panning: false
+                            property point pressAt
+                            property point pressPlan
+                            property bool moved: false
+
+                            // Pipes snap to a 25 cm grid and to straight lines, unless Shift is held.
+                            function pipePoint(x, y, free) {
+                                let p = planView.toPlan(x, y)
+                                if (free) return p
+                                p = planView.snapped(p.x, p.y, 250)
+                                if (pipeStarted) {
+                                    if (Math.abs(p.x - pipeFrom.x) > Math.abs(p.y - pipeFrom.y)) p.y = pipeFrom.y
+                                    else p.x = pipeFrom.x
+                                }
+                                return p
+                            }
+
+                            onPressed: (mouse) => {
+                                pressAt = Qt.point(mouse.x, mouse.y)
+                                pressPlan = planView.toPlan(mouse.x, mouse.y)
+                                moved = false
+                                if (mouse.button !== Qt.LeftButton) { panning = true; return }
+                                if (win.tool === "place") {
+                                    plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
+                                    return
+                                }
+                                if (win.tool === "pipe") {
+                                    const p = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                    if (!pipeStarted) {
+                                        pipeFrom = p
+                                        pipeStarted = true
+                                        planView.pipeFrom = p
+                                        planView.pipeTo = p
+                                        planView.pipePreview = true
+                                    } else {
+                                        if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100)
+                                            plan.addPipe(pipeFrom.x, pipeFrom.y, p.x, p.y, -1, "")
+                                        pipeStarted = false
+                                        planView.pipePreview = false
+                                        win.tool = "select"
+                                    }
+                                    return
+                                }
+                                const tolerance = 8 * 1000 / planView.pxPerMeter
+                                const hit = plan.itemAt(pressPlan.x, pressPlan.y, tolerance)
+                                const additive = mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
+                                if (hit !== "") {
+                                    if (additive) plan.select(hit, true)
+                                    else if (plan.selection.indexOf(hit) < 0) plan.select(hit, false)
+                                    dragging = plan.selection.indexOf(hit) >= 0
+                                } else {
+                                    banding = true
+                                    if (!additive) plan.clearSelection()
+                                }
+                            }
+                            onPositionChanged: (mouse) => {
+                                if (panning) {
+                                    planView.panBy(mouse.x - pressAt.x, mouse.y - pressAt.y)
+                                    pressAt = Qt.point(mouse.x, mouse.y)
+                                    return
+                                }
+                                if (win.tool === "pipe" && pipeStarted) {
+                                    planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                    return
+                                }
+                                if (!(mouse.buttons & Qt.LeftButton)) return
+                                if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
+                                if (dragging) {
+                                    if (!moved) plan.beginMove()
+                                    moved = true
+                                    const p = planView.toPlan(mouse.x, mouse.y)
+                                    // Moves go in 5 cm steps; Shift moves freely.
+                                    const step = (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50
+                                    const d = planView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, step)
+                                    plan.moveSelectionBy(d.x, d.y)
+                                } else if (banding) {
+                                    moved = true
+                                    planView.band = Qt.rect(pressAt.x, pressAt.y, mouse.x - pressAt.x, mouse.y - pressAt.y)
+                                }
+                            }
+                            onReleased: (mouse) => {
+                                if (dragging && moved) plan.endMove()
+                                if (banding && moved) {
+                                    const p = planView.toPlan(mouse.x, mouse.y)
+                                    plan.selectIn(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
+                                }
+                                planView.band = Qt.rect(0, 0, 0, 0)
+                                dragging = false
+                                banding = false
+                                panning = false
+                            }
+                            onWheel: (wheel) => {
+                                const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y * 4
+                                planView.zoomAt(Math.pow(1.0015, dy), wheel.x, wheel.y)
+                            }
+                        }
+
+                        // The empty state.
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 8
+                            visible: plan.fixtureCount === 0 && plan.pipeCount === 0 && win.tool === "select"
+                            Label {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: qsTr("An empty stage")
+                                font.pixelSize: 20
+                            }
+                            Label {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                color: win.muted
+                                text: qsTr("Press P to draw a pipe, pick a fixture type on the left and click to hang it,\nor open an MVR scene with Ctrl+O.")
+                            }
+                        }
+
+                        // What the current tool does, in a corner.
+                        Rectangle {
+                            visible: win.tool !== "select"
+                            anchors.top: parent.top
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.topMargin: 12
+                            width: toolHint.implicitWidth + 24
+                            height: toolHint.implicitHeight + 12
+                            radius: Math.min(4, theme.radius)
+                            color: theme.accent
+                            Label {
+                                id: toolHint
+                                anchors.centerIn: parent
+                                color: theme.accentForeground
+                                text: win.tool === "pipe"
+                                      ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
+                                                              : qsTr("Click where the pipe starts · Esc to stop"))
+                                      : qsTr("Click to hang a %1 · Esc to stop").arg(libraryPane.currentLabel)
+                            }
+                        }
+                    }
+
+                    PatchTable {
+                        id: patchTable
+                    }
+                }
+
+                Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: win.line }
+                Inspector {
+                    id: inspector
+                    Layout.preferredWidth: 300
+                    Layout.fillHeight: true
+                    onNumberRequested: numberDialog.open()
+                    onPatchRequested: patchDialog.open()
+                }
             }
 
-            Button {
-                id: countButton
-                objectName: "countButton"
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Count")
-                highlighted: true
-                // Material.roundedScale isn't inherited, and takes a binding,
-                // not a literal number.
-                Material.roundedScale: theme.radius
-                focusPolicy: Qt.NoFocus
-                onClicked: backend.primaryAction()
-                // A highlighted button colors its caption by Material's own
-                // rule, not Material.foreground, so it can't read on every accent.
-                contentItem: Label {
-                    text: countButton.text
-                    font: countButton.font
-                    color: theme.accentForeground
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: win.line }
+            // The status bar: news on the left, counts on the right.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 30
+                color: backend.messageIsError && backend.message !== "" ? win.danger : win.panel
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    spacing: 16
+                    Label {
+                        objectName: "message"
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: backend.message !== "" ? backend.message
+                              : backend.library.loading ? qsTr("Reading fixture types…") : ""
+                        color: backend.messageIsError ? "white" : theme.foreground
+                        font.pixelSize: 12
+                        MouseArea { anchors.fill: parent; onClicked: backend.dismissMessage() }
+                    }
+                    Label {
+                        font.pixelSize: 12
+                        color: plan.conflictCount > 0 ? (backend.messageIsError && backend.message !== "" ? "white" : win.danger) : win.muted
+                        visible: plan.conflictCount > 0
+                        text: qsTr("%Ln patch conflicts", "", plan.conflictCount)
+                    }
+                    Label {
+                        font.pixelSize: 12
+                        color: backend.messageIsError && backend.message !== "" ? "white" : win.muted
+                        text: qsTr("%Ln fixtures", "", plan.fixtureCount) + " · " + qsTr("%Ln pipes", "", plan.pipeCount)
+                    }
                 }
+            }
+        }
+    }
+
+    ShareDialog { id: shareDialog }
+
+    // "Number from…": Fixture IDs for the selection, or for everything.
+    Dialog {
+        id: numberDialog
+        objectName: "numberDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: plan.selectionInfo.fixtures > 0 ? qsTr("Number %Ln fixtures", "", plan.selectionInfo.fixtures)
+                                               : qsTr("Number all fixtures")
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: { firstId.text = "101"; firstId.selectAll(); firstId.forceActiveFocus() }
+        onAccepted: plan.autoNumber(parseInt(firstId.text) || 1)
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+            spacing: 8
+            TextField {
+                id: firstId
+                implicitWidth: 320
+                placeholderText: qsTr("First Fixture ID")
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: IntValidator { bottom: 1; top: 99999 }
+                onAccepted: numberDialog.accept()
+            }
+            Label {
+                Layout.preferredWidth: 320
+                wrapMode: Text.Wrap
+                color: win.muted
+                font.pixelSize: 12
+                text: qsTr("Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.")
+            }
+        }
+    }
+
+    // "Patch from…": universe and address.
+    Dialog {
+        id: patchDialog
+        objectName: "patchDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: plan.selectionInfo.fixtures > 0 ? qsTr("Patch %Ln fixtures", "", plan.selectionInfo.fixtures)
+                                               : qsTr("Patch all fixtures")
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: { patchFrom.text = "1.001"; patchFrom.selectAll(); patchFrom.forceActiveFocus() }
+        onAccepted: {
+            const parts = patchFrom.text.split(/[.:\/ ]/)
+            const universe = parts.length > 1 ? parseInt(parts[0]) : 1
+            const address = parseInt(parts.length > 1 ? parts[1] : parts[0])
+            plan.autoPatch(universe || 1, address || 1)
+        }
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+            spacing: 8
+            TextField {
+                id: patchFrom
+                implicitWidth: 320
+                placeholderText: qsTr("From universe.address")
+                onAccepted: patchDialog.accept()
+            }
+            Label {
+                Layout.preferredWidth: 320
+                wrapMode: Text.Wrap
+                color: win.muted
+                font.pixelSize: 12
+                text: qsTr("In Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.")
+            }
+        }
+    }
+
+    // Unsaved work: save, drop it, or stay. Escape stays.
+    Dialog {
+        id: quitDialog
+        objectName: "quitDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: qsTr("Save the changes to %1?").arg(plan.displayName)
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
+        footer: DialogButtonBox {
+            LayoutMirroring.enabled: win.rightToLeft
+            Button { text: qsTr("&Save"); DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole; Material.roundedScale: theme.radius }
+            Button { text: qsTr("&Don't Save"); DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole; Material.roundedScale: theme.radius }
+            Button { text: qsTr("&Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; Material.roundedScale: theme.radius }
+            onAccepted: quitDialog.accept()
+            onRejected: quitDialog.reject()
+            onClicked: (button) => {
+                if (button.DialogButtonBox.buttonRole === DialogButtonBox.DestructiveRole) {
+                    quitDialog.close()
+                    const action = win.afterSave
+                    win.afterSave = ""
+                    // Dropping the changes: mark them as seen so the close isn't asked again.
+                    if (action === "quit") Qt.exit(0)
+                    else win.carryOn(action)
+                }
+            }
+        }
+        onAccepted: backend.save(win.afterSave)
+        onRejected: win.afterSave = ""
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            Label {
+                Layout.preferredWidth: 360
+                wrapMode: Text.Wrap
+                color: win.muted
+                text: qsTr("Your changes are lost if you don't save them.")
             }
         }
     }
@@ -76,34 +551,59 @@ ApplicationWindow {
         padding: 24
         background: Rectangle {
             color: theme.background
-            border.color: theme.colors.selection
+            border.color: win.line
             radius: theme.radius
         }
 
-        ColumnLayout {
-            spacing: 8
-            // A popup is not an Item and doesn't inherit the window's
-            // mirroring, so its content opts in.
+        GridLayout {
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
+            columns: 4
+            columnSpacing: 20
+            rowSpacing: 6
 
             Repeater {
                 model: [
-                    { keys: "Space", action: qsTr("Count one more") },
+                    { keys: qsTr("Click"), action: qsTr("Select; drag to move") },
+                    { keys: qsTr("Wheel"), action: qsTr("Zoom; right or middle drag pans") },
+                    { keys: "Space", action: qsTr("Hang the chosen fixture type under the pointer") },
+                    { keys: "P", action: qsTr("Draw a pipe") },
+                    { keys: "Esc", action: qsTr("Back to selecting") },
+                    { keys: "Del", action: qsTr("Delete") },
+                    { keys: "Ctrl+D", action: qsTr("Duplicate") },
+                    { keys: "R  Shift+R", action: qsTr("Rotate 90°") },
+                    { keys: qsTr("Arrows"), action: qsTr("Nudge 10 cm; with Shift, 1 m") },
+                    { keys: "D", action: qsTr("Spread along the pipe") },
+                    { keys: "T", action: qsTr("Select all of the same type") },
+                    { keys: "Ctrl+A", action: qsTr("Select everything") },
+                    { keys: "N", action: qsTr("Number fixtures") },
+                    { keys: "A", action: qsTr("Patch fixtures") },
+                    { keys: "U", action: qsTr("Unpatch") },
+                    { keys: "L", action: qsTr("Show or hide addresses") },
+                    { keys: "Tab", action: qsTr("Plan or patch list") },
+                    { keys: "F", action: qsTr("Fit the plan in the window") },
+                    { keys: "/", action: qsTr("Search the library") },
+                    { keys: "I", action: qsTr("Add .gdtf files") },
+                    { keys: "G", action: qsTr("GDTF Share") },
+                    { keys: "Ctrl+Z", action: qsTr("Undo; Ctrl+Shift+Z redoes") },
+                    { keys: "Ctrl+O  Ctrl+S", action: qsTr("Open, save") },
+                    { keys: "Ctrl+E", action: qsTr("Export MVR for the console") },
+                    { keys: "Ctrl+P", action: qsTr("Export a PDF") },
+                    { keys: "Ctrl+Shift+E", action: qsTr("Export the patch list") },
                     { keys: "?", action: qsTr("Show or hide the shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }
                 ]
                 delegate: RowLayout {
                     required property var modelData
-                    spacing: 24
-
+                    spacing: 12
+                    Layout.columnSpan: 2
                     Label {
-                        Layout.preferredWidth: 64
+                        Layout.preferredWidth: 110
                         text: modelData.keys
                         color: theme.accent
                         font.bold: true
                     }
-                    Label { text: modelData.action }
+                    Label { Layout.preferredWidth: 330; text: modelData.action; elide: Text.ElideRight }
                 }
             }
         }

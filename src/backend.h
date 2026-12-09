@@ -1,20 +1,65 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 
+#include "filepicker.h"
+#include "gdtfshare.h"
+#include "library.h"
+#include "plan.h"
+
+// What the window works with: the library, the plan, GDTF Share, and the
+// file dialogs that open, save and export, with one line of news for the
+// status bar.
 class Backend : public QObject {
     Q_OBJECT
-    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(Library *library READ library CONSTANT)
+    Q_PROPERTY(LibraryFilter *libraryFilter READ libraryFilter CONSTANT)
+    Q_PROPERTY(Plan *plan READ plan CONSTANT)
+    Q_PROPERTY(GdtfShare *share READ share CONSTANT)
+    Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY messageChanged)
 
 public:
-    explicit Backend(QObject *parent = nullptr) : QObject(parent) {}
+    // The backend owns everything it is given.
+    Backend(FilePicker *picker, Library *library, QObject *parent = nullptr);
 
-    int count() const { return m_count; }
-    Q_INVOKABLE void primaryAction();
+    Library *library() const { return m_library; }
+    LibraryFilter *libraryFilter() const { return m_filter; }
+    Plan *plan() const { return m_plan; }
+    GdtfShare *share() const { return m_share; }
+    QString message() const { return m_message; }
+    bool messageIsError() const { return m_messageIsError; }
+
+    // Opens a .rigplan, an .mvr, or adds .gdtf files to the library.
+    Q_INVOKABLE bool openPath(const QString &path);
+    Q_INVOKABLE void chooseOpen();
+    Q_INVOKABLE void chooseGdtf();
+    // Saves to the plan's own file, or asks where first. `then` comes back
+    // through saved() once it is written, so the window can carry on
+    // (quit, start a new plan) only when the work is safe.
+    Q_INVOKABLE void save(const QString &then = QString());
+    Q_INVOKABLE void saveAs(const QString &then = QString());
+    Q_INVOKABLE void chooseExport(const QString &kind); // "mvr", "pdf" or "csv"
+    Q_INVOKABLE void newPlan();
+    Q_INVOKABLE void dismissMessage();
 
 signals:
-    void countChanged();
+    void messageChanged();
+    void saved(const QString &then);
 
 private:
-    int m_count = 0;
+    void say(const QString &message, bool error = false);
+    void onOpened(const QString &purpose, const QList<QUrl> &urls);
+    void onSaved(const QString &purpose, const QUrl &url);
+    QString suggested(const QString &extension) const;
+
+    FilePicker *m_picker;
+    Library *m_library;
+    LibraryFilter *m_filter;
+    Plan *m_plan;
+    GdtfShare *m_share;
+    QString m_message;
+    bool m_messageIsError = false;
+    QString m_pendingThen;
 };

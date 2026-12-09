@@ -1,6 +1,137 @@
 #include "backend.h"
 
-void Backend::primaryAction() {
-    ++m_count;
-    emit countChanged();
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
+
+Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
+    : QObject(parent), m_picker(picker), m_library(library) {
+    m_picker->setParent(this);
+    m_library->setParent(this);
+    m_filter = new LibraryFilter(m_library, this);
+    m_plan = new Plan(m_library, this);
+    m_share = new GdtfShare(m_library, this);
+    connect(m_picker, &FilePicker::opened, this, &Backend::onOpened);
+    connect(m_picker, &FilePicker::saved, this, &Backend::onSaved);
+    connect(m_picker, &FilePicker::failed, this, [this](const QString &m) { say(m, true); });
+    connect(m_plan, &Plan::failed, this, [this](const QString &m) { say(m, true); });
+    connect(m_plan, &Plan::notice, this, [this](const QString &m) { say(m); });
+    connect(m_library, &Library::lastErrorChanged, this, [this] { say(m_library->lastError(), true); });
+    connect(m_share, &GdtfShare::downloaded, this, [this](const QString &name) {
+        say(tr("%1 is in the library").arg(QFileInfo(name).completeBaseName()));
+    });
+}
+
+void Backend::say(const QString &message, bool error) {
+    m_message = message;
+    m_messageIsError = error;
+    emit messageChanged();
+}
+
+void Backend::dismissMessage() {
+    say(QString());
+}
+
+QString Backend::suggested(const QString &extension) const {
+    const QString folder = m_plan->filePath().isEmpty()
+                               ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                               : QFileInfo(m_plan->filePath()).absolutePath();
+    return QDir(folder).filePath(m_plan->displayName() + QLatin1Char('.') + extension);
+}
+
+bool Backend::openPath(const QString &path) {
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == QLatin1String("gdtf")) {
+        const int added = m_library->importFiles({QUrl::fromLocalFile(path)});
+        if (added > 0)
+            say(tr("Adding %1 to the library").arg(QFileInfo(path).completeBaseName()));
+        return added > 0;
+    }
+    if (suffix == QLatin1String("mvr"))
+        return m_plan->importMvr(path);
+    if (m_plan->load(path)) {
+        say(QString());
+        return true;
+    }
+    return false;
+}
+
+void Backend::chooseOpen() {
+    m_picker->open(QStringLiteral("open"), tr("Open a Plan"),
+                   {{tr("Plans and MVR scenes"), {QStringLiteral("*.rigplan"), QStringLiteral("*.mvr")}}}, false);
+}
+
+void Backend::chooseGdtf() {
+    m_picker->open(QStringLiteral("gdtf"), tr("Add Fixture Types"),
+                   {{tr("GDTF fixture types"), {QStringLiteral("*.gdtf")}}}, true);
+}
+
+void Backend::save(const QString &then) {
+    if (m_plan->filePath().isEmpty()) {
+        saveAs(then);
+        return;
+    }
+    if (m_plan->save())
+        emit saved(then);
+}
+
+void Backend::saveAs(const QString &then) {
+    m_pendingThen = then;
+    m_picker->save(QStringLiteral("save"), tr("Save the Plan"), suggested(QStringLiteral("rigplan")),
+                   {tr("Rig Plan"), {QStringLiteral("*.rigplan")}});
+}
+
+void Backend::chooseExport(const QString &kind) {
+    if (kind == QLatin1String("mvr"))
+        m_picker->save(QStringLiteral("mvr"), tr("Export MVR"), suggested(QStringLiteral("mvr")),
+                       {tr("MVR scene"), {QStringLiteral("*.mvr")}});
+    else if (kind == QLatin1String("pdf"))
+        m_picker->save(QStringLiteral("pdf"), tr("Export PDF"), suggested(QStringLiteral("pdf")),
+                       {tr("PDF"), {QStringLiteral("*.pdf")}});
+    else if (kind == QLatin1String("csv"))
+        m_picker->save(QStringLiteral("csv"), tr("Export the Patch List"), suggested(QStringLiteral("csv")),
+                       {tr("CSV"), {QStringLiteral("*.csv")}});
+}
+
+void Backend::newPlan() {
+    m_plan->clear();
+    say(QString());
+}
+
+void Backend::onOpened(const QString &purpose, const QList<QUrl> &urls) {
+    if (urls.isEmpty())
+        return;
+    if (purpose == QLatin1String("gdtf")) {
+        const int added = m_library->importFiles(urls);
+        say(tr("Adding %Ln fixture types to the library", "", added));
+    } else if (purpose == QLatin1String("open")) {
+        openPath(urls.first().toLocalFile());
+    }
+}
+
+void Backend::onSaved(const QString &purpose, const QUrl &url) {
+    QString path = url.toLocalFile();
+    auto withSuffix = [&path](const char *suffix) {
+        if (!path.endsWith(QLatin1Char('.') + QLatin1String(suffix), Qt::CaseInsensitive))
+            path += QLatin1Char('.') + QLatin1String(suffix);
+    };
+    if (purpose == QLatin1String("save")) {
+        withSuffix("rigplan");
+        if (m_plan->save(path)) {
+            say(tr("Saved %1").arg(QFileInfo(path).fileName()));
+            emit saved(std::exchange(m_pendingThen, QString()));
+        }
+    } else if (purpose == QLatin1String("mvr")) {
+        withSuffix("mvr");
+        if (m_plan->exportMvr(path))
+            say(tr("Exported %1").arg(QFileInfo(path).fileName()));
+    } else if (purpose == QLatin1String("pdf")) {
+        withSuffix("pdf");
+        if (m_plan->exportPdf(path))
+            say(tr("Exported %1").arg(QFileInfo(path).fileName()));
+    } else if (purpose == QLatin1String("csv")) {
+        withSuffix("csv");
+        if (m_plan->exportCsv(path))
+            say(tr("Exported %1").arg(QFileInfo(path).fileName()));
+    }
 }

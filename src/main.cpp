@@ -1,4 +1,4 @@
-// rigplan — one line on what it does.
+// rigplan: lighting plans from GDTF fixture types, exported to MVR, PDF and CSV.
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -11,10 +11,22 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "cli.h"
+#include "planview.h"
+#include "portalfilepicker.h"
+#include "thumbnails.h"
 #include "theme.h"
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
+    // QGuiApplication needs a display unless told otherwise; commands run without one.
+    QStringList rawArgs;
+    for (int i = 0; i < argc; ++i)
+        rawArgs.append(QString::fromLocal8Bit(argv[i]));
+    const bool command = Cli::isCommand(rawArgs);
+    if (command)
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("rigplan");
     app.setApplicationVersion("0.1.0");
@@ -25,6 +37,9 @@ int main(int argc, char *argv[]) {
     app.setDesktopFileName("rigplan");
     app.setWindowIcon(QIcon::fromTheme("rigplan", QIcon(":/rigplan.svg")));
 
+    if (command)
+        return Cli::run(app.arguments());
+
     QQuickStyle::setStyle("Material");
 
     // Installed before anything is translated, and every qsTr() binding is
@@ -33,16 +48,23 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
-    Backend backend;
+    Backend backend(new PortalFilePicker, new Library);
+    backend.library()->reload();
+    backend.share()->start();
+    qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
+    qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.addImageProvider(QStringLiteral("gdtf"), new Thumbnails(backend.library()));
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    if (const QString file = app.arguments().value(1); !file.isEmpty())
+        backend.openPath(file);
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,
