@@ -2,10 +2,13 @@
 
 ![Rig Plan](docs/screenshot.png)
 
+![The rig in 3D](docs/screenshot-3d.png)
+
 Lighting plans from GDTF fixture types. Draw pipes, hang fixtures on them, number and patch them, then send the plan to the console as an MVR scene (grandMA3, Vectorworks, Capture and others read it), print it as an A3 PDF at a standard scale with a legend, or export the patch list as CSV.
 
 - **Fixture types** come from `.gdtf` files: added by hand, downloaded from [GDTF Share](https://gdtf-share.com) with your account, or taken from the MVR scenes you open. They live in `~/.local/share/rigplan/library`. Each type's modes, DMX footprints, weight, power and beam come from its description, and its plan symbol is drawn from the size of its parts, so even files with only `.3ds` models get one.
 - **MVR scenes** open as plans: fixtures with their patch, IDs and positions, and trusses rebuilt as pipes from their 3D models. Fixture types trimmed down by other software (Capture leaves out their dimensions) are drawn from a complete file of the same fixture when the library has one.
+- **The rig in 3D** shows each fixture with the glTF models from its GDTF file (boxes of the right size where it has only .3ds ones) and its beam down to the floor. Loading the models needs `assimp`.
 - **Plans** are saved as `.rigplan` files (JSON).
 
 Powered by GDTF.
@@ -30,7 +33,9 @@ Powered by GDTF.
 | A | Patch fixtures from a universe.address |
 | U | Unpatch |
 | L | Show or hide addresses |
-| Tab | Plan or patch list |
+| Tab | Plan, patch list or 3D |
+| 3 | The rig in 3D (F faces it again) |
+| B | Show or hide the beams in 3D |
 | F | Fit the plan in the window |
 | / | Search the library |
 | I | Add `.gdtf` files |
@@ -59,4 +64,4 @@ bin/test    # build, then run the tests offscreen
 cmake --install build --prefix ~/.local
 ```
 
-Needs Qt 6 (base, declarative, svg, wayland), libarchive, and `secret-tool` from libsecret to remember the GDTF Share login.
+Needs Qt 6 (base, declarative, svg, wayland), libarchive, qt6-quick3d with assimp for the 3D view, and `secret-tool` from libsecret to remember the GDTF Share login.

@@ -16,7 +16,7 @@ Item {
     function home() {
         orbit.position = Qt.vector3d((extent.x + extent.width / 2) / 10, 300, -(extent.y + extent.height / 2) / 10)
         orbit.eulerRotation = Qt.vector3d(-24, -20, 0)
-        camera.position = Qt.vector3d(0, 0, Math.max(1500, Math.max(extent.width, extent.height) / 10 * 1.9))
+        camera.position = Qt.vector3d(0, 0, Math.max(450, Math.max(extent.width, extent.height) / 10 * 1.9))
     }
     Component.onCompleted: home()
 
@@ -28,7 +28,7 @@ Item {
 
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Color
-            clearColor: theme.light ? Qt.darker(theme.background, 1.08) : Qt.darker(theme.background, 1.4)
+            clearColor: theme.light ? Qt.darker(theme.background, 1.08) : "#2b2d33"
             antialiasingMode: SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
         }
@@ -40,6 +40,12 @@ Item {
                 clipNear: 10
                 clipFar: 50000
                 fieldOfView: 45
+                // A light from the viewer's side, so the black bodies most
+                // fixture models have still show their shape.
+                DirectionalLight {
+                    eulerRotation: Qt.vector3d(-10, 0, 0)
+                    brightness: 0.9
+                }
             }
         }
 
