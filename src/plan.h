@@ -88,6 +88,10 @@ public:
     const Pipe *pipe(const QString &uuid) const;
     // Everything drawn, in millimetres; a default stage when the plan is empty.
     Q_INVOKABLE QRectF extent() const;
+    // One fixture or pipe for the 3D view. `revision` is only there so a
+    // binding passing plan.revision is evaluated again on every change.
+    Q_INVOKABLE QVariantMap fixtureAt(int index, int revision) const;
+    Q_INVOKABLE QVariantMap pipeAt(int index, int revision) const;
 
     // Editing. Positions are in millimetres.
     Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());

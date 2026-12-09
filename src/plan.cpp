@@ -150,6 +150,34 @@ QRectF Plan::extent() const {
     return r;
 }
 
+QVariantMap Plan::fixtureAt(int index, int revision) const {
+    Q_UNUSED(revision);
+    if (index < 0 || index >= m_fixtures.size())
+        return {};
+    const Fixture &f = m_fixtures[index];
+    return {
+        {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
+        {QStringLiteral("x"), f.pos.x()}, {QStringLiteral("y"), f.pos.y()}, {QStringLiteral("z"), f.z},
+        {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
+        {QStringLiteral("selected"), m_selection.contains(f.uuid)},
+        {QStringLiteral("conflict"), m_conflicting.contains(f.uuid)},
+    };
+}
+
+QVariantMap Plan::pipeAt(int index, int revision) const {
+    Q_UNUSED(revision);
+    if (index < 0 || index >= m_pipes.size())
+        return {};
+    const Pipe &p = m_pipes[index];
+    const QPointF c = p.center();
+    return {
+        {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("x"), c.x()}, {QStringLiteral("y"), c.y()},
+        {QStringLiteral("z"), p.height}, {QStringLiteral("length"), p.length()},
+        {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(p.b.y() - p.a.y(), p.b.x() - p.a.x()))},
+        {QStringLiteral("selected"), m_selection.contains(p.uuid)},
+    };
+}
+
 // ---------------------------------------------------------------- undo
 
 void Plan::checkpoint() {

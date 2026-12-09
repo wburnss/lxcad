@@ -48,7 +48,12 @@ QMatrix4x4 parseMatrix(const QString &text) {
 
 struct Model {
     double length = 0, width = 0, height = 0;
+    QString file;
 };
+
+// A fixture made of hundreds of cells (an LED wall) would make the 3D view
+// crawl; past this many parts, only the first are kept.
+constexpr int kMaxParts = 400;
 
 class TopView {
 public:
@@ -90,6 +95,9 @@ private:
             m_type.emitters.append(QPointF(p.x(), p.y()));
             const double radius = g.attribute(QStringLiteral("BeamRadius")).toDouble();
             m_type.emitterRadius = std::max(m_type.emitterRadius, radius);
+            if (m_type.beams.size() < kMaxParts)
+                m_type.beams.append({world, g.attribute(QStringLiteral("BeamAngle"), QStringLiteral("25")).toDouble(),
+                                     radius > 0 ? radius : 0.05});
         } else if (model != m_models.constEnd() && model->length > 0 && model->width > 0) {
             // The model's box is centered on its geometry; seen from above,
             // it covers the extent of its eight corners.
@@ -105,6 +113,9 @@ private:
                 maxY = std::max(maxY, double(p.y()));
             }
             m_type.outline.append(QRectF(QPointF(minX, minY), QPointF(maxX, maxY)));
+            if (m_type.parts.size() < kMaxParts)
+                m_type.parts.append({g.attribute(QStringLiteral("Model")), model->file, QString(),
+                                     QVector3D(float(model->length), float(model->width), float(model->height)), world});
         }
 
         for (QDomElement c = g.firstChildElement(); !c.isNull(); c = c.nextSiblingElement())
@@ -202,7 +213,8 @@ GdtfType parseDescription(const QByteArray &xml, QString *error) {
         models.insert(m.attribute(QStringLiteral("Name")),
                       {m.attribute(QStringLiteral("Length")).toDouble(),
                        m.attribute(QStringLiteral("Width")).toDouble(),
-                       m.attribute(QStringLiteral("Height")).toDouble()});
+                       m.attribute(QStringLiteral("Height")).toDouble(),
+                       m.attribute(QStringLiteral("File"))});
 
     const QDomElement geometries = ft.firstChildElement(QStringLiteral("Geometries"));
     const QDomElement modeList = ft.firstChildElement(QStringLiteral("DMXModes"));
@@ -262,6 +274,14 @@ GdtfType load(const QString &path, QString *error) {
         return type;
     type.path = QFileInfo(path).absoluteFilePath();
     type.fileName = QFileInfo(path).fileName();
+
+    // Which parts have a glTF model in the archive.
+    const QStringList entries = Zip::list(path);
+    for (GdtfPart &part : type.parts) {
+        const QString entry = QStringLiteral("models/gltf/%1.glb").arg(part.file);
+        if (!part.file.isEmpty() && entries.contains(entry, Qt::CaseInsensitive))
+            part.gltfEntry = entry;
+    }
 
     const QString thumb = type.thumbnailName;
     if (!thumb.isEmpty()) {

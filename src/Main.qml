@@ -26,8 +26,9 @@ ApplicationWindow {
     readonly property color line: theme.colors.selection || Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.15)
     readonly property color danger: theme.colors.red || "#e05555"
 
-    // 0 shows the plan, 1 the patch list.
+    // 0 shows the plan, 1 the patch list, 2 the rig in 3D.
     property int mode: 0
+    property bool showBeams: true
     // "select", "place" (the library's fixture type goes where you click) or "pipe".
     property string tool: "select"
     property string placeType: libraryPane.currentFileName
@@ -94,11 +95,16 @@ ApplicationWindow {
     Shortcut { sequence: "N"; enabled: !win.typing; onActivated: numberDialog.open() }
     Shortcut { sequence: "A"; enabled: !win.typing; onActivated: patchDialog.open() }
     Shortcut { sequence: "U"; enabled: !win.typing; onActivated: plan.unpatchSelection() }
-    Shortcut { sequence: "F"; enabled: !win.typing; onActivated: planView.fit() }
+    Shortcut {
+        sequence: "F"; enabled: !win.typing
+        onActivated: if (win.mode === 2 && stageLoader.item) stageLoader.item.home(); else planView.fit()
+    }
+    Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
+    Shortcut { sequence: "B"; enabled: !win.typing; onActivated: win.showBeams = !win.showBeams }
     Shortcut { sequences: ["+", "="]; enabled: !win.typing; onActivated: planView.zoomAt(1.25, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "L"; enabled: !win.typing; onActivated: planView.showPatch = !planView.showPatch }
-    Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = win.mode === 0 ? 1 : 0 }
+    Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = (win.mode + 1) % 3 }
     Shortcut { sequences: ["/", StandardKey.Find]; onActivated: libraryPane.focusSearch() }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: shareDialog.open() }
     Shortcut { sequence: "I"; enabled: !win.typing; onActivated: backend.chooseGdtf() }
@@ -148,6 +154,7 @@ ApplicationWindow {
                     Item { Layout.fillWidth: true }
 
                     ToolTab { text: qsTr("Plan"); checked: win.mode === 0; onClicked: win.mode = 0 }
+                    ToolTab { text: qsTr("3D"); checked: win.mode === 2; onClicked: win.mode = 2 }
                     ToolTab { text: qsTr("Patch"); checked: win.mode === 1; onClicked: win.mode = 1 }
                     Item { Layout.preferredWidth: 12 }
                     ToolTab {
@@ -378,6 +385,27 @@ ApplicationWindow {
                     PatchTable {
                         id: patchTable
                     }
+
+                    // Qt Quick 3D starts the GPU pipeline, so the 3D view loads
+                    // the first time it is shown and stays loaded after.
+                    Item {
+                        Loader {
+                            id: stageLoader
+                            objectName: "stageLoader"
+                            anchors.fill: parent
+                            active: win.mode === 2 || item !== null
+                            source: "qrc:/Stage3D.qml"
+                            onLoaded: item.showBeams = Qt.binding(() => win.showBeams)
+                        }
+                        Label {
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            color: win.muted
+                            font.pixelSize: 12
+                            text: qsTr("Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front · B beams")
+                        }
+                    }
                 }
 
                 Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: win.line }
@@ -580,7 +608,9 @@ ApplicationWindow {
                     { keys: "A", action: qsTr("Patch fixtures") },
                     { keys: "U", action: qsTr("Unpatch") },
                     { keys: "L", action: qsTr("Show or hide addresses") },
-                    { keys: "Tab", action: qsTr("Plan or patch list") },
+                    { keys: "Tab", action: qsTr("Plan, patch list or 3D") },
+                    { keys: "3", action: qsTr("The rig in 3D") },
+                    { keys: "B", action: qsTr("Show or hide the beams in 3D") },
                     { keys: "F", action: qsTr("Fit the plan in the window") },
                     { keys: "/", action: qsTr("Search the library") },
                     { keys: "I", action: qsTr("Add .gdtf files") },

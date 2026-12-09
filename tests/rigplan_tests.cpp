@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QVector3D>
 
 #include "backend.h"
 #include "filepicker.h"
@@ -290,6 +291,29 @@ private slots:
         const QString path = dir.path() + "/empty.gdtf";
         Zip::write(path, {{"description.xml", "<GDTF/>"}});
         QVERIFY(!Gdtf::load(path, &error).isValid());
+    }
+
+    void libraryDescribesTypesIn3d() {
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        library.setModelCache(dir.path() + "/models");
+        QVERIFY(library.loadNow(writeGdtf(library.folder())));
+        const QVariantMap scene = library.scene3d("Acme@Probe@1.gdtf");
+        const QVariantList parts = scene.value("parts").toList();
+        QCOMPARE(parts.size(), 6);
+        // Qt's axes: Y up, centimetres. The base's 0.4 x 0.3 x 0.1 m box is
+        // 40 long, 10 high, 30 deep; the head hangs 20 cm below it.
+        const QVariantMap base = parts[0].toMap();
+        QVERIFY((base.value("size").value<QVector3D>() - QVector3D(40, 10, 30)).length() < 1e-3);
+        QVERIFY(base.value("model").toUrl().isEmpty()); // no glTF in the probe
+        QVERIFY(qAbs(parts[1].toMap().value("position").value<QVector3D>().y() + 20) < 1e-3);
+        // A pixel 0.15 m along GDTF's X stays along Qt's X.
+        QVERIFY(qAbs(parts[2].toMap().value("position").value<QVector3D>().x() + 15) < 1e-3);
+        const QVariantList beams = scene.value("beams").toList();
+        QCOMPARE(beams.size(), 1);
+        QVERIFY(qAbs(beams[0].toMap().value("position").value<QVector3D>().y() + 30) < 1e-3);
+        QCOMPARE(beams[0].toMap().value("angle").toDouble(), 20.0);
+        QVERIFY(library.scene3d("missing.gdtf").isEmpty());
     }
 
     void libraryImportsWithoutTouchingTheOriginal() {
@@ -834,6 +858,18 @@ private slots:
         QTRY_VERIFY(quit->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!quit->property("visible").toBool());
+
+        // 3 shows the rig in 3D, loaded on first use.
+        auto *stage = item(window->contentItem(), "stageLoader");
+        QVERIFY(stage);
+        QVERIFY(!stage->property("item").value<QObject *>());
+        QTest::keyClick(window, Qt::Key_3);
+        QCOMPARE(window->property("mode").toInt(), 2);
+        QTRY_VERIFY(stage->property("item").value<QObject *>());
+        QTest::keyClick(window, Qt::Key_B);
+        QVERIFY(!window->property("showBeams").toBool());
+        QTest::keyClick(window, Qt::Key_3);
+        QCOMPARE(window->property("mode").toInt(), 0);
 
         // The GDTF Share window opens on G.
         auto *share = window->findChild<QObject *>("shareDialog");

@@ -34,6 +34,8 @@ public:
 
     // `folder` defaults to ~/.local/share/rigplan/library.
     explicit Library(const QString &folder = QString(), QObject *parent = nullptr);
+    // Where 3D models are unpacked; tests point it at a temp folder.
+    void setModelCache(const QString &folder) { m_modelCache = folder; }
 
     QString folder() const { return m_folder; }
     bool loading() const { return m_pending > 0; }
@@ -63,6 +65,12 @@ public:
     Q_INVOKABLE QVariantMap info(const QString &fileName) const;
     Q_INVOKABLE int rowOf(const QString &fileName) const;
     QByteArray thumbnail(const QString &fileName, QString *format) const;
+    // A fixture type as the 3D view draws it, in Qt Quick 3D's axes (Y up,
+    // the audience towards +Z) and centimetres: { parts: [{ position,
+    // rotation, size, model }], beams: [{ position, rotation, angle }] }.
+    // `model` is the file URL of a glTF model, unpacked into the cache, or
+    // empty for a box of `size`.
+    Q_INVOKABLE QVariantMap scene3d(const QString &fileName);
 
 signals:
     void loadingChanged();
@@ -77,6 +85,8 @@ private:
 
     QString m_folder;
     QList<GdtfType> m_types; // kept sorted by label
+    QHash<QString, QVariantMap> m_scenes;
+    QString m_modelCache;
     int m_pending = 0;
     QString m_lastError;
 };

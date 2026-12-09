@@ -1,0 +1,211 @@
+import QtQuick
+import QtQuick3D
+import QtQuick3D.AssetUtils
+import QtQuick3D.Helpers
+
+// The rig in 3D: the stage floor, the pipes, every fixture with its own
+// models (or boxes where its file has none), and the beams straight down.
+// Plan millimetres become centimetres here, Y up, with the audience at +Z.
+Item {
+    id: stage
+    property bool showBeams: true
+    readonly property rect extent: plan.revision >= 0 ? plan.extent() : Qt.rect(0, 0, 0, 0)
+
+    function toScene(x, y, z) { return Qt.vector3d(x / 10, z / 10, -y / 10) }
+    // Back to the view from the audience, framing the whole rig.
+    function home() {
+        orbit.position = Qt.vector3d((extent.x + extent.width / 2) / 10, 300, -(extent.y + extent.height / 2) / 10)
+        orbit.eulerRotation = Qt.vector3d(-24, -20, 0)
+        camera.position = Qt.vector3d(0, 0, Math.max(1500, Math.max(extent.width, extent.height) / 10 * 1.9))
+    }
+    Component.onCompleted: home()
+
+    View3D {
+        id: view
+        objectName: "view3d"
+        anchors.fill: parent
+        camera: camera
+
+        environment: SceneEnvironment {
+            backgroundMode: SceneEnvironment.Color
+            clearColor: theme.light ? Qt.darker(theme.background, 1.08) : Qt.darker(theme.background, 1.4)
+            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingQuality: SceneEnvironment.High
+        }
+
+        Node {
+            id: orbit
+            PerspectiveCamera {
+                id: camera
+                clipNear: 10
+                clipFar: 50000
+                fieldOfView: 45
+            }
+        }
+
+        DirectionalLight {
+            eulerRotation: Qt.vector3d(-55, -30, 0)
+            brightness: 1.1
+        }
+        DirectionalLight {
+            eulerRotation: Qt.vector3d(-20, 150, 0)
+            brightness: 0.45
+        }
+        DirectionalLight {
+            eulerRotation: Qt.vector3d(70, 0, 0)
+            brightness: 0.25
+        }
+
+        // The stage floor, a little larger than the rig, with the setting line.
+        Model {
+            source: "#Rectangle"
+            position: Qt.vector3d((stage.extent.x + stage.extent.width / 2) / 10, -0.5, -(stage.extent.y + stage.extent.height / 2) / 10)
+            eulerRotation.x: -90
+            scale: Qt.vector3d((stage.extent.width + 4000) / 1000, (stage.extent.height + 4000) / 1000, 1)
+            materials: PrincipledMaterial {
+                baseColor: theme.light ? "#c9c9c9" : "#2a2a2e"
+                roughness: 0.9
+            }
+        }
+        Model {
+            source: "#Cube"
+            position: Qt.vector3d((stage.extent.x + stage.extent.width / 2) / 10, 0, 0)
+            scale: Qt.vector3d((stage.extent.width + 4000) / 1000, 0.01, 0.02)
+            materials: PrincipledMaterial { baseColor: theme.accent; lighting: PrincipledMaterial.NoLighting }
+        }
+
+        Repeater3D {
+            model: plan.pipeCount
+            delegate: Node {
+                id: pipeNode
+                required property int index
+                readonly property var p: plan.pipeAt(index, plan.revision)
+                position: stage.toScene(p.x, p.y, p.z)
+                eulerRotation.y: p.angle
+                Model {
+                    source: "#Cylinder"
+                    eulerRotation.z: 90
+                    // A 48 mm tube.
+                    scale: Qt.vector3d(0.048, pipeNode.p.length / 1000, 0.048)
+                    pickable: true
+                    property string uuid: pipeNode.p.uuid
+                    materials: PrincipledMaterial {
+                        baseColor: pipeNode.p.selected ? theme.accent : "#9a9a9a"
+                        metalness: 0.8
+                        roughness: 0.35
+                    }
+                }
+            }
+        }
+
+        Repeater3D {
+            model: plan.fixtureCount
+            delegate: Node {
+                id: fixtureNode
+                required property int index
+                readonly property var f: plan.fixtureAt(index, plan.revision)
+                readonly property var scene: backend.library.count >= 0 ? backend.library.scene3d(f.type) : ({})
+                readonly property color body: f.selected ? theme.accent : f.conflict ? win.danger : "#3a3a3f"
+                position: stage.toScene(f.x, f.y, f.z)
+                eulerRotation.y: f.rotation
+
+                // A type with no parts at all still shows as a small box.
+                Model {
+                    visible: (fixtureNode.scene.parts || []).length === 0
+                    source: "#Cube"
+                    position.y: -15
+                    scale: Qt.vector3d(0.3, 0.3, 0.3)
+                    pickable: true
+                    property string uuid: fixtureNode.f.uuid
+                    materials: PrincipledMaterial { baseColor: fixtureNode.body }
+                }
+
+                Repeater3D {
+                    model: fixtureNode.scene.parts || []
+                    delegate: Node {
+                        id: part
+                        required property var modelData
+                        position: modelData.position
+                        rotation: modelData.rotation
+                        readonly property bool hasModel: modelData.model.toString() !== "" && loader.status === RuntimeLoader.Success
+
+                        // The box stands in until (or unless) the model loads,
+                        // and it is what a click hits either way.
+                        Model {
+                            source: "#Cube"
+                            scale: Qt.vector3d(Math.max(0.5, part.modelData.size.x) / 100,
+                                               Math.max(0.5, part.modelData.size.y) / 100,
+                                               Math.max(0.5, part.modelData.size.z) / 100)
+                            pickable: true
+                            property string uuid: fixtureNode.f.uuid
+                            materials: PrincipledMaterial {
+                                baseColor: fixtureNode.body
+                                opacity: part.hasModel ? (fixtureNode.f.selected ? 0.35 : 0) : 1
+                                alphaMode: part.hasModel ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
+                                roughness: 0.6
+                            }
+                        }
+                        RuntimeLoader {
+                            id: loader
+                            source: part.modelData.model
+                            // glTF is in metres.
+                            scale: Qt.vector3d(100, 100, 100)
+                        }
+                    }
+                }
+
+                Repeater3D {
+                    model: stage.showBeams ? (fixtureNode.scene.beams || []) : []
+                    delegate: Node {
+                        id: beam
+                        required property var modelData
+                        position: modelData.position
+                        rotation: modelData.rotation
+                        // To the floor, from the fixture's own height.
+                        readonly property real length: Math.max(50, fixtureNode.f.z / 10 + modelData.position.y)
+                        readonly property real spread: Math.tan(Math.min(80, modelData.angle) / 2 * Math.PI / 180) * length + modelData.radius
+                        Model {
+                            source: "#Cone"
+                            // The cone's base sits at its origin and its tip 100 above:
+                            // lowered by its length, the tip is at the lens and the
+                            // base on the floor.
+                            position.y: -beam.length
+                            scale: Qt.vector3d(beam.spread / 50, beam.length / 100, beam.spread / 50)
+                            pickable: false
+                            castsShadows: false
+                            receivesShadows: false
+                            materials: PrincipledMaterial {
+                                lighting: PrincipledMaterial.NoLighting
+                                baseColor: fixtureNode.f.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 1) : "#fff6d8"
+                                opacity: 0.09
+                                alphaMode: PrincipledMaterial.Blend
+                                blendMode: PrincipledMaterial.Screen
+                                cullMode: Material.NoCulling
+                                depthDrawMode: Material.NeverDepthDraw
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    OrbitCameraController {
+        anchors.fill: parent
+        origin: orbit
+        camera: camera
+        panEnabled: true
+    }
+
+    // A click without a drag selects what is under it; Shift or Ctrl adds.
+    TapHandler {
+        acceptedButtons: Qt.LeftButton
+        onTapped: (point, button) => {
+            const hit = view.pick(point.position.x, point.position.y)
+            const uuid = hit.objectHit && hit.objectHit.uuid !== undefined ? hit.objectHit.uuid : ""
+            const additive = point.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
+            if (uuid !== "") plan.select(uuid, additive)
+            else if (!additive) plan.clearSelection()
+        }
+    }
+}

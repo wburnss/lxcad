@@ -2,6 +2,8 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QMatrix4x4>
+#include <QVector3D>
 #include <QMetaType>
 #include <QPointF>
 #include <QRectF>
@@ -14,6 +16,23 @@
 struct GdtfMode {
     QString name;
     int footprint = 0;
+};
+
+// One part of the fixture in 3D: where it sits in the fixture (GDTF's
+// axes: Z up, the beam leaving along -Z), how big its model is, and the
+// model file inside the .gdtf when there is a glTF one.
+struct GdtfPart {
+    QString model;      // the model's name
+    QString file;       // its file name without extension, or empty
+    QString gltfEntry;  // "models/gltf/<file>.glb" when the archive has it
+    QVector3D size;     // length (X), width (Y), height (Z), in meters
+    QMatrix4x4 world;   // in the fixture, meters
+};
+
+struct GdtfBeam {
+    QMatrix4x4 world;
+    double angle = 25;  // the beam angle, degrees
+    double radius = 0.05;
 };
 
 struct GdtfType {
@@ -35,6 +54,8 @@ struct GdtfType {
     bool moving = false;   // has a pan or tilt axis
     QList<QRectF> outline; // the parts as seen from above, in meters around the fixture's origin
     QList<QPointF> emitters; // where the beams leave, in the same coordinates
+    QList<GdtfPart> parts;
+    QList<GdtfBeam> beams;
     double emitterRadius = 0;
     QString thumbnailName; // the archive entry, without its extension
     QByteArray thumbnail;  // PNG or SVG bytes

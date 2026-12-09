@@ -9,7 +9,12 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QThreadPool>
+#include <QCryptographicHash>
+#include <QQuaternion>
 #include <QUrl>
+#include <QVector3D>
+
+#include "ziparchive.h"
 
 #include <algorithm>
 
@@ -19,6 +24,7 @@ Library::Library(const QString &folder, QObject *parent)
                    ? QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/rigplan/library")
                    : folder) {
     QDir().mkpath(m_folder);
+    m_modelCache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/rigplan/models");
 }
 
 int Library::rowCount(const QModelIndex &parent) const {
@@ -64,7 +70,78 @@ void Library::setError(const QString &message) {
     emit lastErrorChanged();
 }
 
+namespace {
+// GDTF's axes (Z up, Y away) to Qt Quick 3D's (Y up, Z towards the viewer),
+// and metres to centimetres.
+QMatrix4x4 toQt(const QMatrix4x4 &m) {
+    QMatrix4x4 p(1, 0, 0, 0,
+                 0, 0, 1, 0,
+                 0, -1, 0, 0,
+                 0, 0, 0, 1);
+    return p * m * p.transposed();
+}
+
+QVariantMap placement(const QMatrix4x4 &gdtf) {
+    const QMatrix4x4 q = toQt(gdtf);
+    return {
+        {QStringLiteral("position"), QVector3D(q(0, 3), q(1, 3), q(2, 3)) * 100},
+        {QStringLiteral("rotation"), QQuaternion::fromRotationMatrix(q.toGenericMatrix<3, 3>())},
+    };
+}
+} // namespace
+
+QVariantMap Library::scene3d(const QString &fileName) {
+    const GdtfType *t = visual(fileName);
+    if (!t)
+        return {};
+    const auto cached = m_scenes.constFind(t->fileName);
+    if (cached != m_scenes.constEnd())
+        return *cached;
+
+    // Each type's models go in a folder named after its file, so two
+    // revisions of a fixture never share one.
+    const QString folder = m_modelCache + QLatin1Char('/')
+                           + QString::fromLatin1(QCryptographicHash::hash(t->path.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+    QVariantList parts, beams;
+    QHash<QString, QString> unpacked;
+    for (const GdtfPart &part : t->parts) {
+        QVariantMap map = placement(part.world);
+        // A box's size in Qt's axes: length along X, height along Y, width along Z.
+        map.insert(QStringLiteral("size"), QVector3D(part.size.x(), part.size.z(), part.size.y()) * 100);
+        QUrl model;
+        if (!part.gltfEntry.isEmpty()) {
+            QString local = unpacked.value(part.gltfEntry);
+            if (local.isEmpty()) {
+                local = folder + QLatin1Char('/') + QFileInfo(part.gltfEntry).fileName();
+                if (!QFileInfo::exists(local)) {
+                    const QByteArray data = Zip::read(t->path, part.gltfEntry);
+                    QDir().mkpath(folder);
+                    QSaveFile file(local);
+                    file.setDirectWriteFallback(false);
+                    if (data.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+                        local.clear();
+                }
+                unpacked.insert(part.gltfEntry, local);
+            }
+            if (!local.isEmpty())
+                model = QUrl::fromLocalFile(local);
+        }
+        map.insert(QStringLiteral("model"), model);
+        parts.append(map);
+    }
+    for (const GdtfBeam &beam : t->beams) {
+        QVariantMap map = placement(beam.world);
+        map.insert(QStringLiteral("angle"), beam.angle);
+        map.insert(QStringLiteral("radius"), beam.radius * 100);
+        beams.append(map);
+    }
+    QVariantMap scene{{QStringLiteral("parts"), parts}, {QStringLiteral("beams"), beams}};
+    m_scenes.insert(t->fileName, scene);
+    return scene;
+}
+
 void Library::insert(const GdtfType &type) {
+    m_scenes.clear();
     for (int i = 0; i < m_types.size(); ++i) {
         if (m_types[i].fileName == type.fileName) {
             m_types[i] = type;
