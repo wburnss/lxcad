@@ -72,6 +72,8 @@ QJsonObject pipeToJson(const Pipe &p) {
     putPoint(o, "labelOffset", p.labelOffset);
     if (p.roll != 0)
         o.insert(QStringLiteral("roll"), p.roll);
+    if (p.rise != 0)
+        o.insert(QStringLiteral("rise"), p.rise);
     return o;
 }
 
@@ -178,6 +180,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.labelHidden = o.value(QStringLiteral("labelHidden")).toBool();
     p.labelOffset = getPoint(o, "labelOffset");
     p.roll = o.value(QStringLiteral("roll")).toDouble();
+    p.rise = o.value(QStringLiteral("rise")).toDouble();
     if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
         p.truss = o.value(QStringLiteral("truss")).toString();
         for (const QJsonValue &v : o.value(QStringLiteral("parts")).toArray())
@@ -259,14 +262,80 @@ double Pipe::length() const {
     return QLineF(a, b).length();
 }
 
+QList<QVector3D> Pipe::legEnds3d() const {
+    QList<QVector3D> out;
+    QVector3D along, across, up;
+    frame(&along, &across, &up);
+    const QVector3D v = b3() - a3();
+    // Each leg turned about the corner's own up, in the corner's plane.
+    for (int i = 0; i < std::max(1, ways); ++i)
+        out.append(a3() + QQuaternion::fromAxisAndAngle(up, float(corner * i)).rotatedVector(v));
+    return out;
+}
+
 QList<QPointF> Pipe::legEnds() const {
     QList<QPointF> out;
-    const QPointF v = b - a;
-    for (int i = 0; i < std::max(1, ways); ++i) {
-        const double r = qDegreesToRadians(corner * i);
-        out.append(a + QPointF(v.x() * std::cos(r) - v.y() * std::sin(r), v.x() * std::sin(r) + v.y() * std::cos(r)));
+    if (isLevel() && std::abs(roll) < 1e-6) {
+        // Level and flat: exactly, in doubles.
+        const QPointF v = b - a;
+        for (int i = 0; i < std::max(1, ways); ++i) {
+            const double r = qDegreesToRadians(corner * i);
+            out.append(a + QPointF(v.x() * std::cos(r) - v.y() * std::sin(r), v.x() * std::sin(r) + v.y() * std::cos(r)));
+        }
+        return out;
     }
+    for (const QVector3D &e : legEnds3d())
+        out.append(QPointF(e.x(), e.y()));
     return out;
+}
+
+double Pipe::trueLength() const {
+    return std::hypot(QLineF(a, b).length(), rise);
+}
+
+double Pipe::halfSection() const {
+    const TrussModel *truss = TrussModel::find(this->truss);
+    return truss ? truss->height / 2 : 0;
+}
+
+namespace {
+// The unrolled frame for a direction: across level (left of it), up from both.
+void baseFrame(const QVector3D &along, QVector3D *across, QVector3D *up) {
+    QVector3D n = QVector3D::crossProduct(QVector3D(0, 0, 1), along);
+    if (n.length() < 1e-4f)
+        n = QVector3D(0, 1, 0); // standing straight up: across is upstage
+    n.normalize();
+    *across = n;
+    *up = QVector3D::crossProduct(along, n).normalized();
+}
+} // namespace
+
+void Pipe::frame(QVector3D *along, QVector3D *across, QVector3D *up) const {
+    QVector3D d = b3() - a3();
+    if (d.length() < 1e-6f)
+        d = QVector3D(1, 0, 0);
+    d.normalize();
+    QVector3D n, u;
+    baseFrame(d, &n, &u);
+    const double r = qDegreesToRadians(roll);
+    const float c = float(std::cos(r)), s = float(std::sin(r));
+    *along = d;
+    *across = n * c + u * s;
+    *up = u * c - n * s;
+}
+
+void Pipe::setAcross(const QVector3D &across) {
+    QVector3D d = (b3() - a3()).normalized();
+    QVector3D n, u;
+    baseFrame(d, &n, &u);
+    roll = tidyAngle(qRadiansToDegrees(std::atan2(double(QVector3D::dotProduct(across, u)), double(QVector3D::dotProduct(across, n)))));
+}
+
+double Plan::Rail::zAt(const QPointF &p) const {
+    const QPointF ab = b - a;
+    const double len2 = QPointF::dotProduct(ab, ab);
+    const double t = len2 > 0 ? std::clamp(QPointF::dotProduct(p - a, ab) / len2, 0.0, 1.0) : 0;
+    return z + (zb - z) * t;
 }
 
 QSizeF Tape::size() const {
@@ -477,7 +546,7 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
     const QPointF c = p.center();
     return {
         {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("truss"), p.truss}, {QStringLiteral("x"), c.x()}, {QStringLiteral("y"), c.y()},
-        {QStringLiteral("z"), p.height}, {QStringLiteral("length"), p.length()},
+        {QStringLiteral("z"), p.height}, {QStringLiteral("length"), p.trueLength()},
         {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(p.b.y() - p.a.y(), p.b.x() - p.a.x()))},
         {QStringLiteral("visible"), isVisible(p)},
         {QStringLiteral("roll"), p.roll},
@@ -496,39 +565,57 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
          }()},
         {QStringLiteral("chord"), TrussModel::find(p.truss) ? TrussModel::find(p.truss)->chord : 48.0},
         {QStringLiteral("corner"), p.isCorner()},
+        // Placed by its whole frame: the middle of its section half way along,
+        // turned so its local x runs along it, y up its section, z across (to the right).
+        {QStringLiteral("middle"), [&] {
+             const QVector3D m = (p.a3() + p.b3()) / 2 + QVector3D(0, 0, float(p.halfSection()));
+             return QVariant::fromValue(QVector3D(m.x() / 10, m.z() / 10, -m.y() / 10));
+         }()},
+        {QStringLiteral("orientation"), [&] {
+             QVector3D along, across, up;
+             p.frame(&along, &across, &up);
+             const QQuaternion q = QQuaternion::fromAxes(along, across, up);
+             return QVariant::fromValue(QQuaternion(q.scalar(), q.x(), q.z(), -q.y()));
+         }()},
         {QStringLiteral("legs"), [&] {
-             // Each straight run in it, placed from the pipe's middle (scene: x across, y up, z down the plan;
-             // units of 10 mm), with its diagonals from its own middle.
+             // Each straight run in it, from the pipe's middle in its own frame (units of 10 mm).
              QVariantList out;
              const TrussModel *truss = TrussModel::find(p.truss);
              if (!truss)
                  return out;
-             const QPointF mid = p.center();
-             auto leg = [&](QPointF from, QPointF to, const QList<double> &parts, bool startPlate) {
-                 const double len = QLineF(from, to).length();
+             QVector3D along, across, up;
+             p.frame(&along, &across, &up);
+             const QVector3D mid = (p.a3() + p.b3()) / 2;
+             auto local = [&](const QVector3D &v) {
+                 return QVector3D(QVector3D::dotProduct(v, along), QVector3D::dotProduct(v, up), -QVector3D::dotProduct(v, across)) / 10;
+             };
+             auto leg = [&](const QVector3D &from, const QVector3D &to, const QList<double> &parts, bool startPlate) {
+                 const QVector3D v = to - from;
+                 const double len = v.length();
                  if (len <= 0)
                      return;
                  QVariantList pieces;
                  for (double l : parts)
                      pieces.append(l);
-                 const QPointF c = (from + to) / 2 - mid;
                  out.append(QVariantMap{
-                     {QStringLiteral("position"), QVariant::fromValue(QVector3D(float(c.x() / 10), 0, float(-c.y() / 10)))},
-                     {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(to.y() - from.y(), to.x() - from.x()))},
+                     {QStringLiteral("position"), QVariant::fromValue(local((from + to) / 2 - mid))},
+                     {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(double(QVector3D::dotProduct(v, across)),
+                                                                            double(QVector3D::dotProduct(v, along))))},
                      {QStringLiteral("length"), len},
                      {QStringLiteral("parts"), pieces},
                      {QStringLiteral("startPlate"), startPlate},
                  });
              };
              if (!p.isCorner()) {
-                 leg(p.a, p.b, p.parts, true);
+                 leg(p.a3(), p.b3(), p.parts, true);
                  return out;
              }
              const double off = truss->hubOffset(p.corner, p.ways);
-             for (const QPointF &end : p.legEnds()) {
-                 const double l = QLineF(p.a, end).length();
+             for (const QVector3D &end : p.legEnds3d()) {
+                 const QVector3D v = end - p.a3();
+                 const double l = v.length();
                  if (l > off)
-                     leg(p.a + (end - p.a) / l * off, end, {l - off}, false);
+                     leg(p.a3() + v / float(l) * float(off), end, {l - off}, false);
              }
              return out;
          }()},
@@ -537,8 +624,11 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
              const TrussModel *truss = TrussModel::find(p.truss);
              if (!truss || !p.isCorner())
                  return QVariantMap();
-             const QPointF c = p.a - p.center();
-             return QVariantMap{{QStringLiteral("position"), QVariant::fromValue(QVector3D(float(c.x() / 10), float(truss->height / 20), float(-c.y() / 10)))},
+             QVector3D along, across, up;
+             p.frame(&along, &across, &up);
+             const QVector3D v = p.a3() - (p.a3() + p.b3()) / 2;
+             const QVector3D c(QVector3D::dotProduct(v, along), QVector3D::dotProduct(v, up), -QVector3D::dotProduct(v, across));
+             return QVariantMap{{QStringLiteral("position"), QVariant::fromValue(c / 10)},
                                 {QStringLiteral("size"), QVariant::fromValue(QVector3D(float(truss->width / 1000), float(truss->height / 1000), float(truss->width / 1000)))}};
          }()},
     };
@@ -585,7 +675,7 @@ QVariantMap Plan::trussSnap(double x, double y, const QString &id, double length
     // is over the place the section would take.
     for (const Pipe &p : m_pipes) {
         const double len = p.length();
-        if (p.truss != id || !isVisible(p) || len <= 0)
+        if (p.truss != id || !isVisible(p) || len <= 0 || !p.isLevel() || std::abs(p.roll) > 0.01)
             continue;
         // A run's two ends carry it on; a corner's legs start new runs.
         QList<std::tuple<QPointF, QPointF, QString>> ends;
@@ -713,7 +803,8 @@ QVariantMap Plan::cornerSnap(double x, double y, const QString &id, double corne
     double best = std::max(tolerance, c->leg);
     QVariantMap out;
     for (const Pipe &p : m_pipes) {
-        if (p.truss != id || !isVisible(p) || p.length() <= 0)
+        // Sections are laid level: nothing snaps onto a tipped or rolled truss.
+        if (p.truss != id || !isVisible(p) || p.length() <= 0 || !p.isLevel() || std::abs(p.roll) > 0.01)
             continue;
         QList<QPair<QPointF, QPointF>> ends; // the end, and outward from it
         if (p.isCorner()) {
@@ -1046,28 +1137,29 @@ QList<Plan::Rail> Plan::rails(const Pipe &p) {
     if (p.isCorner())
         return {};
     const TrussModel *truss = TrussModel::find(p.truss);
-    if (!truss)
-        return {{p.a, p.b, p.height - 24 - kClampDrop}}; // a 48 mm pipe, centred on its trim
-    const double len = p.length();
-    if (len <= 0)
+    if (!truss) // a 48 mm pipe, centred on its trim
+        return {{p.a, p.b, p.height - 24 - kClampDrop, p.height + p.rise - 24 - kClampDrop}};
+    if (p.trueLength() <= 0)
         return {};
-    const QPointF n = QPointF(-(p.b.y() - p.a.y()), p.b.x() - p.a.x()) / len;
-    QList<Rail> out;
-    // The chords lowest down, turned with the truss about the middle of its
-    // section: their underside, unturned, is the trim height.
-    const double r = qDegreesToRadians(p.roll), cr = std::cos(r), sr = std::sin(r);
+    // The chords lowest down, with the truss turned and sloped as it is:
+    // each tube's centre, from the middle of the section.
+    QVector3D along, across, up;
+    p.frame(&along, &across, &up);
     const double mid = truss->height / 2;
-    QList<QPair<double, double>> turned;
+    QList<QPair<QVector3D, double>> tubes; // offset from the middle line, and its height there
     double lowest = 1e18;
     for (const auto &[y, z] : truss->chords()) {
-        // Right hand round a -> b: across (n) goes up.
-        const double ty = y * cr - (z - mid) * sr, tz = mid + y * sr + (z - mid) * cr;
-        turned.append({ty, tz});
-        lowest = std::min(lowest, tz);
+        const QVector3D off = across * float(y) + up * float(z - mid);
+        tubes.append({off, off.z()});
+        lowest = std::min(lowest, double(off.z()));
     }
-    for (const auto &[y, z] : turned)
-        if (z <= lowest + truss->chord / 2 + 1)
-            out.append({p.a + n * y, p.b + n * y, p.height + z - truss->chord / 2 - kClampDrop});
+    QList<Rail> out;
+    for (const auto &[off, z] : tubes)
+        if (z <= lowest + truss->chord / 2 + 1) {
+            const QVector3D from = p.a3() + QVector3D(0, 0, float(mid)) + off, to = p.b3() + QVector3D(0, 0, float(mid)) + off;
+            out.append({QPointF(from.x(), from.y()), QPointF(to.x(), to.y()), from.z() - truss->chord / 2 - kClampDrop,
+                        to.z() - truss->chord / 2 - kClampDrop});
+        }
     return out;
 }
 
@@ -1079,6 +1171,9 @@ QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe, do
         if (!isVisible(pipe) || pipe.isCorner())
             continue;
         for (const Rail &rail : rails(pipe)) {
+            // A tower is not hung on from above.
+            if (QLineF(rail.a, rail.b).length() < 1)
+                continue;
             QPointF c;
             const double d = distanceToSegment(p, rail.a, rail.b, &c);
             if (d <= bestDistance) {
@@ -1087,7 +1182,7 @@ QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe, do
                 if (onPipe)
                     *onPipe = c;
                 if (z)
-                    *z = rail.z;
+                    *z = rail.zAt(c);
             }
         }
     }
@@ -1102,7 +1197,9 @@ void Plan::rehang(Fixture &f, const Pipe &p) {
         if (d < best) {
             best = d;
             f.pos = c;
-            f.z = rail.z;
+            // Up a tower it keeps its height on it; elsewhere it hangs where the rail is.
+            f.z = QLineF(rail.a, rail.b).length() < 1 ? std::clamp(f.z, std::min(rail.z, rail.zb), std::max(rail.z, rail.zb))
+                                                       : rail.zAt(c);
         }
     }
 }
@@ -1489,10 +1586,9 @@ QVector3D Plan::selectionPivot() const {
     for (const Pipe &p : m_pipes)
         if (m_selection.contains(p.uuid)) {
             pipes.insert(p.uuid);
-            const TrussModel *truss = TrussModel::find(p.truss);
-            const double z = p.height + (truss ? truss->height / 2 : 0);
-            for (const QPointF &e : p.isCorner() ? p.legEnds() << p.a : QList<QPointF>{p.a, p.b})
-                add(e.x(), e.y(), z);
+            const double mid = p.halfSection();
+            for (const QVector3D &e : p.isCorner() ? p.legEnds3d() << p.a3() : QList<QVector3D>{p.a3(), p.b3()})
+                add(e.x(), e.y(), e.z() + mid);
         }
     // What hangs on a selected truss turns about the truss, so it doesn't count.
     for (const Fixture &f : m_fixtures)
@@ -1554,50 +1650,36 @@ void Plan::applyTurn(double degrees, const QString &view) {
         return;
     }
 
-    // Pipes, and how each turned: about its own length (rolled) or not.
-    QHash<QString, int> pipeTurn; // 0 moved only, 1 turned about the vertical, 2 rolled
-    QHash<QString, QPointF> pipeShift;
-    QHash<QString, double> pipeLift;
+    // Pipes turn whole, about the same middle: in the plan's plane they keep
+    // their slope and roll; otherwise they tip, slope, stand up or roll, as the
+    // turn takes them, so a frame of trusses stays a frame.
+    QSet<QString> turnedPipes;
     for (Pipe &p : m_pipes) {
         if (!m_selection.contains(p.uuid))
             continue;
-        const TrussModel *truss = TrussModel::find(p.truss);
-        const double mid = truss ? truss->height / 2 : 0;
-        const QPointF m = p.center();
-        const auto to = turnPoint(m.x(), m.y(), p.height + mid);
-        const QPointF shift = QPointF(to[0], to[1]) - m;
-        const double lift = to[2] - mid - p.height;
+        turnedPipes.insert(p.uuid);
         if (top) {
             p.a = rotated(p.a, pivot, degrees);
             p.b = rotated(p.b, pivot, degrees);
-            pipeTurn.insert(p.uuid, 1);
-        } else {
-            p.a += shift;
-            p.b += shift;
-            p.height += lift;
-            // Along the axis it can turn on itself; across it, it stays level.
-            const double len = std::max(1e-6, p.length());
-            const QVector3D d(float((p.b.x() - p.a.x()) / len), float((p.b.y() - p.a.y()) / len), 0);
-            const float along = QVector3D::dotProduct(d, axis);
-            if (!p.isCorner() && std::abs(along) > 0.98f) {
-                p.roll = tidyAngle(std::remainder(p.roll + (along > 0 ? degrees : -degrees), 360.0));
-                pipeTurn.insert(p.uuid, 2);
-            } else {
-                pipeTurn.insert(p.uuid, 0);
-            }
+            continue;
         }
-        pipeShift.insert(p.uuid, shift);
-        pipeLift.insert(p.uuid, lift);
+        QVector3D along, across, up;
+        p.frame(&along, &across, &up);
+        const double mid = p.halfSection();
+        const auto from = turnPoint(p.a.x(), p.a.y(), p.height + mid);
+        const auto to = turnPoint(p.b.x(), p.b.y(), p.height + p.rise + mid);
+        p.a = QPointF(from[0], from[1]);
+        p.b = QPointF(to[0], to[1]);
+        p.height = from[2] - mid;
+        p.rise = to[2] - from[2];
+        // Crumbs of the arithmetic are not a slope.
+        if (std::abs(p.rise) < 1e-6)
+            p.rise = 0;
+        p.setAcross(turn.rotatedVector(across));
     }
     for (Fixture &f : m_fixtures) {
-        const auto carried = pipeTurn.constFind(f.pipe);
-        if (!f.pipe.isEmpty() && carried != pipeTurn.constEnd()) {
-            if (*carried == 0) {
-                // Its pipe only moved: so does it.
-                f.pos += pipeShift.value(f.pipe);
-                f.z += pipeLift.value(f.pipe);
-                continue;
-            }
+        // What hangs on a turning pipe goes round with it, those keeping their aim still pointing as they did.
+        if (!f.pipe.isEmpty() && turnedPipes.contains(f.pipe)) {
             const auto to = turnPoint(f.pos.x(), f.pos.y(), f.z);
             f.pos = QPointF(to[0], to[1]);
             f.z = to[2];
@@ -1736,23 +1818,28 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         } else if (key == QLatin1String("labelHidden")) {
             p.labelHidden = value.toBool();
         } else if (key == QLatin1String("roll") && !p.isCorner()) {
-            // Its fixtures go round with it, those keeping their aim still pointing down.
-            const double before = p.roll;
+            // Its fixtures go round with it, about the middle of its section; those keeping their aim still point as they did.
+            QVector3D along, across, up;
+            p.frame(&along, &across, &up);
+            const double turnBy = std::remainder(value.toDouble(), 360.0) - p.roll;
             p.roll = std::remainder(value.toDouble(), 360.0);
-            const TrussModel *truss = TrussModel::find(p.truss);
-            const double mid = p.height + (truss ? truss->height / 2 : 0);
-            const double len = std::max(1e-6, p.length());
-            const QPointF d = (p.b - p.a) / len, n(-d.y(), d.x());
-            const double turnBy = p.roll - before;
-            const QQuaternion turn = QQuaternion::fromAxisAndAngle(QVector3D(float(d.x()), float(d.y()), 0), float(turnBy));
+            const QQuaternion turn = QQuaternion::fromAxisAndAngle(along, float(turnBy));
+            // In doubles (Rodrigues), so turning back lands where it was.
+            const double len = std::max(1e-9, p.trueLength());
+            const double k[3] = {(p.b.x() - p.a.x()) / len, (p.b.y() - p.a.y()) / len, p.rise / len};
+            const double o[3] = {p.a.x(), p.a.y(), p.height + p.halfSection()};
+            const double ct = std::cos(qDegreesToRadians(turnBy)), st = std::sin(qDegreesToRadians(turnBy));
             for (Fixture &f : m_fixtures) {
                 if (f.pipe != p.uuid)
                     continue;
-                const QPointF across = QPointF(0, 0) + n * QPointF::dotProduct(f.pos - p.a, n);
-                const QPointF rest = f.pos - across;
-                const QPointF r = rotated(QPointF(QPointF::dotProduct(across, n), f.z - mid), QPointF(), turnBy);
-                f.pos = rest + n * r.x();
-                f.z = mid + r.y();
+                const double v[3] = {f.pos.x() - o[0], f.pos.y() - o[1], f.z - o[2]};
+                const double kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+                const double kx[3] = {k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+                double r[3];
+                for (int i = 0; i < 3; ++i)
+                    r[i] = v[i] * ct + kx[i] * st + k[i] * kv * (1 - ct);
+                f.pos = QPointF(o[0] + r[0], o[1] + r[1]);
+                f.z = o[2] + r[2];
                 if (!f.fixedAim)
                     f.setOrientation(turn * f.orientation());
             }
@@ -1782,13 +1869,20 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
                 if (f.pipe == p.uuid)
                     rehang(f, p);
         } else if (key == QLatin1String("length") && value.toDouble() > 0 && !p.isCorner()) {
-            // Keeps the pipe's center and direction.
+            // Keeps the pipe's center and direction, slope and all.
+            const double len = p.trueLength();
+            const double scale = len > 0 ? value.toDouble() / len : 1;
             const QPointF c = p.center();
-            const double len = p.length();
-            const QPointF dir = len > 0 ? (p.b - p.a) / len : QPointF(1, 0);
-            const double half = value.toDouble() / 2;
-            p.a = c - dir * half;
-            p.b = c + dir * half;
+            const double midZ = p.height + p.rise / 2;
+            if (len > 0) {
+                p.a = c + (p.a - c) * scale;
+                p.b = c + (p.b - c) * scale;
+                p.rise *= scale;
+                p.height = midZ - p.rise / 2;
+            } else {
+                p.a = c - QPointF(value.toDouble() / 2, 0);
+                p.b = c + QPointF(value.toDouble() / 2, 0);
+            }
             p.parts.clear();
         } else if ((key == QLatin1String("x") || key == QLatin1String("y")) && m_selection.size() == 1) {
             const QPointF c = p.center();
@@ -2407,7 +2501,7 @@ void Plan::updateSelectionInfo() {
                 continue;
             }
             double built = 0;
-            const QList<TrussModel::Section> parts = model->pieces(p->length(), p->parts, &built);
+            const QList<TrussModel::Section> parts = model->pieces(p->trueLength(), p->parts, &built);
             if (parts.isEmpty())
                 missing += p->length() - built;
             for (const TrussModel::Section &s : parts) {
@@ -2473,7 +2567,8 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("corner"), p->isCorner());
         info.insert(QStringLiteral("height"), qRound(p->height));
         info.insert(QStringLiteral("roll"), qRound(p->roll));
-        info.insert(QStringLiteral("length"), qRound(p->length()));
+        info.insert(QStringLiteral("length"), qRound(p->trueLength()));
+        info.insert(QStringLiteral("rise"), qRound(p->rise));
         info.insert(QStringLiteral("x"), qRound(p->center().x()));
         info.insert(QStringLiteral("y"), qRound(p->center().y()));
         int count = 0;
@@ -2850,7 +2945,7 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
     QList<ElevationItem> out;
 
     for (const Pipe &p : m_pipes) {
-        if (!isVisible(p) || p.length() <= 0)
+        if (!isVisible(p) || p.trueLength() <= 0)
             continue;
         ElevationItem item;
         item.uuid = p.uuid;
@@ -2858,57 +2953,7 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.label = p.labelHidden ? QString() : p.name;
         item.color = colorOf(p);
         item.selected = m_selection.contains(p.uuid);
-        const TrussModel *truss = TrussModel::find(p.truss);
-        const double w = truss ? truss->width : 48, h = truss ? truss->height : 48;
-        // A plain pipe is centred on its trim; a truss sits on it.
-        const double mid = truss ? p.height + h / 2 : p.height;
-        auto run = [&](const QPointF &from, const QPointF &to, double roll) {
-            const double len = QLineF(from, to).length();
-            if (len <= 0)
-                return;
-            const QPointF d = (to - from) / len, n(-d.y(), d.x());
-            const double r = qDegreesToRadians(roll), cr = std::cos(r), sr = std::sin(r);
-            // A point of its section (y across, z up from the middle), along it at `along`.
-            auto at = [&](double along, double y, double z) {
-                const double ty = y * cr - z * sr, tz = y * sr + z * cr;
-                const QPointF xy = from + d * along + n * ty;
-                return QVector3D(float(xy.x()), float(xy.y()), float(mid + tz));
-            };
-            QList<QPointF> points;
-            for (double along : {0.0, len})
-                for (double y : {-w / 2, w / 2})
-                    for (double z : {-h / 2, h / 2})
-                        points.append(project(at(along, y, z)));
-            item.shapes.append(convexHull(points));
-            item.depth = depthOf(at(len / 2, 0, 0));
-            // Seen side on: its chords, and a zigzag of lacing between the lowest and highest.
-            if (truss) {
-                const QVector3D axis = side ? QVector3D(0, 1, 0) : QVector3D(1, 0, 0);
-                if (std::abs(QVector3D::dotProduct(QVector3D(float(d.x()), float(d.y()), 0), axis)) > 0.6f) {
-                    double lowZ = 1e18, highZ = -1e18;
-                    QPointF lowYZ, highYZ;
-                    for (const auto &[cy, cz] : truss->chords()) {
-                        const double y = cy, z = cz - h / 2;
-                        item.lines.append(QLineF(project(at(0, y, z)), project(at(len, y, z))));
-                        const double tz = y * sr + z * cr;
-                        if (tz < lowZ) { lowZ = tz; lowYZ = QPointF(y, z); }
-                        if (tz > highZ) { highZ = tz; highYZ = QPointF(y, z); }
-                    }
-                    const double step = std::max(200.0, h);
-                    bool up = true;
-                    for (double along = 0; along + step <= len + 1; along += step, up = !up) {
-                        const QPointF s0 = up ? lowYZ : highYZ, s1 = up ? highYZ : lowYZ;
-                        item.lines.append(QLineF(project(at(along, s0.x(), s0.y())), project(at(along + step, s1.x(), s1.y()))));
-                    }
-                }
-            }
-        };
-        if (p.isCorner()) {
-            for (const QPointF &end : p.legEnds())
-                run(p.a, end, 0);
-        } else {
-            run(p.a, p.b, p.roll);
-        }
+        item.shapes = pipeOutline(p, view, &item.lines, &item.depth);
         out.append(item);
     }
 
@@ -3043,5 +3088,71 @@ QList<double> Plan::railsOf(const QString &uuid) const {
         if (p.uuid == uuid)
             for (const Rail &r : rails(p))
                 out.append(r.z);
+    return out;
+}
+
+QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLineF> *lines, double *depth) {
+    const bool top = view == QLatin1String("top"), side = view == QLatin1String("side");
+    auto project = [&](const QVector3D &v) {
+        return top ? QPointF(v.x(), v.y()) : side ? QPointF(v.y(), v.z()) : QPointF(v.x(), v.z());
+    };
+    // Front: the viewer is at -Y; side: at +X; top: above.
+    const QVector3D toward = top ? QVector3D(0, 0, 1) : side ? QVector3D(1, 0, 0) : QVector3D(0, -1, 0);
+    const TrussModel *truss = TrussModel::find(p.truss);
+    const double w = truss ? truss->width : 48, h = truss ? truss->height : 48;
+    QVector3D along, across, up;
+    p.frame(&along, &across, &up);
+    // The middle of its section at a (a plain pipe is centred on its trim; a truss sits on it).
+    const QVector3D start = p.a3() + QVector3D(0, 0, float(p.halfSection()));
+    QList<QPolygonF> out;
+    double far = 0;
+    int counted = 0;
+    auto run = [&](const QVector3D &from, const QVector3D &d, const QVector3D &n, const QVector3D &u, double len) {
+        if (len <= 0)
+            return;
+        auto at = [&](double s, double y, double z) { return from + d * float(s) + n * float(y) + u * float(z); };
+        QList<QPointF> points;
+        for (double s : {0.0, len})
+            for (double y : {-w / 2, w / 2})
+                for (double z : {-h / 2, h / 2})
+                    points.append(project(at(s, y, z)));
+        out.append(convexHull(points));
+        far += -double(QVector3D::dotProduct(at(len / 2, 0, 0), toward));
+        ++counted;
+        // Seen side on: its chords, and a zigzag of lacing between the lowest and highest.
+        if (!truss || !lines || std::abs(QVector3D::dotProduct(d, toward)) > 0.8f)
+            return;
+        double lowZ = 1e18, highZ = -1e18;
+        QPointF lowYZ, highYZ;
+        for (const auto &[cy, cz] : truss->chords()) {
+            const double y = cy, z = cz - h / 2;
+            lines->append(QLineF(project(at(0, y, z)), project(at(len, y, z))));
+            // Highest and lowest as the view shows them.
+            const QVector3D off = n * float(y) + u * float(z);
+            const double screenUp = top ? QVector3D::dotProduct(off, QVector3D::crossProduct(toward, d).normalized()) : off.z();
+            if (screenUp < lowZ) { lowZ = screenUp; lowYZ = QPointF(y, z); }
+            if (screenUp > highZ) { highZ = screenUp; highYZ = QPointF(y, z); }
+        }
+        const double step = std::max(200.0, h);
+        bool upward = true;
+        for (double s = 0; s + step <= len + 1; s += step, upward = !upward) {
+            const QPointF s0 = upward ? lowYZ : highYZ, s1 = upward ? highYZ : lowYZ;
+            lines->append(QLineF(project(at(s, s0.x(), s0.y())), project(at(s + step, s1.x(), s1.y()))));
+        }
+    };
+    if (p.isCorner()) {
+        for (const QVector3D &end : p.legEnds3d()) {
+            const QVector3D v = end - p.a3();
+            const double len = v.length();
+            if (len <= 0)
+                continue;
+            const QVector3D d = v / float(len);
+            run(start, d, QVector3D::crossProduct(up, d).normalized(), up, len);
+        }
+    } else {
+        run(start, along, across, up, p.trueLength());
+    }
+    if (depth)
+        *depth = counted ? far / counted : 0;
     return out;
 }

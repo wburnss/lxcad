@@ -126,7 +126,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
                     run.weight += c->weight;
                 continue;
             }
-            const QList<TrussModel::Section> parts = model->pieces(p.length(), p.parts);
+            const QList<TrussModel::Section> parts = model->pieces(p.trueLength(), p.parts);
             run.unmade += parts.isEmpty();
             for (const TrussModel::Section &s : parts) {
                 ++run.counts[int(std::lround(s.length))];

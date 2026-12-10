@@ -489,7 +489,20 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor color(plan.colorOf(p));
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
         const TrussModel *truss = TrussModel::find(p.truss);
-        if (truss && truss->shape != TrussModel::Tube) {
+        if (!p.isLevel() || std::abs(p.roll) > 0.01) {
+            // Sloped, stood up or rolled: its outline as it is seen from above, chords and all.
+            QList<QLineF> lines;
+            QColor body = ink;
+            body.setAlphaF(0.14);
+            painter.setPen(QPen(ink, style.lineWidth * 1.2));
+            painter.setBrush(body);
+            for (const QPolygonF &poly : Plan::pipeOutline(p, QStringLiteral("top"), &lines))
+                painter.drawPolygon(t.map(poly));
+            painter.setPen(QPen(ink, style.lineWidth * 0.7));
+            for (const QLineF &l : lines)
+                painter.drawLine(t.map(l));
+            painter.setBrush(Qt::NoBrush);
+        } else if (truss && truss->shape != TrussModel::Tube) {
             PlanRenderer::paintTruss(painter, t, p, *truss, ink, style, pxPerMeter);
         } else {
             QPen pen(ink, std::max(style.lineWidth * 3, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter));

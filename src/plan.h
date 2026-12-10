@@ -34,6 +34,9 @@ struct Pipe {
     // Turned about its own length, degrees (right hand round a -> b), about
     // the middle of its section: a square truss on its edge, a triangle point down.
     double roll = 0;
+    // How much higher b is than a, mm: a sloping truss, or a tower when a
+    // and b meet seen from above. `height` is a's.
+    double rise = 0;
     // A truss corner block instead of a run: `a` is its node, `b` the end of
     // its first leg, and its `ways` legs are `corner` degrees apart, turning
     // anticlockwise when positive.
@@ -41,10 +44,26 @@ struct Pipe {
     int ways = 0;
 
     bool isCorner() const { return ways > 0; }
+    // A corner's leg ends, seen from above and in 3D (at the trim level).
     QList<QPointF> legEnds() const;
+    QList<QVector3D> legEnds3d() const;
 
     QPointF center() const { return (a + b) / 2; }
+    // Seen from above.
     double length() const;
+    // End to end in 3D, slope and all.
+    double trueLength() const;
+    bool isLevel() const { return std::abs(rise) < 0.5; }
+    // a and b at their trim heights.
+    QVector3D a3() const { return QVector3D(float(a.x()), float(a.y()), float(height)); }
+    QVector3D b3() const { return QVector3D(float(b.x()), float(b.y()), float(height + rise)); }
+    // Half its section's height: the middle of its section is this far above the trim line.
+    double halfSection() const;
+    // Its frame: along a -> b, across (left of along, level when unrolled),
+    // up; turned by its roll about along.
+    void frame(QVector3D *along, QVector3D *across, QVector3D *up) const;
+    // Turns its frame to `across` (with `along` already set by a and b), as a roll.
+    void setAcross(const QVector3D &across);
 };
 
 // A measuring tape laid on the plan: a graduated line, to read distances off
@@ -244,6 +263,11 @@ public:
     Q_INVOKABLE QString itemInView(const QString &view, double u, double v, double tolerance) const;
     Q_INVOKABLE void selectInView(const QString &view, double u1, double v1, double u2, double v2, bool additive = false);
     QRectF extentInView(const QString &view) const;
+    // A pipe's outline as `view` ("top", "front" or "side") shows it, a
+    // polygon a run (a corner has one a leg), with a truss's chords and lacing
+    // in `lines` when seen side on, and how far its middle is from the viewer.
+    static QList<QPolygonF> pipeOutline(const Pipe &p, const QString &view, QList<QLineF> *lines = nullptr,
+                                        double *depth = nullptr);
     // The heights a pipe's fixtures hang at, one a rail (a pipe, or a truss's lowest chords).
     QList<double> railsOf(const QString &uuid) const;
     // One fixture or pipe for the 3D view. `revision` is only there so a
@@ -386,7 +410,9 @@ public:
     // with the height a clamp under it holds the fixture at.
     struct Rail {
         QPointF a, b;
-        double z;
+        double z;      // at a
+        double zb = 0; // at b
+        double zAt(const QPointF &p) const;
     };
     static QList<Rail> rails(const Pipe &p);
     // From the underside of the tube to where the fixture hangs: a hook clamp.

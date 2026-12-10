@@ -207,6 +207,21 @@ QString text(const QDomElement &parent, const char *tag) {
     return parent.firstChildElement(QLatin1String(tag)).text().trimmed();
 }
 
+// A pipe from its two ends at their trim heights.
+void setEnds(Pipe &p, const QVector3D &a, const QVector3D &b) {
+    p.a = QPointF(a.x(), a.y());
+    p.b = QPointF(b.x(), b.y());
+    p.height = a.z();
+    p.rise = b.z() - a.z();
+    // Within a tenth of a millimetre is level; so is an end within one of the other.
+    if (std::abs(p.rise) < 0.1)
+        p.rise = 0;
+    for (QPointF *q : {&p.a, &p.b})
+        *q = QPointF(std::round(q->x() * 1000) / 1000, std::round(q->y() * 1000) / 1000);
+    p.height = std::round(p.height * 1000) / 1000;
+    p.rise = std::round(p.rise * 1000) / 1000;
+}
+
 struct Reader {
     Plan &plan;
     QString path;
@@ -348,21 +363,21 @@ struct Reader {
                                                             .attribute(QStringLiteral("fileName")));
             const TrussModel *truss = m.hasMatch() ? TrussModel::find(m.captured(1)) : nullptr;
             const TrussModel::Corner *c = truss ? truss->corner(m.captured(2).toDouble(), m.captured(3).toInt()) : nullptr;
-            QVector3D dir = at.u;
-            dir.setZ(0);
-            if (c && dir.length() > 1e-6f) {
-                dir.normalize();
+            const QVector3D dir = at.u.normalized();
+            if (c && at.u.length() > 1e-6f) {
                 Pipe p;
                 p.uuid = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
                 p.layer = layer;
                 p.name = e.attribute(QStringLiteral("name"));
-                const QVector3D node = at.point(QVector3D(0, 0, 0));
-                p.a = QPointF(node.x(), node.y());
-                p.b = p.a + QPointF(dir.x(), dir.y()) * c->leg;
-                p.height = node.z();
                 p.truss = truss->id;
                 p.corner = m.captured(2).toDouble();
                 p.ways = m.captured(3).toInt();
+                // The block's frame, round the middle of its section, back to the node at its trim.
+                const float half = float(truss->height / 2);
+                const QVector3D node = at.point(QVector3D(0, 0, half)) - QVector3D(0, 0, half);
+                const QVector3D end = node + dir * float(c->leg);
+                setEnds(p, node, end);
+                p.setAcross(at.v.normalized());
                 p.group = group;
                 pipes.append(p);
                 return;
@@ -373,7 +388,31 @@ struct Reader {
             ++skipped;
             return;
         }
-        // The pipe runs along whichever local axis is longest seen from above.
+        // One of ours, "asd-sz290_8000mm.glb": the series, its box along its
+        // local x from the trim up; its whole frame comes back, sloped, stood up or rolled.
+        const QString ours = e.firstChildElement(QStringLiteral("Geometries"))
+                                 .firstChildElement(QStringLiteral("Geometry3D"))
+                                 .attribute(QStringLiteral("fileName"))
+                                 .section(QLatin1Char('_'), 0, 0);
+        if (const TrussModel *model = TrussModel::find(ours); model && at.u.length() > 1e-6f) {
+            Pipe p;
+            p.uuid = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+            p.layer = layer;
+            p.name = e.attribute(QStringLiteral("name"));
+            p.truss = model->id;
+            const float half = float(model->height / 2);
+            const QVector3D along = at.u.normalized();
+            const QVector3D middle = at.point(QVector3D((local.min.x() + local.max.x()) / 2, (local.min.y() + local.max.y()) / 2,
+                                                        local.min.z() + half))
+                                     - QVector3D(0, 0, half);
+            const float len = (local.max.x() - local.min.x()) * at.u.length();
+            setEnds(p, middle - along * len / 2, middle + along * len / 2);
+            p.setAcross(at.v.normalized());
+            p.group = group;
+            pipes.append(p);
+            return;
+        }
+        // Anyone else's: the pipe runs along whichever local axis is longest seen from above.
         const QVector3D extent = local.max - local.min;
         const QVector3D axes[3] = {at.u, at.v, at.w};
         int longest = 0;
@@ -401,23 +440,6 @@ struct Reader {
         p.height = at.point(QVector3D((local.min.x() + local.max.x()) / 2, (local.min.y() + local.max.y()) / 2, local.max.z())).z();
         if (p.height < center.z())
             p.height = center.z();
-        // One of ours, "asd-sz290_8000mm.glb": the series, hung from the bottom of its box.
-        const QString model = e.firstChildElement(QStringLiteral("Geometries"))
-                                  .firstChildElement(QStringLiteral("Geometry3D"))
-                                  .attribute(QStringLiteral("fileName"));
-        if (TrussModel::find(model.section(QLatin1Char('_'), 0, 0))) {
-            p.truss = model.section(QLatin1Char('_'), 0, 0);
-            p.height = std::min(p.height, double(at.point(QVector3D((local.min.x() + local.max.x()) / 2,
-                                                                    (local.min.y() + local.max.y()) / 2, local.min.z())).z()));
-            // Turned about its length: the middle of its section stays put.
-            if (longest == 0) {
-                const double roll = qRadiansToDegrees(std::atan2(double(at.v.z()), double(at.w.z())));
-                if (std::abs(roll) > 0.05) {
-                    p.roll = std::round(roll * 1000) / 1000;
-                    p.height = center.z() - TrussModel::find(p.truss)->height / 2;
-                }
-            }
-        }
         p.group = group;
         pipes.append(p);
     }
@@ -432,6 +454,7 @@ struct Reader {
                     Pipe &a = pipes[i];
                     const Pipe &b = pipes[j];
                     if (a.layer != b.layer || a.truss != b.truss || a.group != b.group || a.isCorner() || b.isCorner()
+                        || !a.isLevel() || !b.isLevel() || std::abs(a.roll - b.roll) > 0.5
                         || std::abs(a.height - b.height) > 100)
                         continue;
                     const QLineF la(a.a, a.b), lb(b.a, b.b);
@@ -499,7 +522,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         QString loose;
         QHash<QString, QString> grouped;
         for (const Pipe &p : plan.pipes()) {
-            const int length = qRound(p.length());
+            const int length = qRound(p.trueLength());
             if (p.layer != layer.uuid || length <= 0)
                 continue;
             QString &xml = p.group.isEmpty() ? loose : grouped[p.group];
@@ -512,14 +535,16 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                     models.insert(hub, hub);
                     files.append({hub, pipeGlb(truss->width, truss->width, truss->height)});
                 }
-                const QPointF d = (p.b - p.a) / p.length();
+                // Its frame at the node: tipped, sloped or rolled as it is, round the middle of its section.
+                QVector3D along, across, up;
+                p.frame(&along, &across, &up);
+                const float half = float(p.halfSection());
+                const QVector3D o = p.a3() + QVector3D(0, 0, half) - up * half;
                 xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <Geometries>\n")
-                           .arg(p.uuid, escape(p.name),
-                                formatPlacement({float(d.x()), float(d.y()), 0}, {float(-d.y()), float(d.x()), 0}, {0, 0, 1},
-                                                {float(p.a.x()), float(p.a.y()), float(p.height)}));
+                           .arg(p.uuid, escape(p.name), formatPlacement(along, across, up, o));
                 xml += QStringLiteral("              <Geometry3D fileName=\"%1\"/>\n").arg(hub);
                 const double off = truss->hubOffset(p.corner, p.ways);
-                const int leg = qRound(p.length() - off);
+                const int leg = qRound(p.trueLength() - off);
                 if (leg > 0) {
                     const QString key = QStringLiteral("%1_%2mm").arg(truss->id).arg(leg);
                     if (!models.contains(key)) {
@@ -543,19 +568,15 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 models.insert(key, name);
                 files.append({name, truss ? pipeGlb(length, truss->width, truss->height) : pipeGlb(length)});
             }
-            const QPointF d = (p.b - p.a) / p.length();
-            const QPointF c = p.center();
-            // Rolled about its length, round the middle of its section.
-            const double r = qDegreesToRadians(p.roll);
-            const float cr = float(std::cos(r)), sr = float(std::sin(r));
-            const QVector3D n(float(-d.y()), float(d.x()), 0), up(0, 0, 1);
-            const QVector3D v = n * cr + up * sr, w = up * cr - n * sr;
-            const float half = truss ? float(truss->height / 2) : 0;
-            const QVector3D o = QVector3D(float(c.x()), float(c.y()), float(p.height) + half) - w * half;
+            // Its whole frame: sloped, stood up or rolled, round the middle of its section.
+            QVector3D along, v, w;
+            p.frame(&along, &v, &w);
+            const float half = float(p.halfSection());
+            const QVector3D o = (p.a3() + p.b3()) / 2 + QVector3D(0, 0, half) - w * half;
             xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n"
                                   "            <Geometries>\n              <Geometry3D fileName=\"%4\"/>\n"
                                   "            </Geometries>\n          </Truss>\n")
-                       .arg(p.uuid, escape(p.name), formatPlacement({float(d.x()), float(d.y()), 0}, v, w, o), models.value(key));
+                       .arg(p.uuid, escape(p.name), formatPlacement(along, v, w, o), models.value(key));
         }
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)

@@ -118,12 +118,13 @@ Item {
                 required property int index
                 readonly property var p: plan.pipeAt(index, plan.revision)
                 visible: p.visible !== false
-                position: stage.toScene(p.x, p.y, p.z)
+                // At the middle of its section, turned, sloped and rolled as it is.
+                position: p.middle || Qt.vector3d(0, 0, 0)
+                rotation: p.orientation || Qt.quaternion(1, 0, 0, 0)
                 readonly property color tubeColor: p.selected ? theme.accent : (p.color || "") !== "" ? p.color : "#9a9a9a"
                 Model {
                     visible: (pipeNode.p.chords || []).length === 0
                     source: "#Cylinder"
-                    eulerRotation.y: pipeNode.p.angle
                     eulerRotation.z: 90
                     // A 48 mm tube.
                     scale: Qt.vector3d(0.048, pipeNode.p.length / 1000, 0.048)
@@ -142,10 +143,8 @@ Item {
                         readonly property var modelData: pipeNode.p.legs[index] || ({})
                         position: modelData.position
                         eulerRotation.y: modelData.angle
-                        // Rolled about its length, round the middle of its section.
+                        // Its section from the trim up, about the pipe's middle line.
                         Node {
-                            position.y: (pipeNode.p.sectionHeight || 0) / 20
-                            eulerRotation.x: pipeNode.p.roll || 0
                             Model {
                                 position.y: -(pipeNode.p.sectionHeight || 0) / 20
                                 geometry: TrussGeometry {
@@ -166,7 +165,6 @@ Item {
                     visible: pipeNode.p.corner === true
                     source: "#Cube"
                     position: pipeNode.p.hub && pipeNode.p.hub.position ? pipeNode.p.hub.position : Qt.vector3d(0, 0, 0)
-                    eulerRotation.y: pipeNode.p.angle
                     scale: pipeNode.p.hub && pipeNode.p.hub.size ? pipeNode.p.hub.size : Qt.vector3d(0, 0, 0)
                     pickable: true
                     property string uuid: pipeNode.p.uuid

@@ -1083,6 +1083,75 @@ private slots:
         }
     }
 
+    void aFrameOfTrussesTurnsWhole() {
+        Fixture_ t;
+        // A frame: a run across, a 90° corner at its right end, a run upstage from it, and fixtures on both runs.
+        const QString front = t.plan.addTrussSection(0, 0, 3000, 0, "asd-sz290", QString(), QString(), 6000);
+        QVariantMap c = t.plan.cornerSnap(3400, 300, "asd-sz290", 90, 2, 0, 300);
+        const QString corner = t.plan.addTrussCorner(c.value("x1").toDouble(), c.value("y1").toDouble(), c.value("x2").toDouble(),
+                                                     c.value("y2").toDouble(), "asd-sz290", c.value("corner").toDouble(), 2, 6000);
+        const QString side = t.plan.addTrussSection(3500, 500, 3500, 3500, "asd-sz290", QString(), QString(), 6000);
+        const QString f1 = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1500, -120);
+        const QString f2 = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 3380, 2000);
+        QCOMPARE(t.plan.fixtures()[0].pipe, front);
+        QCOMPARE(t.plan.fixtures()[1].pipe, side);
+        for (const QString &u : {front, corner, side, f1, f2})
+            t.plan.select(u, true, true);
+        QVERIFY(t.plan.groupSelection());
+        const QJsonObject before = t.plan.toJson();
+        // Every point that matters, in 3D: the ends of the runs, the corner's legs, the fixtures.
+        auto points = [&] {
+            QList<QVector3D> out;
+            for (const Pipe &p : t.plan.pipes())
+                for (const QVector3D &e : p.isCorner() ? p.legEnds3d() << p.a3() : QList<QVector3D>{p.a3(), p.b3()})
+                    out.append(e + QVector3D(0, 0, float(p.halfSection()))); // the middle of its section
+            for (const Fixture &f : t.plan.fixtures())
+                out.append(QVector3D(float(f.pos.x()), float(f.pos.y()), float(f.z)));
+            return out;
+        };
+        const QList<QVector3D> was = points();
+        // Turned a quarter in the side view: the run going upstage stands up, and nothing comes apart.
+        t.plan.select(front);
+        t.plan.rotateSelection(90, "side");
+        const QList<QVector3D> now = points();
+        QCOMPARE(now.size(), was.size());
+        for (int i = 0; i < was.size(); ++i)
+            for (int j = i + 1; j < was.size(); ++j)
+                QVERIFY2(std::abs((was[i] - was[j]).length() - (now[i] - now[j]).length()) < 0.5f, qPrintable(QString("%1 %2").arg(i).arg(j)));
+        const Pipe up = *std::find_if(t.plan.pipes().cbegin(), t.plan.pipes().cend(), [&](const Pipe &p) { return p.uuid == side; });
+        QVERIFY(QLineF(up.a, up.b).length() < 1);
+        QVERIFY(std::abs(std::abs(up.rise) - 3000) < 0.5);
+        QCOMPARE(t.plan.fixtures()[1].pipe, side);
+        // The fixtures turned with it: the one on the standing run now points along the stage.
+        QVERIFY(std::abs(t.plan.fixtures()[1].orientation().rotatedVector({0, 0, -1}).z()) < 1e-3f);
+        // Saved, through MVR too, it stays a frame.
+        Plan again(&t.library);
+        QVERIFY(again.fromJson(t.plan.toJson()));
+        QCOMPARE(again.pipes().size(), 3);
+        const QString mvr = t.dir.path() + "/frame.mvr";
+        QVERIFY(t.plan.exportMvr(mvr));
+        Plan back(&t.library);
+        QVERIFY(back.importMvr(mvr));
+        for (const Pipe &p : t.plan.pipes()) {
+            const auto q = std::find_if(back.pipes().cbegin(), back.pipes().cend(), [&](const Pipe &r) { return r.uuid == p.uuid; });
+            QVERIFY(q != back.pipes().cend());
+            QVERIFY2((q->a3() - p.a3()).length() < 1 && (q->b3() - p.b3()).length() < 1,
+                     qPrintable(QString("%1: %2 %3 %4 vs %5 %6 %7").arg(p.name).arg(q->a3().x()).arg(q->a3().y()).arg(q->a3().z())
+                                    .arg(p.a3().x()).arg(p.a3().y()).arg(p.a3().z())));
+            QVERIFY(std::abs(std::remainder(q->roll - p.roll, 360.0)) < 0.1);
+        }
+        // Turned back, it is where it was.
+        t.plan.rotateSelection(-90, "side");
+        const QList<QVector3D> back2 = points();
+        for (int i = 0; i < was.size(); ++i)
+            QVERIFY((back2[i] - was[i]).length() < 0.01f);
+        for (const Pipe &p : t.plan.pipes()) {
+            QVERIFY(std::abs(p.rise) < 0.01);
+            QVERIFY(std::abs(std::remainder(p.roll, 360.0)) < 0.01);
+        }
+        Q_UNUSED(before);
+    }
+
     void elevationsShowAndPick() {
         Fixture_ t;
         const QString pipe = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
