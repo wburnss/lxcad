@@ -154,7 +154,7 @@ ColumnLayout {
                 }
                 Label {
                     visible: !row.editingThis
-                    text: row.modelData.count + row.modelData.pipes
+                    text: row.modelData.count + row.modelData.pipes + row.modelData.tapes
                     font.pixelSize: 11
                     color: win.muted
                 }
@@ -173,12 +173,12 @@ ColumnLayout {
                 MenuItem { text: qsTr("Rename"); onTriggered: panel.editing = row.modelData.uuid }
                 MenuItem {
                     text: qsTr("Select what it holds")
-                    enabled: row.modelData.count + row.modelData.pipes > 0 && row.modelData.visible
+                    enabled: row.modelData.count + row.modelData.pipes + row.modelData.tapes > 0 && row.modelData.visible
                     onTriggered: plan.selectLayer(row.modelData.uuid)
                 }
                 MenuItem {
                     text: qsTr("Move the selection here")
-                    enabled: (plan.selectionInfo.fixtures || 0) + (plan.selectionInfo.pipes || 0) > 0
+                    enabled: (plan.selectionInfo.fixtures || 0) + (plan.selectionInfo.pipes || 0) + (plan.selectionInfo.tapes || 0) > 0
                     onTriggered: plan.setSelected("layer", row.modelData.uuid)
                 }
                 MenuItem { text: qsTr("Show only this one"); onTriggered: plan.soloLayer(row.modelData.uuid) }

@@ -284,5 +284,16 @@
   "Cut": "Couper",
   "Paste here": "Coller ici",
   "Right click": "Clic droit",
-  "Copy, cut, paste here, duplicate, delete": "Copier, couper, coller ici, dupliquer, supprimer"
+  "Copy, cut, paste here, duplicate, delete": "Copier, couper, coller ici, dupliquer, supprimer",
+  "Measure": "Mètre",
+  "Click where the tape ends · Shift for any angle · Esc to stop": "Cliquer où le ruban s'arrête · Maj pour un angle libre · Échap pour arrêter",
+  "Click where the tape starts, from 0 · Shift to place it freely · Esc to stop": "Cliquer où le ruban commence, à 0 · Maj pour le placer librement · Échap pour arrêter",
+  "Lay a measuring tape": "Poser un ruban de métrage",
+  "%Ln measuring tapes": {
+    "one": "%Ln ruban de métrage",
+    "many": "%Ln de rubans de métrage",
+    "other": "%Ln rubans de métrage"
+  },
+  "Measuring tape": "Ruban de métrage",
+  "It reads from 0 where it was started. Drag it to move it; it prints with its layer.": "Il se lit depuis 0 là où il a été commencé. Glissez-le pour le déplacer ; il s'imprime avec son calque."
 }

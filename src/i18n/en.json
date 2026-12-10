@@ -268,5 +268,15 @@
   "Cut": "Cut",
   "Paste here": "Paste here",
   "Right click": "Right click",
-  "Copy, cut, paste here, duplicate, delete": "Copy, cut, paste here, duplicate, delete"
+  "Copy, cut, paste here, duplicate, delete": "Copy, cut, paste here, duplicate, delete",
+  "Measure": "Measure",
+  "Click where the tape ends · Shift for any angle · Esc to stop": "Click where the tape ends · Shift for any angle · Esc to stop",
+  "Click where the tape starts, from 0 · Shift to place it freely · Esc to stop": "Click where the tape starts, from 0 · Shift to place it freely · Esc to stop",
+  "Lay a measuring tape": "Lay a measuring tape",
+  "%Ln measuring tapes": {
+    "one": "%Ln measuring tape",
+    "other": "%Ln measuring tapes"
+  },
+  "Measuring tape": "Measuring tape",
+  "It reads from 0 where it was started. Drag it to move it; it prints with its layer.": "It reads from 0 where it was started. Drag it to move it; it prints with its layer."
 }

@@ -21,6 +21,7 @@ struct PlanStyle {
     QColor accentInk = Qt::white;
     QColor conflict = QColor(210, 40, 40);
     QColor symbolFill = QColor(245, 245, 245);
+    QColor tape = QColor(200, 120, 0);   // measuring tapes with no layer color
     double labelPx = 12;   // text size for labels, in device pixels
     double lineWidth = 1;  // in device pixels
     bool showGrid = true;

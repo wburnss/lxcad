@@ -602,6 +602,43 @@ private slots:
         QVERIFY(!f.plan.paste());
     }
 
+    void tapesMeasure() {
+        Fixture_ f;
+        const QString tape = f.plan.addTape(-4000, 0, 4000, 0);
+        QCOMPARE(f.plan.tapeCount(), 1);
+        QCOMPARE(f.plan.selectionInfo().value("kind").toString(), QString("tape"));
+        QCOMPARE(f.plan.selectionInfo().value("length").toInt(), 8000);
+        QCOMPARE(f.plan.tapes().first().layer, f.plan.currentLayer());
+        // Longer from the same start.
+        f.plan.setSelected("length", 10000);
+        QCOMPARE(f.plan.tapes().first().b, QPointF(6000, 0));
+        // Picked, boxed, moved, copied, deleted like the rest.
+        f.plan.clearSelection();
+        QCOMPARE(f.plan.itemAt(1000, 50, 100), tape);
+        f.plan.selectIn(-5000, -100, 7000, 100);
+        QCOMPARE(f.plan.selection(), QStringList{tape});
+        f.plan.nudgeSelection(0, 500);
+        QCOMPARE(f.plan.tapes().first().a, QPointF(-4000, 500));
+        QVERIFY(f.plan.copySelection());
+        QVERIFY(f.plan.paste(QPointF(0, 3000)));
+        QCOMPARE(f.plan.tapeCount(), 2);
+        QCOMPARE(f.plan.tapes().at(1).a, QPointF(-5000, 3000));
+        // Saved, printed, and hidden with its layer.
+        const QString path = f.dir.path() + "/tape.rigplan";
+        QVERIFY(f.plan.save(path));
+        Plan other(&f.library);
+        QVERIFY(other.load(path));
+        QCOMPARE(other.toJson(), f.plan.toJson());
+        QVERIFY(f.plan.exportPdf(f.dir.path() + "/tape.pdf"));
+        f.plan.setLayerVisible(f.plan.currentLayer(), false);
+        QVERIFY(f.plan.selection().isEmpty());
+        QVERIFY(f.plan.itemAt(1000, 550, 100).isEmpty());
+        f.plan.setLayerVisible(f.plan.currentLayer(), true);
+        f.plan.select(tape);
+        f.plan.deleteSelection();
+        QCOMPARE(f.plan.tapeCount(), 1);
+    }
+
     void mvrRoundTrips() {
         Fixture_ f;
         f.plan.addPipe(-4000, 5000, 4000, 5000, 7200, "LX3");

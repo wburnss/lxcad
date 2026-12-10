@@ -30,7 +30,7 @@ ApplicationWindow {
     property int mode: 0
     // In 3D the beams are an option, off at first.
     property bool showBeams: false
-    // "select", "place" (the library's fixture type goes where you click) or "pipe".
+    // "select", "place" (the library's fixture type goes where you click), "pipe" or "tape".
     property string tool: "select"
     property string placeType: libraryPane.currentFileName
     property string placeMode: libraryPane.currentMode
@@ -78,6 +78,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: !win.typing; onActivated: plan.redo() }
     Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: win.placeAtPointer() }
     Shortcut { sequence: "P"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false } }
+    Shortcut { sequence: "M"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "tape"; planArea.pipeStarted = false } }
     Shortcut { sequence: "V"; enabled: !win.typing; onActivated: win.tool = "select" }
     Shortcut {
         sequence: "Escape"; enabled: !win.typing
@@ -174,7 +175,12 @@ ApplicationWindow {
                     ToolTab {
                         text: qsTr("Draw pipe")
                         checked: win.tool === "pipe"
-                        onClicked: { win.mode = 0; win.tool = "pipe" }
+                        onClicked: { win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false }
+                    }
+                    ToolTab {
+                        text: qsTr("Measure")
+                        checked: win.tool === "tape"
+                        onClicked: { win.mode = 0; win.tool = "tape"; planArea.pipeStarted = false }
                     }
                     Item { Layout.preferredWidth: 12 }
                     ToolTab { text: qsTr("Open"); onClicked: win.guarded("open") }
@@ -282,7 +288,8 @@ ApplicationWindow {
                                     plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
                                     return
                                 }
-                                if (win.tool === "pipe") {
+                                // Pipes and tapes are drawn the same way: a click at each end.
+                                if (win.tool === "pipe" || win.tool === "tape") {
                                     const p = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     if (!pipeStarted) {
                                         pipeFrom = p
@@ -291,8 +298,10 @@ ApplicationWindow {
                                         planView.pipeTo = p
                                         planView.pipePreview = true
                                     } else {
-                                        if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100)
-                                            plan.addPipe(pipeFrom.x, pipeFrom.y, p.x, p.y, -1, "")
+                                        if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100) {
+                                            if (win.tool === "tape") plan.addTape(pipeFrom.x, pipeFrom.y, p.x, p.y)
+                                            else plan.addPipe(pipeFrom.x, pipeFrom.y, p.x, p.y, -1, "")
+                                        }
                                         pipeStarted = false
                                         planView.pipePreview = false
                                         win.tool = "select"
@@ -317,7 +326,7 @@ ApplicationWindow {
                                     pressAt = Qt.point(mouse.x, mouse.y)
                                     return
                                 }
-                                if (win.tool === "pipe" && pipeStarted) {
+                                if ((win.tool === "pipe" || win.tool === "tape") && pipeStarted) {
                                     planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     return
                                 }
@@ -378,7 +387,7 @@ ApplicationWindow {
                         Column {
                             anchors.centerIn: parent
                             spacing: 8
-                            visible: plan.fixtureCount === 0 && plan.pipeCount === 0 && win.tool === "select"
+                            visible: plan.fixtureCount === 0 && plan.pipeCount === 0 && plan.tapeCount === 0 && win.tool === "select"
                             Label {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: qsTr("An empty stage")
@@ -409,6 +418,9 @@ ApplicationWindow {
                                 text: win.tool === "pipe"
                                       ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
                                                               : qsTr("Click where the pipe starts · Esc to stop"))
+                                      : win.tool === "tape"
+                                      ? (planArea.pipeStarted ? qsTr("Click where the tape ends · Shift for any angle · Esc to stop")
+                                                              : qsTr("Click where the tape starts, from 0 · Shift to place it freely · Esc to stop"))
                                       : qsTr("Click to hang a %1 · Esc to stop").arg(libraryPane.currentLabel)
                             }
                         }
@@ -736,6 +748,7 @@ ApplicationWindow {
                     { keys: qsTr("Right click"), action: qsTr("Copy, cut, paste here, duplicate, delete") },
                     { keys: "Space", action: qsTr("Hang the chosen fixture type under the pointer") },
                     { keys: "P", action: qsTr("Draw a pipe") },
+                    { keys: "M", action: qsTr("Lay a measuring tape") },
                     { keys: "Esc", action: qsTr("Back to selecting") },
                     { keys: "Del", action: qsTr("Delete") },
                     { keys: "Ctrl+D", action: qsTr("Duplicate") },

@@ -68,6 +68,24 @@ QJsonObject fixtureToJson(const Fixture &f) {
     };
 }
 
+QJsonObject tapeToJson(const Tape &t) {
+    return QJsonObject{
+        {QStringLiteral("uuid"), t.uuid},
+        {QStringLiteral("x1"), t.a.x()}, {QStringLiteral("y1"), t.a.y()},
+        {QStringLiteral("x2"), t.b.x()}, {QStringLiteral("y2"), t.b.y()},
+        {QStringLiteral("layer"), t.layer},
+    };
+}
+
+Tape tapeFromJson(const QJsonObject &o) {
+    Tape t;
+    t.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+    t.a = QPointF(o.value(QStringLiteral("x1")).toDouble(), o.value(QStringLiteral("y1")).toDouble());
+    t.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
+    t.layer = o.value(QStringLiteral("layer")).toString();
+    return t;
+}
+
 Pipe pipeFromJson(const QJsonObject &o) {
     Pipe p;
     p.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
@@ -103,6 +121,10 @@ Fixture fixtureFromJson(const QJsonObject &o) {
 } // namespace
 
 double Pipe::length() const {
+    return QLineF(a, b).length();
+}
+
+double Tape::length() const {
     return QLineF(a, b).length();
 }
 
@@ -217,6 +239,8 @@ QRectF Plan::extent() const {
     auto add = [&r](const QRectF &box) { r = r.isNull() ? box : r.united(box); };
     for (const Pipe &p : m_pipes)
         add(QRectF(p.a, p.b).normalized().adjusted(-200, -200, 200, 200));
+    for (const Tape &t : m_tapes)
+        add(QRectF(t.a, t.b).normalized().adjusted(-400, -400, 400, 400));
     for (const Fixture &f : m_fixtures)
         add(QRectF(f.pos - QPointF(400, 400), QSizeF(800, 800)));
     if (r.isNull())
@@ -270,6 +294,9 @@ void Plan::ensureLayers() {
     for (Pipe &p : m_pipes)
         if (!known.contains(p.layer))
             p.layer = m_layers.first().uuid;
+    for (Tape &t : m_tapes)
+        if (!known.contains(t.layer))
+            t.layer = m_layers.first().uuid;
     if (!known.contains(m_currentLayer))
         m_currentLayer = m_layers.first().uuid;
 }
@@ -291,6 +318,15 @@ QString Plan::colorOf(const Fixture &f) const {
 QString Plan::colorOf(const Pipe &p) const {
     const Layer *l = layer(p.layer);
     return l ? l->color : QString();
+}
+
+QString Plan::colorOf(const Tape &t) const {
+    const Layer *l = layer(t.layer);
+    return l ? l->color : QString();
+}
+
+int Plan::layerTapeCount(const QString &uuid) const {
+    return int(std::count_if(m_tapes.cbegin(), m_tapes.cend(), [&](const Tape &t) { return t.layer == uuid; }));
 }
 
 int Plan::layerCount(const QString &uuid) const {
@@ -325,6 +361,7 @@ QVariantList Plan::layers() const {
             {QStringLiteral("uuid"), l.uuid}, {QStringLiteral("name"), l.name},
             {QStringLiteral("visible"), l.visible}, {QStringLiteral("count"), layerCount(l.uuid)},
             {QStringLiteral("pipes"), layerPipeCount(l.uuid)},
+            {QStringLiteral("tapes"), layerTapeCount(l.uuid)},
             {QStringLiteral("color"), l.color},
             {QStringLiteral("current"), l.uuid == m_currentLayer},
         });
@@ -381,7 +418,8 @@ void Plan::dropHiddenFromSelection() {
             if (x.uuid == uuid)
                 f = &x;
         const Pipe *p = pipe(uuid);
-        if ((!f || isVisible(*f)) && (!p || isVisible(*p)))
+        const auto t = std::find_if(m_tapes.cbegin(), m_tapes.cend(), [&](const Tape &x) { return x.uuid == uuid; });
+        if ((!f || isVisible(*f)) && (!p || isVisible(*p)) && (t == m_tapes.cend() || isVisible(*t)))
             kept.append(uuid);
     }
     if (kept != m_selection) {
@@ -426,6 +464,9 @@ void Plan::deleteLayer(const QString &uuid) {
     for (Pipe &p : m_pipes)
         if (p.layer == uuid)
             p.layer = heir;
+    for (Tape &t : m_tapes)
+        if (t.layer == uuid)
+            t.layer = heir;
     m_layers.removeAt(i);
     if (m_currentLayer == uuid)
         m_currentLayer = heir;
@@ -453,6 +494,9 @@ void Plan::selectLayer(const QString &uuid) {
     for (const Pipe &p : std::as_const(m_pipes))
         if (p.layer == uuid && isVisible(p))
             next.append(p.uuid);
+    for (const Tape &t : std::as_const(m_tapes))
+        if (t.layer == uuid && isVisible(t))
+            next.append(t.uuid);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -481,7 +525,8 @@ void Plan::restore(const QByteArray &state) {
     // Keep only the selected items that still exist.
     QStringList kept;
     for (const QString &uuid : std::as_const(m_selection))
-        if (pipe(uuid) || fixture(uuid))
+        if (pipe(uuid) || fixture(uuid)
+            || std::any_of(m_tapes.cbegin(), m_tapes.cend(), [&](const Tape &t) { return t.uuid == uuid; }))
             kept.append(uuid);
     if (kept != m_selection) {
         m_selection = kept;
@@ -554,6 +599,20 @@ QString Plan::addPipe(double x1, double y1, double x2, double y2, double height,
     return p.uuid;
 }
 
+QString Plan::addTape(double x1, double y1, double x2, double y2) {
+    checkpoint();
+    Tape t;
+    t.uuid = newUuid();
+    t.a = QPointF(x1, y1);
+    t.b = QPointF(x2, y2);
+    t.layer = m_currentLayer;
+    m_tapes.append(t);
+    m_selection = {t.uuid};
+    emit selectionChanged();
+    commit();
+    return t.uuid;
+}
+
 QString Plan::addFixture(const QString &type, const QString &mode, double x, double y) {
     const GdtfType *t = m_library ? m_library->type(type) : nullptr;
     if (!t) {
@@ -584,6 +643,7 @@ void Plan::deleteSelection() {
     checkpoint();
     const QSet<QString> gone(m_selection.cbegin(), m_selection.cend());
     m_pipes.removeIf([&](const Pipe &p) { return gone.contains(p.uuid); });
+    m_tapes.removeIf([&](const Tape &t) { return gone.contains(t.uuid); });
     m_fixtures.removeIf([&](const Fixture &f) { return gone.contains(f.uuid); });
     // Fixtures left on a deleted pipe stay where they were, unattached.
     for (Fixture &f : m_fixtures)
@@ -628,6 +688,16 @@ void Plan::duplicateSelection() {
         m_fixtures.append(c);
         copies.append(c.uuid);
     }
+    for (const Tape &t : QList<Tape>(m_tapes)) {
+        if (!m_selection.contains(t.uuid))
+            continue;
+        Tape c = t;
+        c.uuid = newUuid();
+        c.a += offset;
+        c.b += offset;
+        m_tapes.append(c);
+        copies.append(c.uuid);
+    }
     m_selection = copies;
     emit selectionChanged();
     commit();
@@ -648,12 +718,17 @@ bool Plan::copySelection() {
     for (const Fixture &f : std::as_const(m_fixtures))
         if (m_selection.contains(f.uuid) || pipeIds.contains(f.pipe))
             fixtures.append(fixtureToJson(f));
-    if (pipes.isEmpty() && fixtures.isEmpty())
+    QJsonArray tapes;
+    for (const Tape &t : std::as_const(m_tapes))
+        if (m_selection.contains(t.uuid))
+            tapes.append(tapeToJson(t));
+    if (pipes.isEmpty() && fixtures.isEmpty() && tapes.isEmpty())
         return false;
     const QByteArray data = QJsonDocument(QJsonObject{
         {QStringLiteral("format"), QStringLiteral("rigplan-clipboard")},
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
+        {QStringLiteral("tapes"), tapes},
     }).toJson(QJsonDocument::Compact);
     auto *mime = new QMimeData;
     mime->setData(QString::fromLatin1(kClipboardMime), data);
@@ -686,6 +761,9 @@ bool Plan::paste(const QVariant &at) {
     QList<Fixture> fixtures;
     for (const QJsonValue &v : json.value(QStringLiteral("pipes")).toArray())
         pipes.append(pipeFromJson(v.toObject()));
+    QList<Tape> tapes;
+    for (const QJsonValue &v : json.value(QStringLiteral("tapes")).toArray())
+        tapes.append(tapeFromJson(v.toObject()));
     QStringList missing;
     for (const QJsonValue &v : json.value(QStringLiteral("fixtures")).toArray()) {
         Fixture f = fixtureFromJson(v.toObject());
@@ -696,7 +774,7 @@ bool Plan::paste(const QVariant &at) {
         }
         fixtures.append(f);
     }
-    if (pipes.isEmpty() && fixtures.isEmpty()) {
+    if (pipes.isEmpty() && fixtures.isEmpty() && tapes.isEmpty()) {
         if (!missing.isEmpty())
             fail(tr("%1 is not in the library").arg(missing.join(QStringLiteral(", "))));
         return false;
@@ -711,6 +789,7 @@ bool Plan::paste(const QVariant &at) {
             x2 = std::max(x2, p.x()); y2 = std::max(y2, p.y());
         };
         for (const Pipe &p : std::as_const(pipes)) { add(p.a); add(p.b); }
+        for (const Tape &t : std::as_const(tapes)) { add(t.a); add(t.b); }
         for (const Fixture &f : std::as_const(fixtures))
             add(f.pos);
         offset = at.toPointF() - QPointF((x1 + x2) / 2, (y1 + y2) / 2);
@@ -746,6 +825,14 @@ bool Plan::paste(const QVariant &at) {
             attachToPipe(f, kSnap);
         m_fixtures.append(f);
         copies.append(f.uuid);
+    }
+    for (Tape t : std::as_const(tapes)) {
+        t.uuid = newUuid();
+        t.a += offset;
+        t.b += offset;
+        t.layer = m_currentLayer;
+        m_tapes.append(t);
+        copies.append(t.uuid);
     }
     m_selection = copies;
     emit selectionChanged();
@@ -810,6 +897,18 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
                 if (t->modeIndex(f->mode) < 0)
                     f->mode = t->modes.isEmpty() ? QString() : t->modes.first().name;
             }
+        }
+    }
+    for (Tape &t : m_tapes) {
+        if (!m_selection.contains(t.uuid))
+            continue;
+        if (key == QLatin1String("layer") && layer(value.toString())) {
+            t.layer = value.toString();
+        } else if (key == QLatin1String("length") && value.toDouble() > 0) {
+            // Keeps where it starts and the way it runs.
+            const double len = t.length();
+            const QPointF dir = len > 0 ? (t.b - t.a) / len : QPointF(1, 0);
+            t.b = t.a + dir * value.toDouble();
         }
     }
     for (Pipe &p : m_pipes) {
@@ -967,6 +1066,9 @@ void Plan::beginMove() {
     for (const Fixture &f : m_fixtures)
         if (m_selection.contains(f.uuid) || m_moveStart.contains(f.pipe))
             m_moveStart.insert(f.uuid, {f.pos, QPointF()});
+    for (const Tape &t : m_tapes)
+        if (m_selection.contains(t.uuid))
+            m_moveStart.insert(t.uuid, {t.a, t.b});
     if (m_moveStart.isEmpty())
         return;
     checkpoint();
@@ -988,6 +1090,13 @@ void Plan::moveSelectionBy(double dx, double dy) {
         const auto it = m_moveStart.constFind(f.uuid);
         if (it != m_moveStart.constEnd())
             f.pos = it->first + d;
+    }
+    for (Tape &t : m_tapes) {
+        const auto it = m_moveStart.constFind(t.uuid);
+        if (it != m_moveStart.constEnd()) {
+            t.a = it->first + d;
+            t.b = it->second + d;
+        }
     }
     ++m_revision;
     emit changed();
@@ -1044,6 +1153,18 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     }
     if (!best.isEmpty())
         return best;
+    // Tapes lie over the pipes, so they come before them.
+    for (const Tape &t : m_tapes) {
+        if (!isVisible(t))
+            continue;
+        const double d = distanceToSegment(p, t.a, t.b, nullptr);
+        if (d <= tolerance && d < bestDistance) {
+            bestDistance = d;
+            best = t.uuid;
+        }
+    }
+    if (!best.isEmpty())
+        return best;
     for (const Pipe &pipe : m_pipes) {
         if (!isVisible(pipe))
             continue;
@@ -1082,6 +1203,9 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
     for (const Pipe &p : m_pipes)
         if (isVisible(p) && r.contains(p.a) && r.contains(p.b) && !next.contains(p.uuid))
             next.append(p.uuid);
+    for (const Tape &t : m_tapes)
+        if (isVisible(t) && r.contains(t.a) && r.contains(t.b) && !next.contains(t.uuid))
+            next.append(t.uuid);
     if (next == m_selection)
         return;
     m_selection = next;
@@ -1099,6 +1223,9 @@ void Plan::selectAll() {
     for (const Pipe &p : m_pipes)
         if (isVisible(p))
             next.append(p.uuid);
+    for (const Tape &t : m_tapes)
+        if (isVisible(t))
+            next.append(t.uuid);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -1137,9 +1264,14 @@ void Plan::updateSelectionInfo() {
     for (const Pipe &p : m_pipes)
         if (m_selection.contains(p.uuid))
             pipes.append(&p);
+    QList<const Tape *> tapes;
+    for (const Tape &t : m_tapes)
+        if (m_selection.contains(t.uuid))
+            tapes.append(&t);
     info.insert(QStringLiteral("fixtures"), int(fixtures.size()));
     info.insert(QStringLiteral("pipes"), int(pipes.size()));
-    info.insert(QStringLiteral("kind"), fixtures.isEmpty() && pipes.isEmpty() ? QStringLiteral("none")
+    info.insert(QStringLiteral("tapes"), int(tapes.size()));
+    info.insert(QStringLiteral("kind"), fixtures.isEmpty() && pipes.isEmpty() ? (tapes.isEmpty() ? QStringLiteral("none") : QStringLiteral("tape"))
                                          : pipes.isEmpty() ? QStringLiteral("fixture")
                                          : fixtures.isEmpty() ? QStringLiteral("pipe")
                                                               : QStringLiteral("mixed"));
@@ -1153,6 +1285,9 @@ void Plan::updateSelectionInfo() {
         for (const Pipe *p : std::as_const(pipes))
             if (!layers.contains(p->layer))
                 layers.append(p->layer);
+        for (const Tape *t : std::as_const(tapes))
+            if (!layers.contains(t->layer))
+                layers.append(t->layer);
         if (layers.size() == 1)
             info.insert(QStringLiteral("layer"), layers.first());
     }
@@ -1209,6 +1344,8 @@ void Plan::updateSelectionInfo() {
             count += f.pipe == p->uuid;
         info.insert(QStringLiteral("hung"), count);
     }
+    if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty())
+        info.insert(QStringLiteral("length"), qRound(tapes.first()->length()));
     if (info != m_selectionInfo) {
         m_selectionInfo = info;
         emit selectionInfoChanged();
@@ -1296,6 +1433,9 @@ QJsonObject Plan::toJson() const {
         pipes.append(pipeToJson(p));
     for (const Fixture &f : m_fixtures)
         fixtures.append(fixtureToJson(f));
+    QJsonArray tapes;
+    for (const Tape &t : m_tapes)
+        tapes.append(tapeToJson(t));
     QJsonArray layers;
     for (const Layer &l : m_layers)
         layers.append(QJsonObject{
@@ -1312,6 +1452,7 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
+        {QStringLiteral("tapes"), tapes},
     };
 }
 
@@ -1342,6 +1483,9 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_pipes.append(pipeFromJson(v.toObject()));
     for (const QJsonValue &v : json.value(QStringLiteral("fixtures")).toArray())
         m_fixtures.append(fixtureFromJson(v.toObject()));
+    m_tapes.clear();
+    for (const QJsonValue &v : json.value(QStringLiteral("tapes")).toArray())
+        m_tapes.append(tapeFromJson(v.toObject()));
     ensureLayers();
     return true;
 }
@@ -1352,6 +1496,7 @@ void Plan::clear() {
     m_paper = QStringLiteral("A3");
     m_pipes.clear();
     m_fixtures.clear();
+    m_tapes.clear();
     m_layers.clear();
     ensureLayers();
     m_selection.clear();

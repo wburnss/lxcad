@@ -25,6 +25,15 @@ struct Pipe {
     double length() const;
 };
 
+// A measuring tape laid on the plan: a graduated line, to read distances off it.
+struct Tape {
+    QString uuid;
+    QPointF a, b;
+    QString layer;
+
+    double length() const;
+};
+
 // A layer fixtures are put in, to show, hide or print them together.
 struct Layer {
     QString uuid;
@@ -67,6 +76,7 @@ class Plan : public QObject {
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(int fixtureCount READ fixtureCount NOTIFY changed)
     Q_PROPERTY(int pipeCount READ pipeCount NOTIFY changed)
+    Q_PROPERTY(int tapeCount READ tapeCount NOTIFY changed)
     Q_PROPERTY(int conflictCount READ conflictCount NOTIFY changed)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
     Q_PROPERTY(QStringList selection READ selection NOTIFY selectionChanged)
@@ -94,6 +104,7 @@ public:
     int revision() const { return m_revision; }
     int fixtureCount() const { return int(m_fixtures.size()); }
     int pipeCount() const { return int(m_pipes.size()); }
+    int tapeCount() const { return int(m_tapes.size()); }
     int conflictCount() const { return m_conflicts; }
     QVariantList rows() const { return m_rows; }
     QStringList selection() const { return m_selection; }
@@ -108,15 +119,18 @@ public:
     // Whether a fixture's layer is shown.
     bool isVisible(const Fixture &f) const { return layerVisible(f.layer); }
     bool isVisible(const Pipe &p) const { return layerVisible(p.layer); }
+    bool isVisible(const Tape &t) const { return layerVisible(t.layer); }
     bool layerVisible(const QString &uuid) const;
     // The fixture's own color, or else its layer's; empty when neither has one.
     QString colorOf(const Fixture &f) const;
     // A pipe's color is its layer's.
     QString colorOf(const Pipe &p) const;
+    QString colorOf(const Tape &t) const;
     const Layer *layer(const QString &uuid) const;
     // How many fixtures, and how many pipes, a layer holds.
     int layerCount(const QString &uuid) const;
     int layerPipeCount(const QString &uuid) const;
+    int layerTapeCount(const QString &uuid) const;
     Q_INVOKABLE void setLayerColor(const QString &uuid, const QString &color);
     Q_INVOKABLE QString addLayer(const QString &name = QString());
     Q_INVOKABLE void renameLayer(const QString &uuid, const QString &name);
@@ -129,6 +143,7 @@ public:
     Q_INVOKABLE void selectLayer(const QString &uuid);
 
     const QList<Pipe> &pipes() const { return m_pipes; }
+    const QList<Tape> &tapes() const { return m_tapes; }
     const QList<Fixture> &fixtures() const { return m_fixtures; }
     Library *library() const { return m_library; }
     bool isSelected(const QString &uuid) const { return m_selection.contains(uuid); }
@@ -145,6 +160,7 @@ public:
     // Editing. Positions are in millimetres.
     Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());
     Q_INVOKABLE QString addFixture(const QString &type, const QString &mode, double x, double y);
+    Q_INVOKABLE QString addTape(double x1, double y1, double x2, double y2);
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
     // The clipboard: the selected pipes and fixtures (and the fixtures on
@@ -238,6 +254,7 @@ private:
     QString m_filePath;
     QList<Pipe> m_pipes;
     QList<Fixture> m_fixtures;
+    QList<Tape> m_tapes;
     QList<Layer> m_layers;
     QString m_currentLayer;
     QStringList m_selection;

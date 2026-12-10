@@ -1,6 +1,7 @@
 #include "planrenderer.h"
 
 #include <QFontMetricsF>
+#include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
 
@@ -83,6 +84,63 @@ double niceStep(double pxPerMeter) {
     return 100;
 }
 
+// A measuring tape: the line, a tick every step with the distance from its
+// start, smaller ticks between, and its whole length past its end.
+void paintTape(QPainter &painter, const Tape &tape, const QTransform &t, const QColor &ink, const PlanStyle &style,
+               const QFont &font, const QFont &bold) {
+    const double pxPerMeter = t.m11() * 1000;
+    const double meters = tape.length() / 1000.0;
+    const QPointF a = t.map(tape.a), b = t.map(tape.b);
+    const QLineF line(a, b);
+    if (line.length() < 2)
+        return;
+    const QPointF dir = (b - a) / line.length();
+    // The ticks stand to the left of the way it runs, upstage for one drawn left to right.
+    QPointF normal(dir.y(), -dir.x());
+
+    // Numbered ticks far enough apart for their labels; smaller ones between when there is room.
+    double step = 100;
+    for (double s : {0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0})
+        if (s * pxPerMeter >= style.labelPx * 3.2) {
+            step = s;
+            break;
+        }
+    const double minor = step / (step == 0.5 || step == 5 || step == 50 ? 5 : step == 2 || step == 20 ? 4 : 2);
+    const bool showMinor = minor * pxPerMeter >= 5;
+
+    QPen pen(ink, style.lineWidth * 1.5);
+    pen.setCapStyle(Qt::FlatCap);
+    painter.setPen(pen);
+    painter.drawLine(line);
+    const double major = style.labelPx * 0.8, small = style.labelPx * 0.4;
+    painter.setPen(QPen(ink, style.lineWidth));
+    if (showMinor)
+        for (double m = minor; m < meters - 1e-6; m += minor) {
+            if (std::fmod(m + 1e-6, step) < 1e-4)
+                continue;
+            const QPointF p = a + dir * (m * pxPerMeter);
+            painter.drawLine(p, p + normal * small);
+        }
+    painter.setFont(font);
+    const QLocale locale;
+    for (double m = 0; m <= meters + 1e-6; m += step) {
+        const QPointF p = a + dir * (m * pxPerMeter);
+        painter.drawLine(p, p + normal * major);
+        const QPointF at = p + normal * (major + style.labelPx * 0.75);
+        painter.drawText(QRectF(at.x() - 40, at.y() - style.labelPx * 0.7, 80, style.labelPx * 1.4), Qt::AlignCenter,
+                         locale.toString(m, 'g', 4));
+    }
+    // Both ends get a full tick, and the whole length is written past the end.
+    painter.drawLine(b, b + normal * major);
+    painter.drawLine(a - normal * small, a + normal * major);
+    painter.drawLine(b - normal * small, b + normal * major);
+    painter.setFont(bold);
+    const QString total = QStringLiteral("%1 m").arg(locale.toString(meters, 'f', 2));
+    const double w = QFontMetricsF(bold).horizontalAdvance(total) + style.labelPx;
+    const QPointF end = b + dir * (w / 2 + style.labelPx * 0.4);
+    painter.drawText(QRectF(end.x() - w / 2, end.y() - style.labelPx * 0.8, w, style.labelPx * 1.6), Qt::AlignCenter, total);
+}
+
 void paintGrid(QPainter &painter, const QTransform &t, const QRectF &viewport, const PlanStyle &style) {
     const QTransform inv = t.inverted();
     const QRectF area = inv.mapRect(viewport);
@@ -148,6 +206,15 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         painter.setPen(style.muted);
         painter.drawText(QRectF(right.x() + style.labelPx, right.y() - h / 2, 400, h), Qt::AlignLeft | Qt::AlignVCenter,
                          QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2));
+    }
+
+    // Measuring tapes, between the pipes and the fixtures.
+    for (const Tape &tape : plan.tapes()) {
+        if (!plan.isVisible(tape))
+            continue;
+        const bool selected = style.showSelection && plan.isSelected(tape.uuid);
+        const QColor color(plan.colorOf(tape));
+        paintTape(painter, tape, t, selected ? style.accent : color.isValid() ? color : style.tape, style, font, bold);
     }
 
     // Fixtures, then their labels on top.

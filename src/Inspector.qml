@@ -330,6 +330,40 @@ Rectangle {
                 }
             }
 
+            // A measuring tape.
+            ColumnLayout {
+                visible: inspector.info.kind === "tape"
+                Layout.fillWidth: true
+                spacing: 10
+                Label {
+                    text: inspector.info.tapes > 1 ? qsTr("%Ln measuring tapes", "", inspector.info.tapes) : qsTr("Measuring tape")
+                    font.bold: true
+                    font.pixelSize: 14
+                }
+                InspectorField {
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1
+                    label: qsTr("Length")
+                    suffix: "m"
+                    numeric: true
+                    value: inspector.meters(inspector.info.length)
+                    onCommitted: (t) => inspector.setMeters("length", t)
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
+                    LayerPicker { Layout.fillWidth: true }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 12
+                    color: win.muted
+                    text: qsTr("It reads from 0 where it was started. Drag it to move it; it prints with its layer.")
+                }
+            }
+
             // One pipe.
             ColumnLayout {
                 visible: inspector.info.kind === "pipe"
