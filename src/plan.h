@@ -1,10 +1,13 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QLineF>
 #include <QMap>
 #include <QObject>
 #include <QPointF>
 #include <QPolygonF>
+#include <QQuaternion>
+#include <QVector3D>
 #include <QSizeF>
 #include <QRectF>
 #include <QStringList>
@@ -28,6 +31,9 @@ struct Pipe {
     bool labelHidden = false; // its name and trim left off the plan
     QPointF labelOffset;      // its name and trim moved from where they go, mm
     QList<double> parts; // the truss lengths it was laid from, in order from a; empty: worked out
+    // Turned about its own length, degrees (right hand round a -> b), about
+    // the middle of its section: a square truss on its edge, a triangle point down.
+    double roll = 0;
     // A truss corner block instead of a run: `a` is its node, `b` the end of
     // its first leg, and its `ways` legs are `corner` degrees apart, turning
     // anticlockwise when positive.
@@ -104,6 +110,16 @@ struct Fixture {
     QPointF pos;
     double z = 6000;
     double rotation = 0; // degrees, counter-clockwise from above
+    // Then tipped about its own X (left-right) and Y (front-back) axes, degrees.
+    double tilt = 0, roll = 0;
+    // On the floor or a deck, the right way up: its base under it, the beam up.
+    // (GDTF draws a fixture hanging, the beam down.)
+    bool standing = false;
+    // Keeps its aim when the truss it hangs on turns: it still points down.
+    bool fixedAim = false;
+    // Its whole orientation, in the plan's axes (X right, Y upstage, Z up).
+    QQuaternion orientation() const;
+    void setOrientation(const QQuaternion &q);
     int fixtureId = 0;   // 0 is none
     int unit = 0;
     int universe = 1;
@@ -111,6 +127,24 @@ struct Fixture {
     QString group;
     // Its Fixture ID bubble and its patch, moved from where they go, mm.
     QPointF idOffset, patchOffset;
+};
+
+// Something as the front or side view shows it, in that view's millimetres:
+// u across (left to right as the audience sees it from the front; downstage
+// to upstage from the side, seen from stage left), v up from the floor.
+struct ElevationItem {
+    QString uuid;
+    QString kind;            // "fixture", "pipe", "box", "drape"
+    QList<QPolygonF> shapes; // its outline, a polygon a part
+    QList<QLineF> lines;     // details inside it: a truss's chords and lacing
+    QLineF beam;             // a fixture's beam, from the lens out, or null
+    double beamSpread = 0;   // the beam's half width at its far end
+    double depth = 0;        // farther from the viewer is larger
+    QString label;           // a fixture's ID, a pipe's name
+    QString color;           // as colorOf, or empty
+    bool selected = false;
+    bool conflict = false;
+    QRectF bounds() const;
 };
 
 // The lighting plan being edited: pipes, fixtures, their numbers and their
@@ -204,6 +238,14 @@ public:
     const Pipe *pipe(const QString &uuid) const;
     // Everything drawn, in millimetres; a default stage when the plan is empty.
     Q_INVOKABLE QRectF extent() const;
+    // The front ("front") or side ("side") elevation: what is in it, far to
+    // near; what is at (u, v); a band's worth; and how far it all spreads.
+    QList<ElevationItem> elevation(const QString &view) const;
+    Q_INVOKABLE QString itemInView(const QString &view, double u, double v, double tolerance) const;
+    Q_INVOKABLE void selectInView(const QString &view, double u1, double v1, double u2, double v2, bool additive = false);
+    QRectF extentInView(const QString &view) const;
+    // The heights a pipe's fixtures hang at, one a rail (a pipe, or a truss's lowest chords).
+    QList<double> railsOf(const QString &uuid) const;
     // One fixture or pipe for the 3D view. `revision` is only there so a
     // binding passing plan.revision is evaluated again on every change.
     Q_INVOKABLE QVariantMap fixtureAt(int index, int revision) const;
@@ -254,9 +296,13 @@ public:
     Q_INVOKABLE bool copySelection();
     Q_INVOKABLE bool cutSelection();
     Q_INVOKABLE bool paste(const QVariant &at = QVariant());
-    Q_INVOKABLE void rotateSelection(double degrees);
+    // Turns the selection in a view's plane: "top" about the vertical,
+    // "front" about the axis the audience looks along, "side" across the stage.
+    // Loose fixtures turn each where it is; anything else (a group, a truss
+    // and its fixtures, a mixed selection) turns as one about its middle.
+    Q_INVOKABLE void rotateSelection(double degrees, const QString &view = QStringLiteral("top"));
     // Turning by hand: begin once, turn by the total angle since then, end once.
-    Q_INVOKABLE void beginTurn();
+    Q_INVOKABLE void beginTurn(const QString &view = QStringLiteral("top"));
     Q_INVOKABLE void turnBy(double degrees);
     Q_INVOKABLE void endTurn();
     Q_INVOKABLE void setSelected(const QString &key, const QVariant &value);
@@ -293,6 +339,9 @@ public:
     // During a move, raises the selected fixtures by `dz` mm in all since it
     // began (the 3D view, Shift held); they stay where they are put, off any pipe.
     Q_INVOKABLE void liftSelectionBy(double dz);
+    // A move in 3D, by the total since beginMove: pipes change trim,
+    // boxes and drapes their base, fixtures their height with their pipe.
+    Q_INVOKABLE void moveSelection3d(double dx, double dy, double dz);
     Q_INVOKABLE bool isFixture(const QString &uuid) const;
     // Arrow keys: one step, undoable.
     Q_INVOKABLE void nudgeSelection(double dx, double dy);
@@ -402,7 +451,11 @@ private:
     QList<Pipe> m_turnPipes;
     QList<Fixture> m_turnFixtures;
     QList<Tape> m_turnTapes;
-    void applyTurn(double degrees);
+    QString m_turnView;
+    void applyTurn(double degrees, const QString &view);
+    // The middle of what is selected, with what hangs on it, in 3D (mm).
+    QVector3D selectionPivot() const;
+    QHash<QString, double> m_movePipeZ, m_moveBase;
     // How many times the clipboard has been pasted beside its originals.
     int m_pastes = 0;
 };

@@ -62,6 +62,12 @@ struct LabelBox {
 void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
            const PlanStyle &style, QList<LabelBox> *labels = nullptr);
 
+// The front ("front") or side ("side") elevation: the floor, the heights,
+// and what stands and hangs over it, with each fixture's beam. `t` maps the
+// view's (u, v) millimetres to device pixels as `transform` does.
+void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport,
+                    const PlanStyle &style, const QString &view);
+
 // The body color for a fixture outlined in `c`: the color mixed 60 % of the
 // way to white, so the outline stands out on it.
 QColor tint(const QColor &c);

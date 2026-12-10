@@ -383,5 +383,17 @@
   "Pick one thing out of its group": "Prendre un seul élément de son groupe",
   "Put the labels back": "Remettre les étiquettes en place",
   "Ungroup": "Dégrouper",
-  "Group %1": "Groupe %1"
+  "Group %1": "Groupe %1",
+  "← Audience": "← Public",
+  "Floor": "Sol",
+  "Front, from the audience": "Face, depuis le public",
+  "Keeps its aim when its truss turns": "Garde son orientation quand sa structure tourne",
+  "On the floor, the beam up": "Au sol, faisceau vers le haut",
+  "Roll": "Roulis",
+  "Tilt": "Inclinaison",
+  "Top": "Dessus",
+  "Views": "Vues",
+  "Side, from stage left": "Côté, depuis le côté cour",
+  "Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up": "Quatre vues : plan, face, côté et 3D ; en face et en côté, glisser déplace en largeur et en hauteur",
+  "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle": "Tourne dans la vue sous le pointeur : autour de la verticale sur le plan, autour des autres axes en face et en côté. Un groupe ou une structure avec ses projecteurs tourne d'un bloc autour de son milieu"
 }

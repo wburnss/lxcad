@@ -81,7 +81,7 @@ void PlanView::panBy(double dx, double dy) {
 void PlanView::fit() {
     if (!m_plan || width() <= 0 || height() <= 0)
         return;
-    const QRectF r = m_plan->extent().adjusted(-1500, -1500, 1500, 1500);
+    const QRectF r = (m_view == QLatin1String("top") ? m_plan->extent() : m_plan->extentInView(m_view)).adjusted(-1500, -1500, 1500, 1500);
     m_pxPerMeter = std::clamp(std::min(width() / r.width(), height() / r.height()) * 1000, 2.0, 2000.0);
     m_center = r.center();
     emit viewChanged();
@@ -112,7 +112,7 @@ PlanStyle PlanView::style() const {
 }
 
 QVariantMap PlanView::labelAt(double x, double y) const {
-    if (!m_plan)
+    if (!m_plan || m_view != QLatin1String("top"))
         return {};
     // Drawn again where nothing shows, to see where the labels went.
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
@@ -132,6 +132,17 @@ void PlanView::paint(QPainter *painter) {
     const PlanStyle style = this->style();
     const QRectF viewport(0, 0, width(), height());
     const QTransform t = transform();
+    if (m_view != QLatin1String("top")) {
+        PlanRenderer::paintElevation(*painter, *m_plan, t, viewport, style, m_view);
+        if (!m_band.isNull()) {
+            QColor fillBand = m_accent;
+            fillBand.setAlphaF(0.12);
+            painter->setPen(QPen(m_accent, 1, Qt::DashLine));
+            painter->setBrush(fillBand);
+            painter->drawRect(m_band.normalized());
+        }
+        return;
+    }
     PlanRenderer::paint(*painter, *m_plan, t, viewport, style);
 
     painter->setRenderHint(QPainter::Antialiasing);

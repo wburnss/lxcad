@@ -940,6 +940,183 @@ private slots:
                  QStringList({"Power in: PowerconTRUE1", "DMX In: XLR5"}));
     }
 
+    void fixturesTurnOnEveryAxis() {
+        // The angles read back from any orientation.
+        Fixture f;
+        for (const bool standing : {false, true})
+            for (double yaw : {0.0, 37.0, 200.0})
+                for (double tilt : {-60.0, 0.0, 45.0})
+                    for (double roll : {-120.0, 0.0, 30.0}) {
+                        f.standing = standing;
+                        f.rotation = yaw;
+                        f.tilt = tilt;
+                        f.roll = roll;
+                        const QQuaternion q = f.orientation();
+                        Fixture g;
+                        g.standing = standing;
+                        g.setOrientation(q);
+                        const QVector3D x = g.orientation().rotatedVector({1, 0, 0}), z = g.orientation().rotatedVector({0, 0, 1});
+                        QVERIFY((x - q.rotatedVector({1, 0, 0})).length() < 1e-4f);
+                        QVERIFY((z - q.rotatedVector({0, 0, 1})).length() < 1e-4f);
+                    }
+        // Standing: beam up, front still to the audience.
+        f = Fixture();
+        f.standing = true;
+        QVERIFY((f.orientation().rotatedVector({0, 0, -1}) - QVector3D(0, 0, 1)).length() < 1e-5f);
+        QVERIFY((f.orientation().rotatedVector({0, -1, 0}) - QVector3D(0, -1, 0)).length() < 1e-5f);
+
+        Fixture_ t;
+        const QString a = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        QVERIFY(t.plan.fixtures().first().standing); // off any pipe, on the floor
+        const QString b = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 2000, 0);
+        // Loose fixtures turn each where it is.
+        t.plan.select(a);
+        t.plan.select(b, true);
+        t.plan.rotateSelection(90);
+        QCOMPARE(t.plan.fixtures()[0].pos, QPointF(0, 0));
+        QCOMPARE(t.plan.fixtures()[1].rotation, 90.0);
+        // In the front view, a quarter turn counter-clockwise sends the beam stage right (+X)...
+        t.plan.undo();
+        t.plan.select(a);
+        t.plan.setSelected("standing", false);
+        t.plan.rotateSelection(90, "front");
+        const QVector3D beam = t.plan.fixtures()[0].orientation().rotatedVector({0, 0, -1});
+        QVERIFY2((beam - QVector3D(1, 0, 0)).length() < 1e-4f, qPrintable(QString("%1 %2 %3").arg(beam.x()).arg(beam.y()).arg(beam.z())));
+        // ...in the side view, toward the audience (-Y): counter-clockwise from stage left.
+        t.plan.undo();
+        t.plan.rotateSelection(90, "side");
+        const QVector3D side = t.plan.fixtures()[0].orientation().rotatedVector({0, 0, -1});
+        QVERIFY((side - QVector3D(0, 1, 0)).length() < 1e-4f);
+        // Grouped, they turn as one about their middle.
+        t.plan.undo();
+        t.plan.select(a);
+        t.plan.select(b, true);
+        QVERIFY(t.plan.groupSelection());
+        t.plan.rotateSelection(90);
+        QVERIFY(QLineF(t.plan.fixtures()[0].pos, QPointF(1000, -1000)).length() < 1e-6);
+        QVERIFY(QLineF(t.plan.fixtures()[1].pos, QPointF(1000, 1000)).length() < 1e-6);
+        // Saved and read back.
+        t.plan.select(a, false, true);
+        t.plan.setSelected("tilt", 30);
+        t.plan.setSelected("fixedAim", true);
+        Plan again(&t.library);
+        QVERIFY(again.fromJson(t.plan.toJson()));
+        QCOMPARE(again.fixtures()[0].tilt, 30.0);
+        QVERIFY(again.fixtures()[0].fixedAim);
+        QVERIFY(!again.fixtures()[0].standing);
+        QVERIFY(again.fixtures()[1].standing);
+    }
+
+    void trussesRollAndTheirFixturesFollowOrNot() {
+        Fixture_ t;
+        const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        t.plan.select(truss);
+        t.plan.setSelected("truss", "asd-sz290");
+        const QString a = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -1000, -145);
+        const QString b = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, -145);
+        QCOMPARE(t.plan.fixtures()[0].pipe, truss);
+        QVERIFY(!t.plan.fixtures()[0].standing);
+        const QPointF start = t.plan.fixtures()[0].pos;
+        t.plan.select(b);
+        t.plan.setSelected("fixedAim", true);
+        const QVector3D down(0, 0, -1);
+        // The truss turned on its length by the side view: one fixture turns with it, one keeps pointing down.
+        t.plan.select(truss);
+        t.plan.rotateSelection(45, "side");
+        const Pipe p = t.plan.pipes().first();
+        QCOMPARE(p.roll, 45.0);
+        QCOMPARE(p.height, 6000.0);
+        const Fixture fa = t.plan.fixtures()[0], fb = t.plan.fixtures()[1];
+        QVERIFY((fa.orientation().rotatedVector(down) - QVector3D(0, std::sin(qDegreesToRadians(45.f)), -std::cos(qDegreesToRadians(45.f)))).length() < 1e-4f);
+        QVERIFY((fb.orientation().rotatedVector(down) - down).length() < 1e-5f);
+        // Both went round the truss's middle: closer under it than hung from a side chord.
+        QCOMPARE(fa.pipe, truss);
+        QVERIFY(fa.pos.y() > start.y() && fa.z < 6000);
+        // On its edge, a square truss hangs from its one lowest chord, lower down.
+        const auto rails = t.plan.railsOf(truss);
+        QCOMPARE(rails.size(), 1);
+        QVERIFY(rails.first() < 6000 - 80);
+        // Set in the inspector, back flat, the fixtures come back.
+        t.plan.select(truss);
+        t.plan.setSelected("roll", 0);
+        QVERIFY(QLineF(t.plan.fixtures()[0].pos, start).length() < 0.01);
+        QVERIFY(std::abs(t.plan.fixtures()[0].orientation().rotatedVector(down).z() + 1) < 1e-4f);
+        // Raised from the front view: its fixtures go up with it, still on it.
+        t.plan.select(truss);
+        t.plan.beginMove();
+        t.plan.moveSelection3d(500, 0, 1000);
+        t.plan.endMove();
+        QCOMPARE(t.plan.pipes().first().height, 7000.0);
+        QCOMPARE(t.plan.fixtures()[0].pipe, truss);
+        QCOMPARE(t.plan.fixtures()[0].pos.x(), -500.0);
+        // A floor fixture dragged under the truss stays on the floor.
+        const QString floor = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, -4000);
+        t.plan.select(floor);
+        t.plan.beginMove();
+        t.plan.moveSelectionBy(0, 3855);
+        t.plan.endMove();
+        QVERIFY(t.plan.fixtures().last().pipe.isEmpty());
+        QCOMPARE(t.plan.fixtures().last().z, 0.0);
+        // Hung back up when it no longer stands.
+        t.plan.setSelected("standing", false);
+        QCOMPARE(t.plan.fixtures().last().pipe, truss);
+
+        // MVR keeps the truss's roll and each fixture's whole orientation.
+        t.plan.select(truss);
+        t.plan.setSelected("roll", 30);
+        t.plan.select(a);
+        t.plan.setSelected("tilt", 20);
+        const QString mvr = t.dir.path() + "/roll.mvr";
+        QVERIFY(t.plan.exportMvr(mvr));
+        Plan back(&t.library);
+        QVERIFY(back.importMvr(mvr));
+        const auto pipe = std::find_if(back.pipes().cbegin(), back.pipes().cend(), [&](const Pipe &q) { return q.uuid == truss; });
+        QVERIFY(pipe != back.pipes().cend());
+        QVERIFY(std::abs(pipe->roll - 30) < 0.01);
+        QVERIFY(std::abs(pipe->height - 7000) < 0.5);
+        for (const Fixture &f : t.plan.fixtures()) {
+            const auto g = std::find_if(back.fixtures().cbegin(), back.fixtures().cend(), [&](const Fixture &h) { return h.uuid == f.uuid; });
+            QVERIFY(g != back.fixtures().cend());
+            QCOMPARE(g->standing, f.standing);
+            QVERIFY((g->orientation().rotatedVector(down) - f.orientation().rotatedVector(down)).length() < 1e-4f);
+            QVERIFY((g->orientation().rotatedVector({1, 0, 0}) - f.orientation().rotatedVector({1, 0, 0})).length() < 1e-4f);
+        }
+    }
+
+    void elevationsShowAndPick() {
+        Fixture_ t;
+        const QString pipe = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        const QString hung = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 0);
+        const QString floor = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -2000, -3000);
+        const QString box = t.plan.addShape("box", -4000, 1000, -2000, 2000);
+        // From the front: the pipe across at 6 m, the fixture under it, its beam down; the floor one's up.
+        QCOMPARE(t.plan.itemInView("front", 1000, t.plan.fixtures()[0].z - 100, 20), hung);
+        QCOMPARE(t.plan.itemInView("front", -1000, 6000, 20), pipe);
+        QCOMPARE(t.plan.itemInView("front", -2000, 50, 20), floor);
+        QCOMPARE(t.plan.itemInView("front", -3000, 500, 20), box);
+        QVERIFY(t.plan.itemInView("front", 0, 3000, 20).isEmpty());
+        for (const ElevationItem &item : t.plan.elevation("front")) {
+            if (item.uuid == hung)
+                QVERIFY(item.beam.p2().y() < item.beam.p1().y());
+            if (item.uuid == floor)
+                QVERIFY(item.beam.p2().y() > item.beam.p1().y());
+        }
+        // From the side, the pipe is its section; the box spans its depth.
+        QCOMPARE(t.plan.itemInView("side", 0, 6000, 20), pipe);
+        QCOMPARE(t.plan.itemInView("side", 1500, 500, 20), box);
+        // A band in the front view takes what is inside it.
+        t.plan.selectInView("front", -3500, -100, 3500, 300);
+        QCOMPARE(t.plan.selection(), QStringList{floor});
+        QVERIFY(t.plan.extentInView("side").contains(QPointF(0, 6000)));
+
+        // It draws.
+        QImage img(600, 400, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&img);
+        PlanStyle style;
+        PlanRenderer::paintElevation(painter, t.plan, PlanRenderer::transform(QRectF(0, 0, 600, 400), QPointF(0, 3000), 50),
+                                     QRectF(0, 0, 600, 400), style, "side");
+    }
+
     void groupsArePickedAndMovedTogether() {
         Fixture_ f;
         const QString pipe = f.plan.addPipe(-3000, 0, 3000, 0, 6000);
@@ -1662,13 +1839,13 @@ private slots:
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(window->property("mode").toInt(), 0);
 
-        // Tab goes through the tabs in their order: plan, 3D, preview, patch list.
+        // Tab goes through the tabs in their order: plan, 3D, four views, preview, patch list.
         QList<int> modes;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 5; ++i) {
             QTest::keyClick(window, Qt::Key_Tab);
             modes.append(window->property("mode").toInt());
         }
-        QCOMPARE(modes, (QList<int>{2, 3, 1, 0}));
+        QCOMPARE(modes, (QList<int>{2, 4, 3, 1, 0}));
         // The preview has the sheet, and A4 switches the plan's paper.
         QVERIFY(item(window->contentItem(), "sheetView"));
         backend.plan()->setPaper("A4");
@@ -1746,6 +1923,41 @@ private slots:
             QCOMPARE(after.pos, fx.pos);
             plan->undo();
             QVERIFY(plan->fixtures().first().idOffset.isNull());
+        }
+
+        // 4 shows the four views; in the front one a fixture is dragged up, and R turns it there.
+        {
+            Plan *plan = backend.plan();
+            QTest::keyClick(window, Qt::Key_4);
+            QCOMPARE(window->property("mode").toInt(), 4);
+            auto *front = qobject_cast<PlanView *>(item(window->contentItem(), "frontView"));
+            QVERIFY(front);
+            QTest::qWait(200);
+            const Fixture fx = plan->fixtures().first();
+            QPointF centre;
+            for (const ElevationItem &e : plan->elevation("front"))
+                if (e.uuid == fx.uuid)
+                    centre = e.bounds().center();
+            QVERIFY(!centre.isNull());
+            const QPoint from = front->mapToScene(front->toView(centre.x(), centre.y())).toPoint();
+            QVERIFY(front->isVisible() && QRectF(0, 0, front->width(), front->height()).contains(front->toView(centre.x(), centre.y())));
+            QTest::mouseMove(window, from);
+            QTest::mousePress(window, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 6; ++i)
+                QTest::mouseMove(window, from - QPoint(0, i * 10));
+            QTest::mouseRelease(window, Qt::LeftButton, {}, from - QPoint(0, 60));
+            QCOMPARE(plan->selection(), QStringList{fx.uuid});
+            QVERIFY(plan->fixtures().first().z > fx.z + 100);
+            QVERIFY(plan->fixtures().first().pipe.isEmpty());
+            QCOMPARE(window->property("activeView").toString(), QString("front"));
+            QTest::keyClick(window, Qt::Key_R);
+            const QVector3D beam = plan->fixtures().first().orientation().rotatedVector({0, 0, -1});
+            QVERIFY2(std::abs(beam.z()) < 1e-3f, qPrintable(QString::number(beam.z())));
+            plan->undo();
+            plan->undo();
+            QCOMPARE(plan->fixtures().first().z, fx.z);
+            QTest::keyClick(window, Qt::Key_4);
+            QCOMPARE(window->property("mode").toInt(), 0);
         }
 
         // S draws shapes, one after another, two clicks each, until Esc.

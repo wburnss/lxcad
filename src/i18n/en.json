@@ -362,5 +362,17 @@
   "Pick one thing out of its group": "Pick one thing out of its group",
   "Put the labels back": "Put the labels back",
   "Ungroup": "Ungroup",
-  "Group %1": "Group %1"
+  "Group %1": "Group %1",
+  "← Audience": "← Audience",
+  "Floor": "Floor",
+  "Front, from the audience": "Front, from the audience",
+  "Keeps its aim when its truss turns": "Keeps its aim when its truss turns",
+  "On the floor, the beam up": "On the floor, the beam up",
+  "Roll": "Roll",
+  "Tilt": "Tilt",
+  "Top": "Top",
+  "Views": "Views",
+  "Side, from stage left": "Side, from stage left",
+  "Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up": "Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up",
+  "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle": "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle"
 }

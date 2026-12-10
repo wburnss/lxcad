@@ -294,6 +294,41 @@ Rectangle {
                         onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setSelected("rotation", n) }
                     }
                 }
+                // Tipped about its own axes: left-right (tilt) and front-back (roll).
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    InspectorField {
+                        objectName: "fixtureTilt"
+                        Layout.fillWidth: true
+                        label: qsTr("Tilt")
+                        suffix: "°"
+                        numeric: true
+                        value: inspector.asText(inspector.info.tilt)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setSelected("tilt", n) }
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Roll")
+                        suffix: "°"
+                        numeric: true
+                        value: inspector.asText(inspector.info.roll)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setSelected("roll", n) }
+                    }
+                }
+                CheckBox {
+                    objectName: "fixtureStanding"
+                    text: qsTr("On the floor, the beam up")
+                    checked: inspector.info.standing === true
+                    onToggled: plan.setSelected("standing", checked)
+                }
+                CheckBox {
+                    objectName: "fixtureFixedAim"
+                    visible: inspector.info.onPipe === true
+                    text: qsTr("Keeps its aim when its truss turns")
+                    checked: inspector.info.fixedAim === true
+                    onToggled: plan.setSelected("fixedAim", checked)
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -694,6 +729,17 @@ Rectangle {
                             numeric: true
                             value: inspector.meters(inspector.info.height)
                             onCommitted: (t) => inspector.setMeters("height", t)
+                        }
+                        // Turned on its own length: a square truss on its edge.
+                        InspectorField {
+                            objectName: "pipeRoll"
+                            Layout.fillWidth: true
+                            visible: inspector.info.corner !== true && (inspector.info.truss || "") !== ""
+                            label: qsTr("Roll")
+                            suffix: "°"
+                            numeric: true
+                            value: inspector.asText(inspector.info.roll)
+                            onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setSelected("roll", n) }
                         }
                     }
                     RowLayout {

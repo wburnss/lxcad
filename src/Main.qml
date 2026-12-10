@@ -27,7 +27,12 @@ ApplicationWindow {
     readonly property color danger: theme.colors.red || "#e05555"
 
     // 0 shows the plan, 1 the patch list, 2 the rig in 3D.
+    // 0 the plan, 1 the patch, 2 3D, 3 the preview, 4 four views: the plan, front, side and 3D.
     property int mode: 0
+    // The view under the pointer, which R turns in: "top", "front", "side" or "3d".
+    property string activeView: "top"
+    readonly property string turnView: win.mode === 4 && (activeView === "front" || activeView === "side") ? activeView : "top"
+    readonly property var turnPane: turnView === "front" ? frontPane : turnView === "side" ? sidePane : null
     // In 3D the beams are an option, off at first.
     property bool showBeams: false
     // "select", "place" (the library's fixture type goes where you click), "pipe", "tape" or "shape".
@@ -107,7 +112,7 @@ ApplicationWindow {
     // Under the pointer when it is over the plan, else beside the originals.
     Shortcut {
         sequences: [StandardKey.Paste]; enabled: !win.typing
-        onActivated: plan.paste(win.mode === 0 && planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : undefined)
+        onActivated: plan.paste((win.mode === 0 || win.mode === 4) && planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : undefined)
     }
     Shortcut { sequence: "Ctrl+A"; enabled: !win.typing; onActivated: plan.selectAll() }
     Shortcut { sequence: "Ctrl+G"; enabled: !win.typing; onActivated: plan.groupSelection() }
@@ -123,6 +128,12 @@ ApplicationWindow {
                 planArea.showSection(planArea.pointerX, planArea.pointerY, false)
                 return
             }
+            if (win.turnPane) {
+                if (win.turnPane.turned) plan.endTurn()
+                else if (!win.typing) plan.rotateSelection(90, win.turnView)
+                win.turnPane.resetTurn()
+                return
+            }
             if (planArea.turned) plan.endTurn()
             else if (!win.typing) plan.rotateSelection(90)
             planArea.turned = false
@@ -130,6 +141,8 @@ ApplicationWindow {
             planArea.turnApplied = 0
         }
         function onAltReleased() {
+            for (const pane of [frontPane, sidePane])
+                if (pane.turned && !backend.turning) { plan.endTurn(); pane.resetTurn() }
             if (!planArea.turned || backend.turning) return
             plan.endTurn()
             planArea.turned = false
@@ -137,7 +150,7 @@ ApplicationWindow {
             planArea.turnApplied = 0
         }
     }
-    Shortcut { sequence: "Shift+R"; enabled: !win.typing; onActivated: plan.rotateSelection(-90) }
+    Shortcut { sequence: "Shift+R"; enabled: !win.typing; onActivated: plan.rotateSelection(-90, win.turnView) }
     Shortcut { sequence: "D"; enabled: !win.typing; onActivated: plan.distributeSelection() }
     Shortcut { sequence: "N"; enabled: !win.typing; onActivated: numberDialog.open() }
     Shortcut { sequence: "A"; enabled: !win.typing; onActivated: patchDialog.open() }
@@ -147,11 +160,12 @@ ApplicationWindow {
         onActivated: if (win.mode === 2 && stageLoader.item) stageLoader.item.home(); else planView.fit()
     }
     Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
+    Shortcut { sequence: "4"; enabled: !win.typing; onActivated: win.mode = win.mode === 4 ? 0 : 4 }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: win.showBeams = !win.showBeams }
     Shortcut { sequences: ["+", "="]; enabled: !win.typing; onActivated: planView.zoomAt(1.25, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "L"; enabled: !win.typing; onActivated: planView.showPatch = !planView.showPatch }
-    Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = [2, 0, 3, 1][win.mode] }
+    Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = [2, 0, 4, 1, 3][win.mode] }
     Shortcut { sequences: ["/", StandardKey.Find]; onActivated: libraryPane.focusSearch() }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: shareDialog.open() }
     Shortcut { sequence: "I"; enabled: !win.typing; onActivated: backend.chooseGdtf() }
@@ -202,6 +216,7 @@ ApplicationWindow {
 
                     ToolTab { text: qsTr("Plan"); checked: win.mode === 0; onClicked: win.mode = 0 }
                     ToolTab { text: qsTr("3D"); checked: win.mode === 2; onClicked: win.mode = 2 }
+                    ToolTab { text: qsTr("Views"); objectName: "viewsTab"; checked: win.mode === 4; onClicked: win.mode = 4 }
                     ToolTab { text: qsTr("Preview"); objectName: "previewTab"; checked: win.mode === 3; onClicked: win.mode = 3 }
                     ToolTab { text: qsTr("Patch"); checked: win.mode === 1; onClicked: win.mode = 1 }
                     Item { Layout.preferredWidth: 12 }
@@ -264,494 +279,568 @@ ApplicationWindow {
                 StackLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    currentIndex: win.mode
+                    currentIndex: win.mode === 4 ? 0 : win.mode
 
                     Item {
-                        PlanView {
-                            id: planView
-                            objectName: "planView"
-                            anchors.fill: parent
-                            plan: backend.plan
-                            background: theme.background
-                            foreground: theme.foreground
-                            muted: win.muted
-                            accent: theme.accent
-                            conflict: win.danger
-                            ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
-                            pipeShape: win.tool === "shape" ? win.drawShape : ""
-                            ghostAt: planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : Qt.point(0, 0)
-                            Component.onCompleted: fitLater.start()
-                        }
-                        // Fits the plan once the window has its real size.
-                        Timer { id: fitLater; interval: 50; onTriggered: planView.fit() }
+                        id: planPage
+                        readonly property bool quad: win.mode === 4
+                        // The plan: all of the page, or its top left quarter among the four views.
+                        Item {
+                            id: topPane
+                            width: planPage.quad ? Math.floor((planPage.width - 1) / 2) : planPage.width
+                            height: planPage.quad ? Math.floor((planPage.height - 1) / 2) : planPage.height
+                            clip: true
+                            // Fitted again when it grows to the whole page or shrinks to a quarter.
                         Connections {
-                            target: plan
-                            function onFilePathChanged() { fitLater.restart() }
+                            target: planPage
+                            function onQuadChanged() { fitLater.restart() }
                         }
-
-                        MouseArea {
-                            id: planArea
-                            objectName: "planArea"
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                            preventStealing: true
-                            cursorShape: win.tool === "select" ? (dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor) : Qt.CrossCursor
-
-                            property bool pointerInside: containsMouse
-                            property real pointerX: mouseX
-                            property real pointerY: mouseY
-                            property bool pipeStarted: false
-                            property point pipeFrom
-                            property bool dragging: false
-                            // A label being dragged off its place: a pipe's name, a fixture's ID or patch.
-                            property bool labelDragging: false
-                            property bool banding: false
-                            property bool panning: false
-                            property point pressAt
-                            property point pressOrigin
-                            property point pressPlan
-                            property bool moved: false
-
-                            // Pipes snap to a 25 cm grid and to straight lines, unless Shift is held.
-                            function pipePoint(x, y, free) {
-                                let p = planView.toPlan(x, y)
-                                if (free) return p
-                                // Shapes on a 5 cm grid; lines and drapes straight unless Shift is held.
-                                const area = win.tool === "shape" && ["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
-                                p = planView.snapped(p.x, p.y, win.tool === "shape" ? 50 : 250)
-                                if (pipeStarted && !area) {
-                                    if (Math.abs(p.x - pipeFrom.x) > Math.abs(p.y - pipeFrom.y)) p.y = pipeFrom.y
-                                    else p.x = pipeFrom.x
-                                }
-                                return p
+                            PlanView {
+                                id: planView
+                                objectName: "planView"
+                                anchors.fill: parent
+                                plan: backend.plan
+                                background: theme.background
+                                foreground: theme.foreground
+                                muted: win.muted
+                                accent: theme.accent
+                                conflict: win.danger
+                                ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
+                                pipeShape: win.tool === "shape" ? win.drawShape : ""
+                                ghostAt: planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : Qt.point(0, 0)
+                                Component.onCompleted: fitLater.start()
+                            }
+                            // Fits the plan once the window has its real size.
+                            Timer { id: fitLater; interval: 50; onTriggered: planView.fit() }
+                            Connections {
+                                target: plan
+                                function onFilePathChanged() { fitLater.restart() }
                             }
 
-                            // The truss section under the pointer: on the end of one of the same series
-                            // when it is near, else free on a 5 cm grid (Shift: no magnet, no grid).
-                            function sectionAt(x, y, free) {
-                                let p = planView.toPlan(x, y)
-                                if (!free) p = planView.snapped(p.x, p.y, 50)
-                                const tolerance = free ? 0 : 30 * 1000 / planView.pxPerMeter
-                                if (win.drawWays > 0)
-                                    return plan.cornerSnap(p.x, p.y, win.drawTruss, win.drawCorner, win.drawWays, win.drawAngle, tolerance)
-                                return plan.trussSnap(p.x, p.y, win.drawTruss, win.drawLength, win.drawAngle, tolerance)
-                            }
-                            function showSection(x, y, free) {
-                                if (!win.assembling || !pointerInside) { planView.pipePreview = false; return }
-                                const s = sectionAt(x, y, free)
-                                planView.pipeTruss = win.drawTruss
-                                planView.pipeFrom = Qt.point(s.x1, s.y1)
-                                planView.pipeTo = Qt.point(s.x2, s.y2)
-                                planView.pipeSnapped = s.snapped === true
-                                planView.pipeCorner = win.drawWays > 0 ? s.corner : 0
-                                planView.pipeWays = win.drawWays
-                                planView.pipePreview = s.x1 !== undefined
-                            }
-                            onExited: if (win.assembling) planView.pipePreview = false
+                            MouseArea {
+                                id: planArea
+                                onContainsMouseChanged: if (containsMouse) win.activeView = "top"
+                                objectName: "planArea"
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                                preventStealing: true
+                                cursorShape: win.tool === "select" ? (dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor) : Qt.CrossCursor
 
-                            onPressed: (mouse) => {
-                                pressAt = Qt.point(mouse.x, mouse.y)
-                                pressOrigin = pressAt
-                                pressPlan = planView.toPlan(mouse.x, mouse.y)
-                                moved = false
-                                if (mouse.button !== Qt.LeftButton) { panning = true; return }
-                                if (win.tool === "place") {
-                                    plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
-                                    return
-                                }
-                                // Truss goes down a section a click, bolted onto what is there.
-                                if (win.assembling) {
-                                    const s = sectionAt(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
-                                    if (s.x1 === undefined) return
-                                    if (win.drawWays > 0) {
-                                        plan.addTrussCorner(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.corner, s.ways, s.height)
-                                        // Then on with straight sections, off its legs.
-                                        win.drawWays = 0
-                                    } else {
-                                        plan.addTrussSection(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.pipe, s.end, s.height)
-                                        win.drawAngle = s.angle
+                                property bool pointerInside: containsMouse
+                                property real pointerX: mouseX
+                                property real pointerY: mouseY
+                                property bool pipeStarted: false
+                                property point pipeFrom
+                                property bool dragging: false
+                                // A label being dragged off its place: a pipe's name, a fixture's ID or patch.
+                                property bool labelDragging: false
+                                property bool banding: false
+                                property bool panning: false
+                                property point pressAt
+                                property point pressOrigin
+                                property point pressPlan
+                                property bool moved: false
+
+                                // Pipes snap to a 25 cm grid and to straight lines, unless Shift is held.
+                                function pipePoint(x, y, free) {
+                                    let p = planView.toPlan(x, y)
+                                    if (free) return p
+                                    // Shapes on a 5 cm grid; lines and drapes straight unless Shift is held.
+                                    const area = win.tool === "shape" && ["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
+                                    p = planView.snapped(p.x, p.y, win.tool === "shape" ? 50 : 250)
+                                    if (pipeStarted && !area) {
+                                        if (Math.abs(p.x - pipeFrom.x) > Math.abs(p.y - pipeFrom.y)) p.y = pipeFrom.y
+                                        else p.x = pipeFrom.x
                                     }
-                                    showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
-                                    return
+                                    return p
                                 }
-                                // Pipes and tapes are drawn the same way: a click at each end.
-                                if (win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") {
-                                    const p = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
-                                    if (!pipeStarted) {
-                                        pipeFrom = p
-                                        pipeStarted = true
-                                        planView.pipeFrom = p
-                                        planView.pipeTo = p
-                                        planView.pipePreview = true
-                                    } else {
-                                        if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100) {
-                                            if (win.tool === "tape") plan.addTape(pipeFrom.x, pipeFrom.y, p.x, p.y)
-                                            else if (win.tool === "shape") plan.addShape(win.drawShape, pipeFrom.x, pipeFrom.y, p.x, p.y)
-                                            else plan.addPipe(pipeFrom.x, pipeFrom.y, p.x, p.y, -1, "")
-                                        }
-                                        pipeStarted = false
-                                        planView.pipePreview = false
-                                        // Shapes come one after another until Esc.
-                                        if (win.tool !== "shape") win.tool = "select"
-                                    }
-                                    return
+
+                                // The truss section under the pointer: on the end of one of the same series
+                                // when it is near, else free on a 5 cm grid (Shift: no magnet, no grid).
+                                function sectionAt(x, y, free) {
+                                    let p = planView.toPlan(x, y)
+                                    if (!free) p = planView.snapped(p.x, p.y, 50)
+                                    const tolerance = free ? 0 : 30 * 1000 / planView.pxPerMeter
+                                    if (win.drawWays > 0)
+                                        return plan.cornerSnap(p.x, p.y, win.drawTruss, win.drawCorner, win.drawWays, win.drawAngle, tolerance)
+                                    return plan.trussSnap(p.x, p.y, win.drawTruss, win.drawLength, win.drawAngle, tolerance)
                                 }
-                                const tolerance = 8 * 1000 / planView.pxPerMeter
-                                const additive = mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
-                                // Alt picks one thing out of its group.
-                                const alone = (mouse.modifiers & Qt.AltModifier) !== 0
-                                // Labels are picked up first: they are drawn over the rest.
-                                const label = additive ? ({}) : planView.labelAt(mouse.x, mouse.y)
-                                if (label.uuid !== undefined) {
-                                    if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
-                                    plan.beginLabelMove(label.uuid, label.part)
-                                    labelDragging = true
-                                    return
+                                function showSection(x, y, free) {
+                                    if (!win.assembling || !pointerInside) { planView.pipePreview = false; return }
+                                    const s = sectionAt(x, y, free)
+                                    planView.pipeTruss = win.drawTruss
+                                    planView.pipeFrom = Qt.point(s.x1, s.y1)
+                                    planView.pipeTo = Qt.point(s.x2, s.y2)
+                                    planView.pipeSnapped = s.snapped === true
+                                    planView.pipeCorner = win.drawWays > 0 ? s.corner : 0
+                                    planView.pipeWays = win.drawWays
+                                    planView.pipePreview = s.x1 !== undefined
                                 }
-                                const hit = plan.itemAt(pressPlan.x, pressPlan.y, tolerance)
-                                if (hit !== "") {
-                                    if (additive) plan.select(hit, true, alone)
-                                    else if (alone || plan.selection.indexOf(hit) < 0) plan.select(hit, false, alone)
-                                    dragging = plan.selection.indexOf(hit) >= 0
-                                } else {
-                                    banding = true
-                                    if (!additive) plan.clearSelection()
-                                }
-                            }
-                            onPositionChanged: (mouse) => {
-                                if (panning) {
-                                    planView.panBy(mouse.x - pressAt.x, mouse.y - pressAt.y)
+                                onExited: if (win.assembling) planView.pipePreview = false
+
+                                onPressed: (mouse) => {
                                     pressAt = Qt.point(mouse.x, mouse.y)
-                                    return
+                                    pressOrigin = pressAt
+                                    pressPlan = planView.toPlan(mouse.x, mouse.y)
+                                    moved = false
+                                    if (mouse.button !== Qt.LeftButton) { panning = true; return }
+                                    if (win.tool === "place") {
+                                        plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
+                                        return
+                                    }
+                                    // Truss goes down a section a click, bolted onto what is there.
+                                    if (win.assembling) {
+                                        const s = sectionAt(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        if (s.x1 === undefined) return
+                                        if (win.drawWays > 0) {
+                                            plan.addTrussCorner(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.corner, s.ways, s.height)
+                                            // Then on with straight sections, off its legs.
+                                            win.drawWays = 0
+                                        } else {
+                                            plan.addTrussSection(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.pipe, s.end, s.height)
+                                            win.drawAngle = s.angle
+                                        }
+                                        showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        return
+                                    }
+                                    // Pipes and tapes are drawn the same way: a click at each end.
+                                    if (win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") {
+                                        const p = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        if (!pipeStarted) {
+                                            pipeFrom = p
+                                            pipeStarted = true
+                                            planView.pipeFrom = p
+                                            planView.pipeTo = p
+                                            planView.pipePreview = true
+                                        } else {
+                                            if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100) {
+                                                if (win.tool === "tape") plan.addTape(pipeFrom.x, pipeFrom.y, p.x, p.y)
+                                                else if (win.tool === "shape") plan.addShape(win.drawShape, pipeFrom.x, pipeFrom.y, p.x, p.y)
+                                                else plan.addPipe(pipeFrom.x, pipeFrom.y, p.x, p.y, -1, "")
+                                            }
+                                            pipeStarted = false
+                                            planView.pipePreview = false
+                                            // Shapes come one after another until Esc.
+                                            if (win.tool !== "shape") win.tool = "select"
+                                        }
+                                        return
+                                    }
+                                    const tolerance = 8 * 1000 / planView.pxPerMeter
+                                    const additive = mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
+                                    // Alt picks one thing out of its group.
+                                    const alone = (mouse.modifiers & Qt.AltModifier) !== 0
+                                    // Labels are picked up first: they are drawn over the rest.
+                                    const label = additive ? ({}) : planView.labelAt(mouse.x, mouse.y)
+                                    if (label.uuid !== undefined) {
+                                        if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
+                                        plan.beginLabelMove(label.uuid, label.part)
+                                        labelDragging = true
+                                        return
+                                    }
+                                    const hit = plan.itemAt(pressPlan.x, pressPlan.y, tolerance)
+                                    if (hit !== "") {
+                                        if (additive) plan.select(hit, true, alone)
+                                        else if (alone || plan.selection.indexOf(hit) < 0) plan.select(hit, false, alone)
+                                        dragging = plan.selection.indexOf(hit) >= 0
+                                    } else {
+                                        banding = true
+                                        if (!additive) plan.clearSelection()
+                                    }
                                 }
-                                if (win.assembling) {
-                                    showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
-                                    return
+                                onPositionChanged: (mouse) => {
+                                    if (panning) {
+                                        planView.panBy(mouse.x - pressAt.x, mouse.y - pressAt.y)
+                                        pressAt = Qt.point(mouse.x, mouse.y)
+                                        return
+                                    }
+                                    if (win.assembling) {
+                                        showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        return
+                                    }
+                                    if ((win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") && pipeStarted) {
+                                        planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        return
+                                    }
+                                    if (!(mouse.buttons & Qt.LeftButton)) return
+                                    if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
+                                    if (labelDragging) {
+                                        moved = true
+                                        const lp = planView.toPlan(mouse.x, mouse.y)
+                                        const ld = planView.snapped(lp.x - pressPlan.x, lp.y - pressPlan.y, (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50)
+                                        plan.moveLabelBy(ld.x, ld.y)
+                                        return
+                                    }
+                                    if (dragging) {
+                                        if (!moved) plan.beginMove()
+                                        moved = true
+                                        const p = planView.toPlan(mouse.x, mouse.y)
+                                        // Moves go in 5 cm steps; Shift moves freely.
+                                        const step = (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50
+                                        const d = planView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, step)
+                                        plan.moveSelectionBy(d.x, d.y)
+                                    } else if (banding) {
+                                        moved = true
+                                        planView.band = Qt.rect(pressAt.x, pressAt.y, mouse.x - pressAt.x, mouse.y - pressAt.y)
+                                    }
                                 }
-                                if ((win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") && pipeStarted) {
-                                    planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
-                                    return
+                                onReleased: (mouse) => {
+                                    // A right click that didn't pan opens the menu, on what is under it.
+                                    if (mouse.button === Qt.RightButton && win.tool === "select"
+                                            && Math.hypot(mouse.x - pressOrigin.x, mouse.y - pressOrigin.y) < 4) {
+                                        const hit = plan.itemAt(pressPlan.x, pressPlan.y, 8 * 1000 / planView.pxPerMeter)
+                                        if (hit !== "" && plan.selection.indexOf(hit) < 0) plan.select(hit, false)
+                                        planMenu.at = pressPlan
+                                        planMenu.popup()
+                                    }
+                                    if (dragging && moved) plan.endMove()
+                                    if (labelDragging) plan.endLabelMove()
+                                    labelDragging = false
+                                    if (banding && moved) {
+                                        const p = planView.toPlan(mouse.x, mouse.y)
+                                        plan.selectIn(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
+                                    }
+                                    planView.band = Qt.rect(0, 0, 0, 0)
+                                    dragging = false
+                                    banding = false
+                                    panning = false
                                 }
-                                if (!(mouse.buttons & Qt.LeftButton)) return
-                                if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
-                                if (labelDragging) {
-                                    moved = true
-                                    const lp = planView.toPlan(mouse.x, mouse.y)
-                                    const ld = planView.snapped(lp.x - pressPlan.x, lp.y - pressPlan.y, (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50)
-                                    plan.moveLabelBy(ld.x, ld.y)
-                                    return
-                                }
-                                if (dragging) {
-                                    if (!moved) plan.beginMove()
-                                    moved = true
-                                    const p = planView.toPlan(mouse.x, mouse.y)
-                                    // Moves go in 5 cm steps; Shift moves freely.
-                                    const step = (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50
-                                    const d = planView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, step)
-                                    plan.moveSelectionBy(d.x, d.y)
-                                } else if (banding) {
-                                    moved = true
-                                    planView.band = Qt.rect(pressAt.x, pressAt.y, mouse.x - pressAt.x, mouse.y - pressAt.y)
+                                // Turning with R held, or Alt (a trackpad stops while a letter is held):
+                                // a wheel notch is 15°, a trackpad moves a degree a step; Shift keeps to 15° steps.
+                                property bool turned: false
+                                property real turnTotal: 0
+                                property real turnApplied: 0
+                                onWheel: (wheel) => {
+                                    if ((backend.turning || (wheel.modifiers & Qt.AltModifier)) && plan.selection.length > 0) {
+                                        if (!turned) { plan.beginTurn(); turned = true; turnTotal = 0 }
+                                        const px = Math.abs(wheel.pixelDelta.y) >= Math.abs(wheel.pixelDelta.x) ? wheel.pixelDelta.y : wheel.pixelDelta.x
+                                        const ad = Math.abs(wheel.angleDelta.y) >= Math.abs(wheel.angleDelta.x) ? wheel.angleDelta.y : wheel.angleDelta.x
+                                        turnTotal += px !== 0 ? px * 0.5 : ad / 8
+                                        const step = (wheel.modifiers & Qt.ShiftModifier) ? 15 : 1
+                                        turnApplied = Math.round(turnTotal / step) * step
+                                        plan.turnBy(turnApplied)
+                                        return
+                                    }
+                                    const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y * 4
+                                    planView.zoomAt(Math.pow(1.0015, dy), wheel.x, wheel.y)
                                 }
                             }
-                            onReleased: (mouse) => {
-                                // A right click that didn't pan opens the menu, on what is under it.
-                                if (mouse.button === Qt.RightButton && win.tool === "select"
-                                        && Math.hypot(mouse.x - pressOrigin.x, mouse.y - pressOrigin.y) < 4) {
-                                    const hit = plan.itemAt(pressPlan.x, pressPlan.y, 8 * 1000 / planView.pxPerMeter)
-                                    if (hit !== "" && plan.selection.indexOf(hit) < 0) plan.select(hit, false)
-                                    planMenu.at = pressPlan
-                                    planMenu.popup()
-                                }
-                                if (dragging && moved) plan.endMove()
-                                if (labelDragging) plan.endLabelMove()
-                                labelDragging = false
-                                if (banding && moved) {
-                                    const p = planView.toPlan(mouse.x, mouse.y)
-                                    plan.selectIn(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
-                                }
-                                planView.band = Qt.rect(0, 0, 0, 0)
-                                dragging = false
-                                banding = false
-                                panning = false
-                            }
-                            // Turning with R held, or Alt (a trackpad stops while a letter is held):
-                            // a wheel notch is 15°, a trackpad moves a degree a step; Shift keeps to 15° steps.
-                            property bool turned: false
-                            property real turnTotal: 0
-                            property real turnApplied: 0
-                            onWheel: (wheel) => {
-                                if ((backend.turning || (wheel.modifiers & Qt.AltModifier)) && plan.selection.length > 0) {
-                                    if (!turned) { plan.beginTurn(); turned = true; turnTotal = 0 }
-                                    const px = Math.abs(wheel.pixelDelta.y) >= Math.abs(wheel.pixelDelta.x) ? wheel.pixelDelta.y : wheel.pixelDelta.x
-                                    const ad = Math.abs(wheel.angleDelta.y) >= Math.abs(wheel.angleDelta.x) ? wheel.angleDelta.y : wheel.angleDelta.x
-                                    turnTotal += px !== 0 ? px * 0.5 : ad / 8
-                                    const step = (wheel.modifiers & Qt.ShiftModifier) ? 15 : 1
-                                    turnApplied = Math.round(turnTotal / step) * step
-                                    plan.turnBy(turnApplied)
-                                    return
-                                }
-                                const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y * 4
-                                planView.zoomAt(Math.pow(1.0015, dy), wheel.x, wheel.y)
-                            }
-                        }
 
-                        // The angle while turning, by the pointer.
-                        Rectangle {
-                            visible: planArea.turned
-                            x: planArea.pointerX + 16
-                            y: planArea.pointerY + 16
-                            width: turnLabel.implicitWidth + 16
-                            height: turnLabel.implicitHeight + 8
-                            radius: Math.min(4, theme.radius)
-                            color: theme.accent
-                            Label {
-                                id: turnLabel
+                            // The angle while turning, by the pointer.
+                            Rectangle {
+                                visible: planArea.turned
+                                x: planArea.pointerX + 16
+                                y: planArea.pointerY + 16
+                                width: turnLabel.implicitWidth + 16
+                                height: turnLabel.implicitHeight + 8
+                                radius: Math.min(4, theme.radius)
+                                color: theme.accent
+                                Label {
+                                    id: turnLabel
+                                    anchors.centerIn: parent
+                                    color: theme.accentForeground
+                                    font.bold: true
+                                    text: planArea.turnApplied + "°"
+                                }
+                            }
+
+                            Menu {
+                                id: planMenu
+                                objectName: "planMenu"
+                                property point at
+                                readonly property bool any: plan.selection.length > 0
+                                MenuItem { text: qsTr("Copy"); enabled: planMenu.any; onTriggered: plan.copySelection() }
+                                MenuItem { text: qsTr("Cut"); enabled: planMenu.any; onTriggered: plan.cutSelection() }
+                                MenuItem { text: qsTr("Paste here"); onTriggered: plan.paste(planMenu.at) }
+                                MenuItem { text: qsTr("Duplicate"); enabled: planMenu.any; onTriggered: plan.duplicateSelection() }
+                                MenuSeparator {}
+                                MenuItem { objectName: "groupItem"; text: qsTr("Group"); enabled: plan.selectionInfo.canGroup === true; onTriggered: plan.groupSelection() }
+                                MenuItem { text: qsTr("Ungroup"); enabled: plan.selectionInfo.inGroup === true; onTriggered: plan.ungroupSelection() }
+                                MenuItem { text: qsTr("Put the labels back"); enabled: plan.selectionInfo.labelsMoved === true; onTriggered: plan.resetLabels() }
+                                MenuSeparator {}
+                                MenuItem { text: qsTr("Delete"); enabled: planMenu.any; onTriggered: plan.deleteSelection() }
+                            }
+
+                            // The empty state.
+                            Column {
                                 anchors.centerIn: parent
-                                color: theme.accentForeground
+                                spacing: 8
+                                visible: plan.fixtureCount === 0 && plan.pipeCount === 0 && plan.tapeCount === 0 && win.tool === "select"
+                                Label {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: qsTr("An empty stage")
+                                    font.pixelSize: 20
+                                }
+                                Label {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    horizontalAlignment: Text.AlignHCenter
+                                    color: win.muted
+                                    text: qsTr("Press P to draw a pipe, pick a fixture type on the left and click to hang it,\nor open an MVR scene with Ctrl+O.")
+                                }
+                            }
+
+                            // What the current tool does, in a corner.
+                            Rectangle {
+                                visible: win.tool !== "select"
+                                anchors.top: parent.top
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.topMargin: 12
+                                width: toolHint.implicitWidth + 24
+                                height: toolHint.implicitHeight + 12
+                                radius: Math.min(4, theme.radius)
+                                color: theme.accent
+                                Label {
+                                    id: toolHint
+                                    anchors.centerIn: parent
+                                    color: theme.accentForeground
+                                    text: win.assembling && win.drawWays > 0
+                                          ? qsTr("Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop")
+                                          : win.assembling
+                                          ? qsTr("Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop")
+                                          : win.tool === "pipe"
+                                          ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
+                                                                  : qsTr("Click where the pipe starts · Esc to stop"))
+                                          : win.tool === "shape"
+                                          ? (planArea.pipeStarted ? (["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
+                                                                     ? qsTr("Click the opposite corner · Shift off the grid · Esc to cancel")
+                                                                     : qsTr("Click where it ends · Shift for any angle · Esc to cancel"))
+                                                                  : win.drawShape === "drape"
+                                                                  ? qsTr("Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop")
+                                                                  : qsTr("Click where the shape starts · Esc to stop"))
+                                          : win.tool === "tape"
+                                          ? (planArea.pipeStarted ? qsTr("Click where the tape ends · Shift for any angle · Esc to stop")
+                                                                  : qsTr("Click where the tape starts, from 0 · Shift to place it freely · Esc to stop"))
+                                          : qsTr("Click to hang a %1 · Esc to stop").arg(libraryPane.currentLabel)
+                                }
+                            }
+
+                            // Which shape the Draw tool puts down.
+                            Rectangle {
+                                id: shapePanel
+                                objectName: "shapePanel"
+                                visible: win.tool === "shape"
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 12
+                                width: shapeColumn.implicitWidth + 20
+                                height: shapeColumn.implicitHeight + 20
+                                radius: Math.min(6, theme.radius)
+                                color: win.panel
+                                border.color: win.line
+                                MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                                ColumnLayout {
+                                    id: shapeColumn
+                                    x: 10
+                                    y: 10
+                                    spacing: 6
+                                    Label { text: qsTr("Shape"); font.pixelSize: 11; color: win.muted }
+                                    Flow {
+                                        Layout.preferredWidth: 338
+                                        spacing: 4
+                                        Repeater {
+                                            model: [
+                                                { kind: "rect", label: qsTr("Rectangle") },
+                                                { kind: "ellipse", label: qsTr("Ellipse") },
+                                                { kind: "line", label: qsTr("Line") },
+                                                { kind: "arrow", label: qsTr("Arrow") },
+                                                { kind: "box", label: qsTr("Box") },
+                                                { kind: "drape", label: qsTr("Drape") }
+                                            ]
+                                            Button {
+                                                required property var modelData
+                                                readonly property bool on: win.drawShape === modelData.kind
+                                                objectName: "shape_" + modelData.kind
+                                                text: modelData.label
+                                                highlighted: on
+                                                flat: !on
+                                                focusPolicy: Qt.NoFocus
+                                                font.pixelSize: 12
+                                                implicitHeight: 32
+                                                implicitWidth: 110
+                                                topInset: 0
+                                                bottomInset: 0
+                                                Material.roundedScale: theme.radius
+                                                Material.foreground: on ? theme.accentForeground : theme.foreground
+                                                onClicked: { win.drawShape = modelData.kind; planArea.pipeStarted = false; planView.pipePreview = false }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Drawing: a plain pipe, or truss laid a section at a time.
+                            Rectangle {
+                                id: drawPanel
+                                objectName: "drawPanel"
+                                visible: win.tool === "pipe"
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 12
+                                width: 300
+                                height: drawColumn.implicitHeight + 20
+                                radius: Math.min(6, theme.radius)
+                                color: win.panel
+                                border.color: win.line
+                                // Clicks here stay here.
+                                MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                                ColumnLayout {
+                                    id: drawColumn
+                                    x: 10
+                                    y: 10
+                                    width: parent.width - 20
+                                    spacing: 6
+                                    Label { text: qsTr("Structure"); font.pixelSize: 11; color: win.muted }
+                                    ComboBox {
+                                        id: drawTrussCombo
+                                        objectName: "drawTrussCombo"
+                                        Layout.fillWidth: true
+                                        implicitHeight: 40
+                                        topInset: 0
+                                        bottomInset: 0
+                                        focusPolicy: Qt.NoFocus
+                                        Material.roundedScale: theme.radius
+                                        font.pixelSize: 12
+                                        readonly property var models: [{ id: "", label: qsTr("Pipe ø 48"), detail: "" }].concat(plan.trussModels())
+                                        model: models.map(m => m.detail ? m.label + "  ·  " + m.detail : m.label)
+                                        currentIndex: models.findIndex(m => m.id === win.drawTruss)
+                                        displayText: currentIndex < 0 ? "" : models[currentIndex].label
+                                        onActivated: (i) => {
+                                            win.drawTruss = models[i].id
+                                            win.drawWays = 0
+                                            const lengths = plan.trussLengths(win.drawTruss).map(l => l.length)
+                                            // The same length when the series has it, else 3 m, else its longest.
+                                            if (lengths.indexOf(win.drawLength) < 0)
+                                                win.drawLength = lengths.indexOf(3000) >= 0 ? 3000 : (lengths.length ? lengths[lengths.length - 1] : 0)
+                                            planArea.pipeStarted = false
+                                            if (!win.assembling) { planView.pipePreview = false; planView.pipeTruss = "" }
+                                        }
+                                    }
+                                    Label {
+                                        visible: win.drawTruss !== ""
+                                        text: qsTr("Section")
+                                        font.pixelSize: 11
+                                        color: win.muted
+                                    }
+                                    Flow {
+                                        visible: win.drawTruss !== ""
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Repeater {
+                                            model: plan.trussLengths(win.drawTruss)
+                                            Button {
+                                                required property var modelData
+                                                readonly property bool on: Math.abs(modelData.length - win.drawLength) < 1
+                                                objectName: "section" + Math.round(modelData.length)
+                                                // "0,742 m", "2,5 m", "3 m"
+                                                text: Number(modelData.length / 1000).toLocaleString(Qt.locale(), "f", 3).replace(/0+$/, "").replace(/[.,]$/, "") + " m"
+                                                highlighted: on
+                                                flat: !on
+                                                focusPolicy: Qt.NoFocus
+                                                font.pixelSize: 12
+                                                implicitHeight: 32
+                                                implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                                topInset: 0
+                                                bottomInset: 0
+                                                Material.roundedScale: theme.radius
+                                                Material.foreground: on ? theme.accentForeground : theme.foreground
+                                                onClicked: { win.drawLength = modelData.length; win.drawWays = 0 }
+                                            }
+                                        }
+                                    }
+                                    Label {
+                                        visible: win.drawTruss !== "" && cornerRepeater.count > 0
+                                        text: qsTr("Corner")
+                                        font.pixelSize: 11
+                                        color: win.muted
+                                    }
+                                    Flow {
+                                        visible: win.drawTruss !== "" && cornerRepeater.count > 0
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Repeater {
+                                            id: cornerRepeater
+                                            model: plan.trussCorners(win.drawTruss)
+                                            Button {
+                                                required property var modelData
+                                                readonly property bool on: win.drawWays === modelData.ways && Math.abs(win.drawCorner - modelData.angle) < 0.5
+                                                objectName: "corner" + modelData.angle + "x" + modelData.ways
+                                                text: modelData.label
+                                                highlighted: on
+                                                flat: !on
+                                                focusPolicy: Qt.NoFocus
+                                                font.pixelSize: 12
+                                                implicitHeight: 32
+                                                implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                                topInset: 0
+                                                bottomInset: 0
+                                                Material.roundedScale: theme.radius
+                                                Material.foreground: on ? theme.accentForeground : theme.foreground
+                                                onClicked: { win.drawCorner = modelData.angle; win.drawWays = modelData.ways }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Label {
+                                visible: planPage.quad
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.margins: 8
+                                text: qsTr("Top")
+                                font.pixelSize: 12
                                 font.bold: true
-                                text: planArea.turnApplied + "°"
+                                color: win.activeView === "top" ? theme.accent : win.muted
                             }
                         }
-
-                        Menu {
-                            id: planMenu
-                            objectName: "planMenu"
-                            property point at
-                            readonly property bool any: plan.selection.length > 0
-                            MenuItem { text: qsTr("Copy"); enabled: planMenu.any; onTriggered: plan.copySelection() }
-                            MenuItem { text: qsTr("Cut"); enabled: planMenu.any; onTriggered: plan.cutSelection() }
-                            MenuItem { text: qsTr("Paste here"); onTriggered: plan.paste(planMenu.at) }
-                            MenuItem { text: qsTr("Duplicate"); enabled: planMenu.any; onTriggered: plan.duplicateSelection() }
-                            MenuSeparator {}
-                            MenuItem { objectName: "groupItem"; text: qsTr("Group"); enabled: plan.selectionInfo.canGroup === true; onTriggered: plan.groupSelection() }
-                            MenuItem { text: qsTr("Ungroup"); enabled: plan.selectionInfo.inGroup === true; onTriggered: plan.ungroupSelection() }
-                            MenuItem { text: qsTr("Put the labels back"); enabled: plan.selectionInfo.labelsMoved === true; onTriggered: plan.resetLabels() }
-                            MenuSeparator {}
-                            MenuItem { text: qsTr("Delete"); enabled: planMenu.any; onTriggered: plan.deleteSelection() }
+                        ElevationPane {
+                            id: frontPane
+                            objectName: "frontPane"
+                            visible: planPage.quad
+                            view: "front"
+                            title: qsTr("Front, from the audience")
+                            x: topPane.width + 1
+                            width: planPage.width - x
+                            height: topPane.height
                         }
-
-                        // The empty state.
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 8
-                            visible: plan.fixtureCount === 0 && plan.pipeCount === 0 && plan.tapeCount === 0 && win.tool === "select"
+                        ElevationPane {
+                            id: sidePane
+                            objectName: "sidePane"
+                            visible: planPage.quad
+                            view: "side"
+                            title: qsTr("Side, from stage left")
+                            y: topPane.height + 1
+                            width: topPane.width
+                            height: planPage.height - y
+                        }
+                        // The 3D view of its own, loaded the first time the four views are shown.
+                        Item {
+                            visible: planPage.quad
+                            x: topPane.width + 1
+                            y: topPane.height + 1
+                            width: planPage.width - x
+                            height: planPage.height - y
+                            clip: true
+                            Loader {
+                                id: quadStage
+                                objectName: "quadStage"
+                                anchors.fill: parent
+                                active: planPage.quad || item !== null
+                                source: "qrc:/Stage3D.qml"
+                                onLoaded: item.showBeams = Qt.binding(() => win.showBeams)
+                            }
+                            HoverHandler { onHoveredChanged: if (hovered) win.activeView = "3d" }
                             Label {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: qsTr("An empty stage")
-                                font.pixelSize: 20
-                            }
-                            Label {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                horizontalAlignment: Text.AlignHCenter
-                                color: win.muted
-                                text: qsTr("Press P to draw a pipe, pick a fixture type on the left and click to hang it,\nor open an MVR scene with Ctrl+O.")
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.margins: 8
+                                text: qsTr("3D")
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: win.activeView === "3d" ? theme.accent : win.muted
                             }
                         }
-
-                        // What the current tool does, in a corner.
-                        Rectangle {
-                            visible: win.tool !== "select"
-                            anchors.top: parent.top
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.topMargin: 12
-                            width: toolHint.implicitWidth + 24
-                            height: toolHint.implicitHeight + 12
-                            radius: Math.min(4, theme.radius)
-                            color: theme.accent
-                            Label {
-                                id: toolHint
-                                anchors.centerIn: parent
-                                color: theme.accentForeground
-                                text: win.assembling && win.drawWays > 0
-                                      ? qsTr("Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop")
-                                      : win.assembling
-                                      ? qsTr("Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop")
-                                      : win.tool === "pipe"
-                                      ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
-                                                              : qsTr("Click where the pipe starts · Esc to stop"))
-                                      : win.tool === "shape"
-                                      ? (planArea.pipeStarted ? (["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
-                                                                 ? qsTr("Click the opposite corner · Shift off the grid · Esc to cancel")
-                                                                 : qsTr("Click where it ends · Shift for any angle · Esc to cancel"))
-                                                              : win.drawShape === "drape"
-                                                              ? qsTr("Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop")
-                                                              : qsTr("Click where the shape starts · Esc to stop"))
-                                      : win.tool === "tape"
-                                      ? (planArea.pipeStarted ? qsTr("Click where the tape ends · Shift for any angle · Esc to stop")
-                                                              : qsTr("Click where the tape starts, from 0 · Shift to place it freely · Esc to stop"))
-                                      : qsTr("Click to hang a %1 · Esc to stop").arg(libraryPane.currentLabel)
-                            }
-                        }
-
-                        // Which shape the Draw tool puts down.
-                        Rectangle {
-                            id: shapePanel
-                            objectName: "shapePanel"
-                            visible: win.tool === "shape"
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
-                            anchors.margins: 12
-                            width: shapeColumn.implicitWidth + 20
-                            height: shapeColumn.implicitHeight + 20
-                            radius: Math.min(6, theme.radius)
-                            color: win.panel
-                            border.color: win.line
-                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
-                            ColumnLayout {
-                                id: shapeColumn
-                                x: 10
-                                y: 10
-                                spacing: 6
-                                Label { text: qsTr("Shape"); font.pixelSize: 11; color: win.muted }
-                                Flow {
-                                    Layout.preferredWidth: 338
-                                    spacing: 4
-                                    Repeater {
-                                        model: [
-                                            { kind: "rect", label: qsTr("Rectangle") },
-                                            { kind: "ellipse", label: qsTr("Ellipse") },
-                                            { kind: "line", label: qsTr("Line") },
-                                            { kind: "arrow", label: qsTr("Arrow") },
-                                            { kind: "box", label: qsTr("Box") },
-                                            { kind: "drape", label: qsTr("Drape") }
-                                        ]
-                                        Button {
-                                            required property var modelData
-                                            readonly property bool on: win.drawShape === modelData.kind
-                                            objectName: "shape_" + modelData.kind
-                                            text: modelData.label
-                                            highlighted: on
-                                            flat: !on
-                                            focusPolicy: Qt.NoFocus
-                                            font.pixelSize: 12
-                                            implicitHeight: 32
-                                            implicitWidth: 110
-                                            topInset: 0
-                                            bottomInset: 0
-                                            Material.roundedScale: theme.radius
-                                            Material.foreground: on ? theme.accentForeground : theme.foreground
-                                            onClicked: { win.drawShape = modelData.kind; planArea.pipeStarted = false; planView.pipePreview = false }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Drawing: a plain pipe, or truss laid a section at a time.
-                        Rectangle {
-                            id: drawPanel
-                            objectName: "drawPanel"
-                            visible: win.tool === "pipe"
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
-                            anchors.margins: 12
-                            width: 300
-                            height: drawColumn.implicitHeight + 20
-                            radius: Math.min(6, theme.radius)
-                            color: win.panel
-                            border.color: win.line
-                            // Clicks here stay here.
-                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
-                            ColumnLayout {
-                                id: drawColumn
-                                x: 10
-                                y: 10
-                                width: parent.width - 20
-                                spacing: 6
-                                Label { text: qsTr("Structure"); font.pixelSize: 11; color: win.muted }
-                                ComboBox {
-                                    id: drawTrussCombo
-                                    objectName: "drawTrussCombo"
-                                    Layout.fillWidth: true
-                                    implicitHeight: 40
-                                    topInset: 0
-                                    bottomInset: 0
-                                    focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
-                                    font.pixelSize: 12
-                                    readonly property var models: [{ id: "", label: qsTr("Pipe ø 48"), detail: "" }].concat(plan.trussModels())
-                                    model: models.map(m => m.detail ? m.label + "  ·  " + m.detail : m.label)
-                                    currentIndex: models.findIndex(m => m.id === win.drawTruss)
-                                    displayText: currentIndex < 0 ? "" : models[currentIndex].label
-                                    onActivated: (i) => {
-                                        win.drawTruss = models[i].id
-                                        win.drawWays = 0
-                                        const lengths = plan.trussLengths(win.drawTruss).map(l => l.length)
-                                        // The same length when the series has it, else 3 m, else its longest.
-                                        if (lengths.indexOf(win.drawLength) < 0)
-                                            win.drawLength = lengths.indexOf(3000) >= 0 ? 3000 : (lengths.length ? lengths[lengths.length - 1] : 0)
-                                        planArea.pipeStarted = false
-                                        if (!win.assembling) { planView.pipePreview = false; planView.pipeTruss = "" }
-                                    }
-                                }
-                                Label {
-                                    visible: win.drawTruss !== ""
-                                    text: qsTr("Section")
-                                    font.pixelSize: 11
-                                    color: win.muted
-                                }
-                                Flow {
-                                    visible: win.drawTruss !== ""
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    Repeater {
-                                        model: plan.trussLengths(win.drawTruss)
-                                        Button {
-                                            required property var modelData
-                                            readonly property bool on: Math.abs(modelData.length - win.drawLength) < 1
-                                            objectName: "section" + Math.round(modelData.length)
-                                            // "0,742 m", "2,5 m", "3 m"
-                                            text: Number(modelData.length / 1000).toLocaleString(Qt.locale(), "f", 3).replace(/0+$/, "").replace(/[.,]$/, "") + " m"
-                                            highlighted: on
-                                            flat: !on
-                                            focusPolicy: Qt.NoFocus
-                                            font.pixelSize: 12
-                                            implicitHeight: 32
-                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
-                                            topInset: 0
-                                            bottomInset: 0
-                                            Material.roundedScale: theme.radius
-                                            Material.foreground: on ? theme.accentForeground : theme.foreground
-                                            onClicked: { win.drawLength = modelData.length; win.drawWays = 0 }
-                                        }
-                                    }
-                                }
-                                Label {
-                                    visible: win.drawTruss !== "" && cornerRepeater.count > 0
-                                    text: qsTr("Corner")
-                                    font.pixelSize: 11
-                                    color: win.muted
-                                }
-                                Flow {
-                                    visible: win.drawTruss !== "" && cornerRepeater.count > 0
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    Repeater {
-                                        id: cornerRepeater
-                                        model: plan.trussCorners(win.drawTruss)
-                                        Button {
-                                            required property var modelData
-                                            readonly property bool on: win.drawWays === modelData.ways && Math.abs(win.drawCorner - modelData.angle) < 0.5
-                                            objectName: "corner" + modelData.angle + "x" + modelData.ways
-                                            text: modelData.label
-                                            highlighted: on
-                                            flat: !on
-                                            focusPolicy: Qt.NoFocus
-                                            font.pixelSize: 12
-                                            implicitHeight: 32
-                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
-                                            topInset: 0
-                                            bottomInset: 0
-                                            Material.roundedScale: theme.radius
-                                            Material.foreground: on ? theme.accentForeground : theme.foreground
-                                            onClicked: { win.drawCorner = modelData.angle; win.drawWays = modelData.ways }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        Rectangle { visible: planPage.quad; x: topPane.width; width: 1; height: planPage.height; color: win.line }
+                        Rectangle { visible: planPage.quad; y: topPane.height; height: 1; width: planPage.width; color: win.line }
                     }
 
                     PatchTable {
@@ -1083,6 +1172,8 @@ ApplicationWindow {
                     { keys: "M", action: qsTr("Lay a measuring tape") },
                     { keys: "S", action: qsTr("Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes") },
                     { keys: "Ctrl+G", action: qsTr("Group the selection; Ctrl+Shift+G takes it apart") },
+                    { keys: "4", action: qsTr("Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up") },
+                    { keys: "R", action: qsTr("Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle") },
                     { keys: "Alt+click", action: qsTr("Pick one thing out of its group") },
                     { keys: qsTr("Drag a label"), action: qsTr("Move a pipe's name, a fixture's ID or its patch off its place") },
                     { keys: "Esc", action: qsTr("Back to selecting") },

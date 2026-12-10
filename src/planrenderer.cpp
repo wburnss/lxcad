@@ -632,3 +632,113 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 }
 
 } // namespace PlanRenderer
+
+namespace PlanRenderer {
+
+void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport,
+                    const PlanStyle &style, const QString &view) {
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillRect(viewport, style.background);
+    const QRectF area = t.inverted().mapRect(viewport);
+    const double pxPerMeter = t.m11() * 1000;
+    const double step = niceStep(pxPerMeter) * 1000;
+    // The grid, the centre line (front) or the setting line (side), and under the floor shaded.
+    if (style.showGrid) {
+        painter.setPen(QPen(style.grid, style.lineWidth));
+        for (double x = std::floor(area.left() / step) * step; x <= area.right(); x += step)
+            painter.drawLine(t.map(QPointF(x, area.top())), t.map(QPointF(x, area.bottom())));
+        for (double y = std::floor(area.top() / step) * step; y <= area.bottom(); y += step)
+            painter.drawLine(t.map(QPointF(area.left(), y)), t.map(QPointF(area.right(), y)));
+        painter.setPen(QPen(style.muted, style.lineWidth, Qt::DashDotLine));
+        painter.drawLine(t.map(QPointF(0, std::max(0.0, area.top()))), t.map(QPointF(0, area.bottom())));
+    }
+    const QPointF floorLeft = t.map(QPointF(area.left(), 0)), floorRight = t.map(QPointF(area.right(), 0));
+    QColor under = style.muted;
+    under.setAlphaF(0.12);
+    painter.fillRect(QRectF(QPointF(viewport.left(), floorLeft.y()), viewport.bottomRight()).normalized(), under);
+    painter.setPen(QPen(style.ink, style.lineWidth * 2));
+    painter.drawLine(floorLeft, floorRight);
+    // Heights up the left edge.
+    QFont font = painter.font();
+    font.setPixelSize(int(std::max(8.0, style.labelPx * 0.85)));
+    painter.setFont(font);
+    painter.setPen(style.muted);
+    const QLocale locale;
+    for (double z = std::max(step, std::ceil(area.top() / step) * step); z <= area.bottom(); z += step) {
+        const QPointF at = t.map(QPointF(area.left(), z));
+        // Clear of the view's name in its corner.
+        if (at.y() < viewport.top() + style.labelPx * 3)
+            continue;
+        painter.drawText(QRectF(viewport.left() + 4, at.y() - style.labelPx, 60, style.labelPx * 2), Qt::AlignLeft | Qt::AlignVCenter,
+                         locale.toString(z / 1000.0, 'f', step < 1000 ? 1 : 0) + QStringLiteral(" m"));
+    }
+    painter.drawText(QRectF(viewport.left() + 4, floorLeft.y() + 2, 120, style.labelPx * 1.6), Qt::AlignLeft | Qt::AlignTop,
+                     view == QLatin1String("side") ? Plan::tr("← Audience") : Plan::tr("Floor"));
+
+    const double lw = style.lineWidth;
+    for (const ElevationItem &item : plan.elevation(view)) {
+        const QColor own = item.color.isEmpty() ? style.ink : QColor(item.color);
+        const QColor ink = item.selected && style.showSelection ? style.accent : item.conflict ? style.conflict : own;
+        if (item.kind == QLatin1String("fixture")) {
+            if (!item.beam.isNull() && item.beam.length() > 0) {
+                // The beam as a cone in this view's plane.
+                const QLineF b(t.map(item.beam.p1()), t.map(item.beam.p2()));
+                const QPointF d = (b.p2() - b.p1()) / std::max(1e-6, b.length());
+                const QPointF n(-d.y(), d.x());
+                const double spread = item.beamSpread * pxPerMeter / 1000;
+                QColor glow = ink;
+                glow.setAlphaF(0.12);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(glow);
+                painter.drawPolygon(QPolygonF{b.p1(), b.p2() + n * spread, b.p2() - n * spread});
+                QColor axis = ink;
+                axis.setAlphaF(0.5);
+                painter.setPen(QPen(axis, lw, Qt::DashLine));
+                painter.drawLine(b);
+            }
+            painter.setPen(QPen(ink, lw * (item.selected ? 2 : 1.2)));
+            painter.setBrush(item.selected ? tint(style.accent) : item.color.isEmpty() ? style.symbolFill : tint(own));
+            for (const QPolygonF &poly : item.shapes)
+                painter.drawPolygon(t.map(poly));
+            if (!item.label.isEmpty()) {
+                const QRectF bounds = t.mapRect(item.bounds());
+                const double r = style.labelPx * 0.85;
+                const QRectF bubble(bounds.center().x() - r, bounds.top() - 2 * r - 3, 2 * r, 2 * r);
+                painter.setPen(QPen(ink, lw));
+                painter.setBrush(style.background);
+                painter.drawEllipse(bubble);
+                painter.setPen(style.ink);
+                painter.drawText(bubble, Qt::AlignCenter, item.label);
+            }
+            continue;
+        }
+        QColor fill = item.kind == QLatin1String("pipe") ? style.background : style.muted;
+        fill.setAlphaF(item.kind == QLatin1String("drape") ? 0.3 : item.kind == QLatin1String("box") ? 0.25 : 1);
+        painter.setPen(QPen(ink, lw * (item.selected ? 2 : 1.2)));
+        painter.setBrush(fill);
+        for (const QPolygonF &poly : item.shapes)
+            painter.drawPolygon(t.map(poly));
+        // A drape's folds, straight down.
+        if (item.kind == QLatin1String("drape")) {
+            const QRectF b = t.mapRect(item.bounds());
+            QColor fold = ink;
+            fold.setAlphaF(0.35);
+            painter.setPen(QPen(fold, lw * 0.6));
+            for (double x = b.left() + 6; x < b.right() - 3; x += std::max(8.0, pxPerMeter * 0.4))
+                painter.drawLine(QPointF(x, b.top() + 2), QPointF(x, b.bottom() - 2));
+        }
+        painter.setPen(QPen(ink, lw * 0.7));
+        for (const QLineF &l : item.lines)
+            painter.drawLine(t.map(l));
+        if (!item.label.isEmpty()) {
+            const QRectF b = t.mapRect(item.bounds());
+            painter.setPen(style.ink);
+            painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 200.0), style.labelPx * 1.6),
+                             Qt::AlignLeft | Qt::AlignBottom, item.label);
+        }
+    }
+    painter.restore();
+}
+
+} // namespace PlanRenderer

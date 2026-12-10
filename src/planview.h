@@ -40,6 +40,9 @@ class PlanView : public QQuickPaintedItem {
     Q_PROPERTY(int pipeWays MEMBER m_pipeWays NOTIFY overlayChanged)
     // A selection rectangle, in window pixels.
     Q_PROPERTY(QRectF band MEMBER m_band NOTIFY overlayChanged)
+    // What it shows: "top" the plan; "front" or "side" an elevation, whose
+    // view coordinates are (across, up) in mm.
+    Q_PROPERTY(QString view MEMBER m_view NOTIFY viewChanged)
 
 public:
     explicit PlanView(QQuickItem *parent = nullptr);
@@ -92,4 +95,5 @@ private:
     double m_pipeCorner = 0;
     int m_pipeWays = 0;
     QRectF m_band;
+    QString m_view = QStringLiteral("top");
 };

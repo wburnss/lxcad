@@ -142,16 +142,22 @@ Item {
                         readonly property var modelData: pipeNode.p.legs[index] || ({})
                         position: modelData.position
                         eulerRotation.y: modelData.angle
-                        Model {
-                            geometry: TrussGeometry {
-                                truss: pipeNode.p.truss || ""
-                                length: legNode.modelData.length
-                                parts: legNode.modelData.parts
-                                startPlate: legNode.modelData.startPlate
+                        // Rolled about its length, round the middle of its section.
+                        Node {
+                            position.y: (pipeNode.p.sectionHeight || 0) / 20
+                            eulerRotation.x: pipeNode.p.roll || 0
+                            Model {
+                                position.y: -(pipeNode.p.sectionHeight || 0) / 20
+                                geometry: TrussGeometry {
+                                    truss: pipeNode.p.truss || ""
+                                    length: legNode.modelData.length
+                                    parts: legNode.modelData.parts
+                                    startPlate: legNode.modelData.startPlate
+                                }
+                                pickable: true
+                                property string uuid: pipeNode.p.uuid
+                                materials: trussMetal
                             }
-                            pickable: true
-                            property string uuid: pipeNode.p.uuid
-                            materials: trussMetal
                         }
                     }
                 }
@@ -197,7 +203,8 @@ Item {
                 }
                 visible: f.visible !== false
                 position: stage.toScene(f.x, f.y, f.z)
-                eulerRotation.y: f.rotation
+                // Turned, tipped, or stood on the floor the right way up.
+                rotation: f.orientation
 
                 // A type with no parts at all still shows as a small box.
                 Model {

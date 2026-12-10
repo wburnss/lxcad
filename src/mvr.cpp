@@ -56,6 +56,9 @@ Placement parsePlacement(const QString &text) {
 }
 
 QString num(double v) {
+    // A turn worked out in floats leaves crumbs where there should be a 0.
+    if (std::abs(v) < 1e-6)
+        v = 0;
     return QString::number(v, 'g', 9);
 }
 
@@ -326,7 +329,9 @@ struct Reader {
         }
         f.pos = QPointF(at.o.x(), at.o.y());
         f.z = at.o.z();
-        f.rotation = std::fmod(qRadiansToDegrees(std::atan2(at.u.y(), at.u.x())) + 360, 360);
+        // Its whole orientation; one whose beam leaves upward stands on the floor.
+        f.standing = at.w.normalized().z() < -0.5f;
+        f.setOrientation(QQuaternion::fromAxes(at.u.normalized(), at.v.normalized(), at.w.normalized()));
         if (f.name.isEmpty() && library)
             if (const GdtfType *t = library->type(f.type))
                 f.name = t->shortName.isEmpty() ? t->name : t->shortName;
@@ -404,6 +409,14 @@ struct Reader {
             p.truss = model.section(QLatin1Char('_'), 0, 0);
             p.height = std::min(p.height, double(at.point(QVector3D((local.min.x() + local.max.x()) / 2,
                                                                     (local.min.y() + local.max.y()) / 2, local.min.z())).z()));
+            // Turned about its length: the middle of its section stays put.
+            if (longest == 0) {
+                const double roll = qRadiansToDegrees(std::atan2(double(at.v.z()), double(at.w.z())));
+                if (std::abs(roll) > 0.05) {
+                    p.roll = std::round(roll * 1000) / 1000;
+                    p.height = center.z() - TrussModel::find(p.truss)->height / 2;
+                }
+            }
         }
         p.group = group;
         pipes.append(p);
@@ -532,23 +545,27 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             }
             const QPointF d = (p.b - p.a) / p.length();
             const QPointF c = p.center();
+            // Rolled about its length, round the middle of its section.
+            const double r = qDegreesToRadians(p.roll);
+            const float cr = float(std::cos(r)), sr = float(std::sin(r));
+            const QVector3D n(float(-d.y()), float(d.x()), 0), up(0, 0, 1);
+            const QVector3D v = n * cr + up * sr, w = up * cr - n * sr;
+            const float half = truss ? float(truss->height / 2) : 0;
+            const QVector3D o = QVector3D(float(c.x()), float(c.y()), float(p.height) + half) - w * half;
             xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n"
                                   "            <Geometries>\n              <Geometry3D fileName=\"%4\"/>\n"
                                   "            </Geometries>\n          </Truss>\n")
-                       .arg(p.uuid, escape(p.name),
-                            formatPlacement({float(d.x()), float(d.y()), 0}, {float(-d.y()), float(d.x()), 0}, {0, 0, 1},
-                                            {float(c.x()), float(c.y()), float(p.height)}),
-                            models.value(key));
+                       .arg(p.uuid, escape(p.name), formatPlacement({float(d.x()), float(d.y()), 0}, v, w, o), models.value(key));
         }
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)
                 continue;
             QString &xml = f.group.isEmpty() ? loose : grouped[f.group];
-            const double r = qDegreesToRadians(f.rotation);
-            const float c = float(std::cos(r)), s = float(std::sin(r));
+            const QQuaternion q = f.orientation();
             xml += QStringLiteral("          <Fixture uuid=\"%1\" name=\"%2\">\n").arg(f.uuid, escape(f.name));
             xml += QStringLiteral("            <Matrix>%1</Matrix>\n")
-                       .arg(formatPlacement({c, s, 0}, {-s, c, 0}, {0, 0, 1}, {float(f.pos.x()), float(f.pos.y()), float(f.z)}));
+                       .arg(formatPlacement(q.rotatedVector({1, 0, 0}), q.rotatedVector({0, 1, 0}), q.rotatedVector({0, 0, 1}),
+                                            {float(f.pos.x()), float(f.pos.y()), float(f.z)}));
             xml += QStringLiteral("            <GDTFSpec>%1</GDTFSpec>\n            <GDTFMode>%2</GDTFMode>\n")
                        .arg(escape(f.type), escape(f.mode));
             xml += QStringLiteral("            <FixtureID>%1</FixtureID>\n            <FixtureIDNumeric>%1</FixtureIDNumeric>\n")
