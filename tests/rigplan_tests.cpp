@@ -2072,7 +2072,8 @@ private slots:
                 QCOMPARE(window->property("tool").toString(), QString("select"));
                 QList<double> xs{plan->fixtures()[0].pos.x(), plan->fixtures()[1].pos.x()};
                 std::sort(xs.begin(), xs.end());
-                QCOMPARE(xs, (QList<double>{left.x(), left.x() + 4000}));
+                // (Over a pipe they hang on it: its line, to the micron.)
+                QVERIFY(std::abs(xs[0] - left.x()) < 1e-3 && std::abs(xs[1] - left.x() - 4000) < 1e-3);
                 plan->undo();
                 if (count < 2)
                     plan->undo();

@@ -1951,7 +1951,9 @@ void Plan::spreadSelection(double u1, double v1, double u2, double v2, const QSt
     const int n = int(list.size());
     for (int i = 0; i < n; ++i) {
         Fixture &f = *list[i];
-        const QPointF at = a + dir * (double(i) / (n - 1));
+        // Weighted, so the first and last land on the clicks exactly.
+        const double t = double(i) / (n - 1);
+        const QPointF at = a * (1 - t) + b * t;
         if (top) {
             f.pos = at;
             // Onto a pipe under it, as a drop there would; one on the floor stays there.
