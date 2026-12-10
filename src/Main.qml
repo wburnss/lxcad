@@ -29,6 +29,16 @@ ApplicationWindow {
     // 0 shows the plan, 1 the patch list, 2 the rig in 3D.
     // 0 the plan, 1 the patch, 2 3D, 3 the preview, 4 four views: the plan, front, side and 3D.
     property int mode: 0
+    // The spread tool: two clicks, on the plan or in the front or side view.
+    function startSpread() {
+        if (plan.selectionInfo.fixtures === undefined || plan.selectionInfo.fixtures < 2) {
+            backend.say(qsTr("Select two fixtures or more to spread them"), true)
+            return
+        }
+        if (win.mode !== 4) win.mode = 0
+        win.tool = "spread"
+        planArea.pipeStarted = false
+    }
     // The view under the pointer, which R turns in: "top", "front", "side" or "3d".
     property string activeView: "top"
     readonly property string turnView: win.mode === 4 && (activeView === "front" || activeView === "side") ? activeView : "top"
@@ -101,6 +111,7 @@ ApplicationWindow {
         sequence: "Escape"; enabled: !win.typing
         onActivated: {
             if (win.tool === "shape" && planArea.pipeStarted) { planArea.pipeStarted = false; planView.pipePreview = false }
+            else if (win.tool === "spread") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; frontPane.cancelSpread(); sidePane.cancelSpread() }
             else if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; planView.pipeTruss = "" }
             else plan.clearSelection()
         }
@@ -152,6 +163,11 @@ ApplicationWindow {
     }
     Shortcut { sequence: "Shift+R"; enabled: !win.typing; onActivated: plan.rotateSelection(-90, win.turnView) }
     Shortcut { sequence: "D"; enabled: !win.typing; onActivated: plan.distributeSelection() }
+    // Shift+D spreads the selected fixtures from one click to another; X, Y and Z line the selection up.
+    Shortcut { sequence: "Shift+D"; enabled: !win.typing; onActivated: win.startSpread() }
+    Shortcut { sequence: "X"; enabled: !win.typing; onActivated: plan.alignSelection("x") }
+    Shortcut { sequence: "Y"; enabled: !win.typing; onActivated: plan.alignSelection("y") }
+    Shortcut { sequence: "Z"; enabled: !win.typing; onActivated: plan.alignSelection("z") }
     Shortcut { sequence: "N"; enabled: !win.typing; onActivated: numberDialog.open() }
     Shortcut { sequence: "A"; enabled: !win.typing; onActivated: patchDialog.open() }
     Shortcut { sequence: "U"; enabled: !win.typing; onActivated: plan.unpatchSelection() }
@@ -306,7 +322,7 @@ ApplicationWindow {
                                 accent: theme.accent
                                 conflict: win.danger
                                 ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
-                                pipeShape: win.tool === "shape" ? win.drawShape : ""
+                                pipeShape: win.tool === "shape" ? win.drawShape : win.tool === "spread" ? "line" : ""
                                 ghostAt: planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : Qt.point(0, 0)
                                 Component.onCompleted: fitLater.start()
                             }
@@ -348,7 +364,7 @@ ApplicationWindow {
                                     if (free) return p
                                     // Shapes on a 5 cm grid; lines and drapes straight unless Shift is held.
                                     const area = win.tool === "shape" && ["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
-                                    p = planView.snapped(p.x, p.y, win.tool === "shape" ? 50 : 250)
+                                    p = planView.snapped(p.x, p.y, win.tool === "shape" || win.tool === "spread" ? 50 : 250)
                                     if (pipeStarted && !area) {
                                         if (Math.abs(p.x - pipeFrom.x) > Math.abs(p.y - pipeFrom.y)) p.y = pipeFrom.y
                                         else p.x = pipeFrom.x
@@ -405,7 +421,7 @@ ApplicationWindow {
                                         return
                                     }
                                     // Pipes and tapes are drawn the same way: a click at each end.
-                                    if (win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") {
+                                    if (win.tool === "pipe" || win.tool === "tape" || win.tool === "shape" || win.tool === "spread") {
                                         const p = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                         if (!pipeStarted) {
                                             pipeFrom = p
@@ -415,7 +431,8 @@ ApplicationWindow {
                                             planView.pipePreview = true
                                         } else {
                                             if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100) {
-                                                if (win.tool === "tape") plan.addTape(pipeFrom.x, pipeFrom.y, p.x, p.y)
+                                                if (win.tool === "spread") plan.spreadSelection(pipeFrom.x, pipeFrom.y, p.x, p.y, "top")
+                                                else if (win.tool === "tape") plan.addTape(pipeFrom.x, pipeFrom.y, p.x, p.y)
                                                 else if (win.tool === "shape") plan.addShape(win.drawShape, pipeFrom.x, pipeFrom.y, p.x, p.y)
                                                 else plan.addPipe(pipeFrom.x, pipeFrom.y, p.x, p.y, -1, "")
                                             }
@@ -458,7 +475,7 @@ ApplicationWindow {
                                         showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                         return
                                     }
-                                    if ((win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") && pipeStarted) {
+                                    if ((win.tool === "pipe" || win.tool === "tape" || win.tool === "shape" || win.tool === "spread") && pipeStarted) {
                                         planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                         return
                                     }
@@ -554,7 +571,16 @@ ApplicationWindow {
                                 MenuItem { text: qsTr("Paste here"); onTriggered: plan.paste(planMenu.at) }
                                 MenuItem { text: qsTr("Duplicate"); enabled: planMenu.any; onTriggered: plan.duplicateSelection() }
                                 MenuSeparator {}
-                                MenuItem { objectName: "groupItem"; text: qsTr("Group"); enabled: plan.selectionInfo.canGroup === true; onTriggered: plan.groupSelection() }
+                                MenuItem { text: qsTr("Spread between two points…"); enabled: (plan.selectionInfo.fixtures || 0) >= 2; onTriggered: win.startSpread() }
+                            Menu {
+                                title: qsTr("Align")
+                                enabled: plan.selection.length >= 2
+                                MenuItem { text: qsTr("Across (X)"); onTriggered: plan.alignSelection("x") }
+                                MenuItem { text: qsTr("Up and down stage (Y)"); onTriggered: plan.alignSelection("y") }
+                                MenuItem { text: qsTr("In height (Z)"); onTriggered: plan.alignSelection("z") }
+                            }
+                            MenuSeparator {}
+                            MenuItem { objectName: "groupItem"; text: qsTr("Group"); enabled: plan.selectionInfo.canGroup === true; onTriggered: plan.groupSelection() }
                                 MenuItem { text: qsTr("Ungroup"); enabled: plan.selectionInfo.inGroup === true; onTriggered: plan.ungroupSelection() }
                                 MenuItem { text: qsTr("Put the labels back"); enabled: plan.selectionInfo.labelsMoved === true; onTriggered: plan.resetLabels() }
                                 MenuSeparator {}
@@ -607,6 +633,9 @@ ApplicationWindow {
                                                                   : win.drawShape === "drape"
                                                                   ? qsTr("Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop")
                                                                   : qsTr("Click where the shape starts · Esc to stop"))
+                                          : win.tool === "spread"
+                                          ? (planArea.pipeStarted ? qsTr("Click where the last fixture goes · Shift for any angle · Esc to stop")
+                                                                  : qsTr("Click where the first fixture goes, on the plan or in the front or side view · Esc to stop"))
                                           : win.tool === "tape"
                                           ? (planArea.pipeStarted ? qsTr("Click where the tape ends · Shift for any angle · Esc to stop")
                                                                   : qsTr("Click where the tape starts, from 0 · Shift to place it freely · Esc to stop"))
@@ -1171,6 +1200,8 @@ ApplicationWindow {
                     { keys: "P", action: qsTr("With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops") },
                     { keys: "M", action: qsTr("Lay a measuring tape") },
                     { keys: "S", action: qsTr("Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes") },
+                    { keys: "Shift+D", action: qsTr("Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view") },
+                    { keys: "X · Y · Z", action: qsTr("Line the selection up across, up and down stage, or in height") },
                     { keys: "Ctrl+G", action: qsTr("Group the selection; Ctrl+Shift+G takes it apart") },
                     { keys: "4", action: qsTr("Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up") },
                     { keys: "R", action: qsTr("Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle") },

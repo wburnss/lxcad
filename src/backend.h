@@ -60,8 +60,11 @@ signals:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
+public:
+    // A note in the window's status line.
+    Q_INVOKABLE void say(const QString &message, bool error = false);
+
 private:
-    void say(const QString &message, bool error = false);
     void onOpened(const QString &purpose, const QList<QUrl> &urls);
     void onSaved(const QString &purpose, const QUrl &url);
     QString suggested(const QString &extension) const;

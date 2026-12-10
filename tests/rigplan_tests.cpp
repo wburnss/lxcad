@@ -1083,6 +1083,60 @@ private slots:
         }
     }
 
+    void fixturesSpreadAndLineUp() {
+        Fixture_ t;
+        const QString pipe = t.plan.addPipe(-4000, 0, 4000, 0, 6000);
+        QStringList ids;
+        for (double x : {500.0, -2000.0, 1500.0, -500.0})
+            ids.append(t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", x, 0));
+        t.plan.clearSelection();
+        for (const QString &id : ids)
+            t.plan.select(id, true);
+        // Along the pipe, from -3 m to +3 m: evenly, in the order they were in, still on it.
+        t.plan.spreadSelection(-3000, 0, 3000, 0);
+        auto at = [&](const QString &id) {
+            return *std::find_if(t.plan.fixtures().cbegin(), t.plan.fixtures().cend(), [&](const Fixture &f) { return f.uuid == id; });
+        };
+        QCOMPARE(at(ids[1]).pos.x(), -3000.0);
+        QCOMPARE(at(ids[3]).pos.x(), -1000.0);
+        QCOMPARE(at(ids[0]).pos.x(), 1000.0);
+        QCOMPARE(at(ids[2]).pos.x(), 3000.0);
+        QCOMPARE(at(ids[2]).pipe, pipe);
+        // In the front view: a ramp of heights, off the pipe, depth kept.
+        t.plan.spreadSelection(-3000, 2000, 3000, 5000, "front");
+        QCOMPARE(at(ids[1]).z, 2000.0);
+        QCOMPARE(at(ids[2]).z, 5000.0);
+        QCOMPARE(at(ids[3]).z, 3000.0);
+        QVERIFY(at(ids[3]).pipe.isEmpty());
+        QCOMPARE(at(ids[3]).pos.y(), 0.0);
+        // Lined up in height, on the middle of the spread.
+        t.plan.alignSelection("z");
+        for (const QString &id : ids)
+            QCOMPARE(at(id).z, 3500.0);
+        // Two floor fixtures lined up across; one step to undo.
+        const QString a = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -1000, -3000);
+        const QString b = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, -2000);
+        t.plan.select(a);
+        t.plan.select(b, true);
+        t.plan.alignSelection("y");
+        QCOMPARE(at(a).pos.y(), -2500.0);
+        QCOMPARE(at(b).pos.y(), -2500.0);
+        QVERIFY(at(a).standing);
+        t.plan.undo();
+        QCOMPARE(at(a).pos.y(), -3000.0);
+        // A pipe lined up takes its fixtures with it.
+        const QString other = t.plan.addPipe(-2000, 3000, 2000, 3000, 5000);
+        t.plan.select(pipe);
+        t.plan.select(other, true);
+        t.plan.alignSelection("z");
+        QCOMPARE(t.plan.pipes()[0].height, 5500.0);
+        QCOMPARE(t.plan.pipes()[1].height, 5500.0);
+        // One alone is not spread.
+        t.plan.select(a);
+        t.plan.spreadSelection(0, 0, 1000, 0);
+        QCOMPARE(at(a).pos.x(), -1000.0);
+    }
+
     void aFrameOfTrussesTurnsWhole() {
         Fixture_ t;
         // A frame: a run across, a 90° corner at its right end, a run upstage from it, and fixtures on both runs.
@@ -1992,6 +2046,38 @@ private slots:
             QCOMPARE(after.pos, fx.pos);
             plan->undo();
             QVERIFY(plan->fixtures().first().idOffset.isNull());
+        }
+
+        // Shift+D spreads the selected fixtures between two clicks on the plan.
+        {
+            Plan *plan = backend.plan();
+            QVERIFY(!plan->fixtures().isEmpty());
+            const qsizetype count = plan->fixtures().size();
+            if (count < 2)
+                QVERIFY(!plan->addFixture(plan->fixtures().first().type, plan->fixtures().first().mode, 0, -6000).isEmpty());
+            {
+                plan->select(plan->fixtures()[0].uuid);
+                plan->select(plan->fixtures()[1].uuid, true);
+                QTest::keyClick(window, Qt::Key_D, Qt::ShiftModifier);
+                QCOMPARE(window->property("tool").toString(), QString("spread"));
+                auto *pv = qobject_cast<PlanView *>(view);
+                // Two clicks either side of the middle of the view, 4 m apart.
+                const QPointF mid = pv->toPlan(pv->width() / 2, pv->height() / 2);
+                const QPointF left(std::round(mid.x() / 1000) * 1000 - 2000, std::round(mid.y() / 1000) * 1000);
+                const QPoint from = view->mapToScene(pv->toView(left.x(), left.y())).toPoint();
+                const QPoint to = view->mapToScene(pv->toView(left.x() + 4000, left.y())).toPoint();
+                QTest::mouseClick(window, Qt::LeftButton, {}, from);
+                QTest::mouseMove(window, to);
+                QTest::mouseClick(window, Qt::LeftButton, {}, to);
+                QCOMPARE(window->property("tool").toString(), QString("select"));
+                QList<double> xs{plan->fixtures()[0].pos.x(), plan->fixtures()[1].pos.x()};
+                std::sort(xs.begin(), xs.end());
+                QCOMPARE(xs, (QList<double>{left.x(), left.x() + 4000}));
+                plan->undo();
+                if (count < 2)
+                    plan->undo();
+                QCOMPARE(plan->fixtures().size(), count);
+            }
         }
 
         // 4 shows the four views; in the front one a fixture is dragged up, and R turns it there.

@@ -332,6 +332,16 @@ public:
     Q_INVOKABLE void setSelected(const QString &key, const QVariant &value);
     // Spreads the selected fixtures evenly along their pipe.
     Q_INVOKABLE void distributeSelection();
+    // Spreads the selected fixtures evenly from one point to another, the
+    // first on the first point and the last on the second, in the order they
+    // already come along that line. The points are in `view`'s millimetres:
+    // on the plan ("top") they keep their heights and hang on a pipe under
+    // them; in "front" or "side" they keep their depth and take the heights.
+    Q_INVOKABLE void spreadSelection(double u1, double v1, double u2, double v2, const QString &view = QStringLiteral("top"));
+    // Lines the selection up on one axis: "x" (across), "y" (up and down
+    // stage) or "z" (height), on the middle of what is selected; fixtures,
+    // pipes with what hangs on them, and shapes.
+    Q_INVOKABLE void alignSelection(const QString &axis);
     // Numbers the selected fixtures (all when none are) from `first`,
     // downstage pipe first, then from stage left to stage right as the plan reads.
     Q_INVOKABLE void autoNumber(int first);

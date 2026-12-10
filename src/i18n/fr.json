@@ -395,5 +395,15 @@
   "Views": "Vues",
   "Side, from stage left": "Côté, depuis le côté cour",
   "Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up": "Quatre vues : plan, face, côté et 3D ; en face et en côté, glisser déplace en largeur et en hauteur",
-  "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle": "Tourne dans la vue sous le pointeur : autour de la verticale sur le plan, autour des autres axes en face et en côté. Un groupe ou une structure avec ses projecteurs tourne d'un bloc autour de son milieu"
+  "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle": "Tourne dans la vue sous le pointeur : autour de la verticale sur le plan, autour des autres axes en face et en côté. Un groupe ou une structure avec ses projecteurs tourne d'un bloc autour de son milieu",
+  "Across (X)": "En largeur (X)",
+  "Align": "Aligner",
+  "Click where the first fixture goes, on the plan or in the front or side view · Esc to stop": "Clique où va le premier projecteur, sur le plan ou en vue de face ou de côté · Échap pour arrêter",
+  "Click where the last fixture goes · Shift for any angle · Esc to stop": "Clique où va le dernier projecteur · Maj pour un angle libre · Échap pour arrêter",
+  "In height (Z)": "En hauteur (Z)",
+  "Line the selection up across, up and down stage, or in height": "Aligner la sélection en largeur, en profondeur ou en hauteur",
+  "Select two fixtures or more to spread them": "Sélectionne au moins deux projecteurs pour les disperser",
+  "Spread between two points…": "Disperser entre deux points…",
+  "Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view": "Disperser régulièrement les projecteurs sélectionnés entre deux clics, sur le plan ou en vue de face ou de côté",
+  "Up and down stage (Y)": "En profondeur (Y)"
 }

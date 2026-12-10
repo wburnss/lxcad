@@ -387,6 +387,35 @@ Rectangle {
                     focusPolicy: Qt.NoFocus
                     onClicked: plan.distributeSelection()
                 }
+                // Spread between two clicks; lined up on one axis.
+                Button {
+                    objectName: "spreadButton"
+                    Layout.fillWidth: true
+                    visible: inspector.info.fixtures > 1
+                    text: qsTr("Spread between two points…")
+                    flat: true
+                    Material.roundedScale: theme.radius
+                    focusPolicy: Qt.NoFocus
+                    onClicked: win.startSpread()
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.fixtures > 1
+                    spacing: 4
+                    Label { text: qsTr("Align"); font.pixelSize: 12; color: win.muted }
+                    Repeater {
+                        model: [{ axis: "x", text: "X" }, { axis: "y", text: "Y" }, { axis: "z", text: "Z" }]
+                        delegate: Button {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: modelData.text
+                            flat: true
+                            Material.roundedScale: theme.radius
+                            focusPolicy: Qt.NoFocus
+                            onClicked: plan.alignSelection(modelData.axis)
+                        }
+                    }
+                }
                 Label {
                     Layout.fillWidth: true
                     visible: inspector.typeInfo.weight > 0 || inspector.typeInfo.power > 0

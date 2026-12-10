@@ -1930,6 +1930,133 @@ void Plan::distributeSelection() {
     commit();
 }
 
+void Plan::spreadSelection(double u1, double v1, double u2, double v2, const QString &view) {
+    QList<Fixture *> list = selectedFixtures();
+    if (list.size() < 2)
+        return;
+    const bool top = view != QLatin1String("front") && view != QLatin1String("side");
+    const bool side = view == QLatin1String("side");
+    auto inView = [&](const Fixture *f) {
+        return top ? f->pos : side ? QPointF(f->pos.y(), f->z) : QPointF(f->pos.x(), f->z);
+    };
+    const QPointF a(u1, v1), b(u2, v2), dir = b - a;
+    if (QPointF::dotProduct(dir, dir) < 1)
+        return;
+    checkpoint();
+    // In the order they come along the line; level, by their numbers.
+    std::stable_sort(list.begin(), list.end(), [&](const Fixture *x, const Fixture *y) {
+        const double dx = QPointF::dotProduct(inView(x) - a, dir), dy = QPointF::dotProduct(inView(y) - a, dir);
+        return std::abs(dx - dy) > 1e-6 ? dx < dy : x->fixtureId < y->fixtureId;
+    });
+    const int n = int(list.size());
+    for (int i = 0; i < n; ++i) {
+        Fixture &f = *list[i];
+        const QPointF at = a + dir * (double(i) / (n - 1));
+        if (top) {
+            f.pos = at;
+            // Onto a pipe under it, as a drop there would; one on the floor stays there.
+            if (!f.standing) {
+                const QString before = f.pipe;
+                attachToPipe(f, kSnap);
+                if (f.pipe.isEmpty() && !before.isEmpty()) {
+                    f.z = 0;
+                    f.standing = true;
+                }
+            }
+        } else {
+            if (side)
+                f.pos.setY(at.x());
+            else
+                f.pos.setX(at.x());
+            f.z = std::max(0.0, at.y());
+            f.pipe.clear();
+        }
+    }
+    commit();
+}
+
+void Plan::alignSelection(const QString &axis) {
+    const int k = axis == QLatin1String("y") ? 1 : axis == QLatin1String("z") ? 2 : 0;
+    // Where each thing is on that axis: a fixture's position, a pipe's or a shape's middle.
+    QList<double> values;
+    for (const Fixture *f : selectedFixtures())
+        values.append(k == 0 ? f->pos.x() : k == 1 ? f->pos.y() : f->z);
+    for (const Pipe &p : m_pipes)
+        if (m_selection.contains(p.uuid))
+            values.append(k == 0 ? p.center().x() : k == 1 ? p.center().y() : p.height + p.rise / 2);
+    for (const Tape &t : m_tapes)
+        if (m_selection.contains(t.uuid) && (k < 2 || t.hasVolume()))
+            values.append(k == 0 ? t.zero().x() : k == 1 ? t.zero().y() : t.base);
+    if (values.size() < 2)
+        return;
+    double lo = values.first(), hi = lo;
+    for (double v : values) {
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    }
+    const double target = (lo + hi) / 2;
+    checkpoint();
+    QSet<QString> movedPipes;
+    for (Pipe &p : m_pipes) {
+        if (!m_selection.contains(p.uuid))
+            continue;
+        movedPipes.insert(p.uuid);
+        const double d = target - (k == 0 ? p.center().x() : k == 1 ? p.center().y() : p.height + p.rise / 2);
+        const QPointF shift = k == 0 ? QPointF(d, 0) : k == 1 ? QPointF(0, d) : QPointF();
+        p.a += shift;
+        p.b += shift;
+        if (k == 2)
+            p.height += d;
+        // What hangs on it goes with it.
+        for (Fixture &f : m_fixtures)
+            if (f.pipe == p.uuid) {
+                f.pos += shift;
+                if (k == 2)
+                    f.z += d;
+            }
+    }
+    for (Fixture *f : selectedFixtures()) {
+        if (!f->pipe.isEmpty() && movedPipes.contains(f->pipe))
+            continue;
+        if (k == 2) {
+            f->z = std::max(0.0, target);
+            f->pipe.clear();
+            continue;
+        }
+        if (k == 0)
+            f->pos.setX(target);
+        else
+            f->pos.setY(target);
+        // Still on its pipe if it can be, else onto one under it.
+        if (!f->standing) {
+            const QString before = f->pipe;
+            attachToPipe(*f, kSnap);
+            if (f->pipe.isEmpty() && !before.isEmpty()) {
+                f->z = 0;
+                f->standing = true;
+            }
+        }
+    }
+    for (Tape &t : m_tapes) {
+        if (!m_selection.contains(t.uuid))
+            continue;
+        if (k == 2) {
+            if (t.hasVolume())
+                t.base = std::max(0.0, target);
+            continue;
+        }
+        const double d = target - (k == 0 ? t.zero().x() : t.zero().y());
+        const QPointF shift = k == 0 ? QPointF(d, 0) : QPointF(0, d);
+        t.a += shift;
+        t.b += shift;
+    }
+    if (QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == m_undo.last()) {
+        m_undo.removeLast();
+        return;
+    }
+    commit();
+}
+
 void Plan::autoNumber(int first) {
     QList<Fixture *> list = fixturesInScope();
     if (list.isEmpty())

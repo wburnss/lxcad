@@ -374,5 +374,15 @@
   "Views": "Views",
   "Side, from stage left": "Side, from stage left",
   "Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up": "Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up",
-  "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle": "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle"
+  "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle": "Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle",
+  "Across (X)": "Across (X)",
+  "Align": "Align",
+  "Click where the first fixture goes, on the plan or in the front or side view · Esc to stop": "Click where the first fixture goes, on the plan or in the front or side view · Esc to stop",
+  "Click where the last fixture goes · Shift for any angle · Esc to stop": "Click where the last fixture goes · Shift for any angle · Esc to stop",
+  "In height (Z)": "In height (Z)",
+  "Line the selection up across, up and down stage, or in height": "Line the selection up across, up and down stage, or in height",
+  "Select two fixtures or more to spread them": "Select two fixtures or more to spread them",
+  "Spread between two points…": "Spread between two points…",
+  "Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view": "Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view",
+  "Up and down stage (Y)": "Up and down stage (Y)"
 }
