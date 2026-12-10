@@ -7,17 +7,18 @@ import QtQuick.Layouts
 Item {
     id: table
     // Fixed columns keep their width; the text columns share what is left.
-    readonly property real spare: Math.max(0, width - 24 - 56 - 48 - 116 - 44 - 90 - 70)
+    readonly property real spare: Math.max(0, width - 24 - 46 - 42 - 104 - 36)
     readonly property var columns: [
-        { title: qsTr("ID"), width: 56, key: "fixtureId" },
-        { title: qsTr("Unit"), width: 48, key: "unit" },
-        { title: qsTr("Patch"), width: 116, key: "patch" },
-        { title: qsTr("Name"), width: Math.max(90, spare * 0.28), key: "name" },
-        { title: qsTr("Type"), width: Math.max(110, spare * 0.38), key: "type" },
-        { title: qsTr("Mode"), width: Math.max(90, spare * 0.34), key: "mode" },
-        { title: qsTr("Ch"), width: 44, key: "footprint" },
-        { title: qsTr("Position"), width: 90, key: "pipe" },
-        { title: qsTr("Gel"), width: 70, key: "gel" }
+        { title: qsTr("ID"), width: 46, key: "fixtureId" },
+        { title: qsTr("Unit"), width: 42, key: "unit" },
+        { title: qsTr("Patch"), width: 104, key: "patch" },
+        { title: qsTr("Name"), width: Math.max(60, spare * 0.15), key: "name" },
+        { title: qsTr("Type"), width: Math.max(90, spare * 0.25), key: "type" },
+        { title: qsTr("Mode"), width: Math.max(70, spare * 0.18), key: "mode" },
+        { title: qsTr("Ch"), width: 36, key: "footprint" },
+        { title: qsTr("Position"), width: Math.max(60, spare * 0.14), key: "pipe" },
+        { title: qsTr("Layer"), width: Math.max(70, spare * 0.17), key: "layer" },
+        { title: qsTr("Gel"), width: Math.max(44, spare * 0.11), key: "gel" }
     ]
     function cell(row, key) {
         if (key === "patch")
@@ -84,6 +85,16 @@ Item {
                             verticalAlignment: Text.AlignVCenter
                             text: table.cell(rowItem.modelData, modelData.key)
                             elide: Text.ElideRight
+                            // The layer's color as a dot before its name.
+                            leftPadding: modelData.key === "layer" && rowItem.modelData.layerColor !== "" ? 14 : 0
+                            Rectangle {
+                                visible: parent.leftPadding > 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 9
+                                height: 9
+                                radius: 4.5
+                                color: rowItem.modelData.layerColor || "transparent"
+                            }
                             font.pixelSize: 13
                             font.bold: modelData.key === "fixtureId"
                             color: rowItem.modelData.conflict && (modelData.key === "patch" || modelData.key === "fixtureId")

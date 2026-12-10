@@ -134,6 +134,12 @@ public:
     Q_INVOKABLE QString addFixture(const QString &type, const QString &mode, double x, double y);
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
+    // The clipboard: the selected pipes and fixtures (and the fixtures on
+    // those pipes). Pasted copies go in the current layer, unnumbered and
+    // unpatched, centered on `at` when given, else beside the originals.
+    Q_INVOKABLE bool copySelection();
+    Q_INVOKABLE bool cutSelection();
+    Q_INVOKABLE bool paste(const QVariant &at = QVariant());
     Q_INVOKABLE void rotateSelection(double degrees);
     Q_INVOKABLE void setSelected(const QString &key, const QVariant &value);
     // Spreads the selected fixtures evenly along their pipe.
@@ -227,4 +233,6 @@ private:
     // The state when a drag began, to move by the total offset.
     QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
     bool m_moving = false;
+    // How many times the clipboard has been pasted beside its originals.
+    int m_pastes = 0;
 };

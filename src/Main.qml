@@ -87,6 +87,13 @@ ApplicationWindow {
     }
     Shortcut { sequences: [StandardKey.Delete, "Backspace"]; enabled: !win.typing; onActivated: plan.deleteSelection() }
     Shortcut { sequence: "Ctrl+D"; enabled: !win.typing; onActivated: plan.duplicateSelection() }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: !win.typing; onActivated: plan.copySelection() }
+    Shortcut { sequences: [StandardKey.Cut]; enabled: !win.typing; onActivated: plan.cutSelection() }
+    // Under the pointer when it is over the plan, else beside the originals.
+    Shortcut {
+        sequences: [StandardKey.Paste]; enabled: !win.typing
+        onActivated: plan.paste(win.mode === 0 && planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : undefined)
+    }
     Shortcut { sequence: "Ctrl+A"; enabled: !win.typing; onActivated: plan.selectAll() }
     Shortcut { sequence: "T"; enabled: !win.typing; onActivated: plan.selectSameType() }
     Shortcut { sequence: "R"; enabled: !win.typing; onActivated: plan.rotateSelection(90) }
@@ -599,6 +606,8 @@ ApplicationWindow {
                     { keys: "Esc", action: qsTr("Back to selecting") },
                     { keys: "Del", action: qsTr("Delete") },
                     { keys: "Ctrl+D", action: qsTr("Duplicate") },
+                    { keys: "Ctrl+C  Ctrl+X", action: qsTr("Copy, cut") },
+                    { keys: "Ctrl+V", action: qsTr("Paste under the pointer, in the current layer") },
                     { keys: "R  Shift+R", action: qsTr("Rotate 90°") },
                     { keys: qsTr("Arrows"), action: qsTr("Nudge 10 cm; with Shift, 1 m") },
                     { keys: "D", action: qsTr("Spread along the pipe") },

@@ -272,5 +272,8 @@
   "Lighting": "Éclairage",
   "Layer %1": "Calque %1",
   "Layer color": "Couleur du calque",
-  "The layer's color": "La couleur du calque"
+  "The layer's color": "La couleur du calque",
+  "Copy, cut": "Copier, couper",
+  "Paste under the pointer, in the current layer": "Coller sous le pointeur, dans le calque courant",
+  "Left out, not in the library: %1": "Laissés de côté, absents de la bibliothèque : %1"
 }

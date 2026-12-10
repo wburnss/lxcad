@@ -1,6 +1,9 @@
 #include "plan.h"
 
+#include <QClipboard>
 #include <QColor>
+#include <QGuiApplication>
+#include <QMimeData>
 
 #include <QFileInfo>
 #include <QJsonArray>
@@ -41,6 +44,60 @@ QPointF rotated(const QPointF &p, const QPointF &around, double degrees) {
     const double r = qDegreesToRadians(degrees);
     const QPointF d = p - around;
     return around + QPointF(d.x() * std::cos(r) - d.y() * std::sin(r), d.x() * std::sin(r) + d.y() * std::cos(r));
+}
+
+QJsonObject pipeToJson(const Pipe &p) {
+    return QJsonObject{
+        {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("name"), p.name},
+        {QStringLiteral("x1"), p.a.x()}, {QStringLiteral("y1"), p.a.y()},
+        {QStringLiteral("x2"), p.b.x()}, {QStringLiteral("y2"), p.b.y()},
+        {QStringLiteral("height"), p.height},
+    };
+}
+
+QJsonObject fixtureToJson(const Fixture &f) {
+    return QJsonObject{
+        {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
+        {QStringLiteral("mode"), f.mode}, {QStringLiteral("name"), f.name},
+        {QStringLiteral("pipe"), f.pipe}, {QStringLiteral("layer"), f.layer}, {QStringLiteral("gel"), f.gel},
+        {QStringLiteral("purpose"), f.purpose}, {QStringLiteral("color"), f.color},
+        {QStringLiteral("x"), f.pos.x()}, {QStringLiteral("y"), f.pos.y()}, {QStringLiteral("z"), f.z},
+        {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
+        {QStringLiteral("unit"), f.unit}, {QStringLiteral("universe"), f.universe},
+        {QStringLiteral("address"), f.address},
+    };
+}
+
+Pipe pipeFromJson(const QJsonObject &o) {
+    Pipe p;
+    p.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+    p.name = o.value(QStringLiteral("name")).toString();
+    p.a = QPointF(o.value(QStringLiteral("x1")).toDouble(), o.value(QStringLiteral("y1")).toDouble());
+    p.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
+    p.height = o.value(QStringLiteral("height")).toDouble(6000);
+    return p;
+}
+
+Fixture fixtureFromJson(const QJsonObject &o) {
+    Fixture f;
+    f.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+    f.type = o.value(QStringLiteral("type")).toString();
+    f.mode = o.value(QStringLiteral("mode")).toString();
+    f.name = o.value(QStringLiteral("name")).toString();
+    f.pipe = o.value(QStringLiteral("pipe")).toString();
+    f.layer = o.value(QStringLiteral("layer")).toString();
+    f.gel = o.value(QStringLiteral("gel")).toString();
+    f.purpose = o.value(QStringLiteral("purpose")).toString();
+    if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
+        f.color = c.name();
+    f.pos = QPointF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble());
+    f.z = o.value(QStringLiteral("z")).toDouble();
+    f.rotation = o.value(QStringLiteral("rotation")).toDouble();
+    f.fixtureId = o.value(QStringLiteral("fixtureId")).toInt();
+    f.unit = o.value(QStringLiteral("unit")).toInt();
+    f.universe = o.value(QStringLiteral("universe")).toInt(1);
+    f.address = o.value(QStringLiteral("address")).toInt();
+    return f;
 }
 } // namespace
 
@@ -538,6 +595,124 @@ void Plan::duplicateSelection() {
     commit();
 }
 
+namespace {
+constexpr auto kClipboardMime = "application/x-rigplan";
+}
+
+bool Plan::copySelection() {
+    QJsonArray pipes, fixtures;
+    QSet<QString> pipeIds;
+    for (const Pipe &p : std::as_const(m_pipes))
+        if (m_selection.contains(p.uuid)) {
+            pipes.append(pipeToJson(p));
+            pipeIds.insert(p.uuid);
+        }
+    for (const Fixture &f : std::as_const(m_fixtures))
+        if (m_selection.contains(f.uuid) || pipeIds.contains(f.pipe))
+            fixtures.append(fixtureToJson(f));
+    if (pipes.isEmpty() && fixtures.isEmpty())
+        return false;
+    const QByteArray data = QJsonDocument(QJsonObject{
+        {QStringLiteral("format"), QStringLiteral("rigplan-clipboard")},
+        {QStringLiteral("pipes"), pipes},
+        {QStringLiteral("fixtures"), fixtures},
+    }).toJson(QJsonDocument::Compact);
+    auto *mime = new QMimeData;
+    mime->setData(QString::fromLatin1(kClipboardMime), data);
+    mime->setText(QString::fromUtf8(data));
+    QGuiApplication::clipboard()->setMimeData(mime);
+    m_pastes = 0;
+    return true;
+}
+
+bool Plan::cutSelection() {
+    if (!copySelection())
+        return false;
+    deleteSelection();
+    // Pasting a cut puts it back where it was.
+    m_pastes = -1;
+    return true;
+}
+
+bool Plan::paste(const QVariant &at) {
+    const QMimeData *mime = QGuiApplication::clipboard()->mimeData();
+    if (!mime)
+        return false;
+    const QByteArray data = mime->hasFormat(QString::fromLatin1(kClipboardMime))
+        ? mime->data(QString::fromLatin1(kClipboardMime)) : mime->text().toUtf8();
+    const QJsonObject json = QJsonDocument::fromJson(data).object();
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("rigplan-clipboard"))
+        return false;
+
+    QList<Pipe> pipes;
+    QList<Fixture> fixtures;
+    for (const QJsonValue &v : json.value(QStringLiteral("pipes")).toArray())
+        pipes.append(pipeFromJson(v.toObject()));
+    QStringList missing;
+    for (const QJsonValue &v : json.value(QStringLiteral("fixtures")).toArray()) {
+        Fixture f = fixtureFromJson(v.toObject());
+        if (m_library && !m_library->type(f.type)) {
+            if (!missing.contains(f.type))
+                missing.append(f.type);
+            continue;
+        }
+        fixtures.append(f);
+    }
+    if (pipes.isEmpty() && fixtures.isEmpty()) {
+        if (!missing.isEmpty())
+            fail(tr("%1 is not in the library").arg(missing.join(QStringLiteral(", "))));
+        return false;
+    }
+
+    // Where it goes: centered on the point, or a step further for each paste.
+    QPointF offset;
+    if (at.isValid() && at.canConvert<QPointF>()) {
+        double x1 = 1e12, y1 = 1e12, x2 = -1e12, y2 = -1e12;
+        auto add = [&](const QPointF &p) {
+            x1 = std::min(x1, p.x()); y1 = std::min(y1, p.y());
+            x2 = std::max(x2, p.x()); y2 = std::max(y2, p.y());
+        };
+        for (const Pipe &p : std::as_const(pipes)) { add(p.a); add(p.b); }
+        for (const Fixture &f : std::as_const(fixtures))
+            add(f.pos);
+        offset = at.toPointF() - QPointF((x1 + x2) / 2, (y1 + y2) / 2);
+    } else {
+        ++m_pastes;
+        offset = QPointF(500, -500) * m_pastes;
+    }
+
+    checkpoint();
+    QHash<QString, QString> pipeCopies;
+    QStringList copies;
+    for (Pipe p : std::as_const(pipes)) {
+        const QString old = p.uuid;
+        p.uuid = newUuid();
+        p.a += offset;
+        p.b += offset;
+        pipeCopies.insert(old, p.uuid);
+        m_pipes.append(p);
+        copies.append(p.uuid);
+    }
+    for (Fixture f : std::as_const(fixtures)) {
+        f.uuid = newUuid();
+        f.pos += offset;
+        f.layer = m_currentLayer;
+        f.fixtureId = 0;
+        f.address = 0;
+        f.pipe = pipeCopies.value(f.pipe);
+        if (f.pipe.isEmpty())
+            attachToPipe(f, kSnap);
+        m_fixtures.append(f);
+        copies.append(f.uuid);
+    }
+    m_selection = copies;
+    emit selectionChanged();
+    commit();
+    if (!missing.isEmpty())
+        emit notice(tr("Left out, not in the library: %1").arg(missing.join(QStringLiteral(", "))));
+    return true;
+}
+
 void Plan::rotateSelection(double degrees) {
     if (m_selection.isEmpty())
         return;
@@ -1030,6 +1205,7 @@ void Plan::updateRows() {
     for (const Fixture *f : sorted) {
         const GdtfType *t = m_library ? m_library->type(f->type) : nullptr;
         const Pipe *p = pipe(f->pipe);
+        const Layer *l = layer(f->layer);
         const int size = footprint(*f);
         m_rows.append(QVariantMap{
             {QStringLiteral("uuid"), f->uuid},
@@ -1044,6 +1220,8 @@ void Plan::updateRows() {
             {QStringLiteral("end"), f->address > 0 ? f->address + size - 1 : 0},
             {QStringLiteral("pipe"), p ? p->name : QString()},
             {QStringLiteral("gel"), f->gel},
+            {QStringLiteral("layer"), l ? l->name : QString()},
+            {QStringLiteral("layerColor"), l ? l->color : QString()},
             {QStringLiteral("conflict"), m_conflicting.contains(f->uuid)},
             {QStringLiteral("selected"), m_selection.contains(f->uuid)},
         });
@@ -1055,23 +1233,9 @@ void Plan::updateRows() {
 QJsonObject Plan::toJson() const {
     QJsonArray pipes, fixtures;
     for (const Pipe &p : m_pipes)
-        pipes.append(QJsonObject{
-            {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("name"), p.name},
-            {QStringLiteral("x1"), p.a.x()}, {QStringLiteral("y1"), p.a.y()},
-            {QStringLiteral("x2"), p.b.x()}, {QStringLiteral("y2"), p.b.y()},
-            {QStringLiteral("height"), p.height},
-        });
+        pipes.append(pipeToJson(p));
     for (const Fixture &f : m_fixtures)
-        fixtures.append(QJsonObject{
-            {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
-            {QStringLiteral("mode"), f.mode}, {QStringLiteral("name"), f.name},
-            {QStringLiteral("pipe"), f.pipe}, {QStringLiteral("layer"), f.layer}, {QStringLiteral("gel"), f.gel},
-            {QStringLiteral("purpose"), f.purpose}, {QStringLiteral("color"), f.color},
-            {QStringLiteral("x"), f.pos.x()}, {QStringLiteral("y"), f.pos.y()}, {QStringLiteral("z"), f.z},
-            {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
-            {QStringLiteral("unit"), f.unit}, {QStringLiteral("universe"), f.universe},
-            {QStringLiteral("address"), f.address},
-        });
+        fixtures.append(fixtureToJson(f));
     QJsonArray layers;
     for (const Layer &l : m_layers)
         layers.append(QJsonObject{
@@ -1112,38 +1276,10 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_layers.append(l);
     }
     m_currentLayer = json.value(QStringLiteral("currentLayer")).toString();
-    for (const QJsonValue &v : json.value(QStringLiteral("pipes")).toArray()) {
-        const QJsonObject o = v.toObject();
-        Pipe p;
-        p.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
-        p.name = o.value(QStringLiteral("name")).toString();
-        p.a = QPointF(o.value(QStringLiteral("x1")).toDouble(), o.value(QStringLiteral("y1")).toDouble());
-        p.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
-        p.height = o.value(QStringLiteral("height")).toDouble(6000);
-        m_pipes.append(p);
-    }
-    for (const QJsonValue &v : json.value(QStringLiteral("fixtures")).toArray()) {
-        const QJsonObject o = v.toObject();
-        Fixture f;
-        f.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
-        f.type = o.value(QStringLiteral("type")).toString();
-        f.mode = o.value(QStringLiteral("mode")).toString();
-        f.name = o.value(QStringLiteral("name")).toString();
-        f.pipe = o.value(QStringLiteral("pipe")).toString();
-        f.layer = o.value(QStringLiteral("layer")).toString();
-        f.gel = o.value(QStringLiteral("gel")).toString();
-        f.purpose = o.value(QStringLiteral("purpose")).toString();
-        if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
-            f.color = c.name();
-        f.pos = QPointF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble());
-        f.z = o.value(QStringLiteral("z")).toDouble();
-        f.rotation = o.value(QStringLiteral("rotation")).toDouble();
-        f.fixtureId = o.value(QStringLiteral("fixtureId")).toInt();
-        f.unit = o.value(QStringLiteral("unit")).toInt();
-        f.universe = o.value(QStringLiteral("universe")).toInt(1);
-        f.address = o.value(QStringLiteral("address")).toInt();
-        m_fixtures.append(f);
-    }
+    for (const QJsonValue &v : json.value(QStringLiteral("pipes")).toArray())
+        m_pipes.append(pipeFromJson(v.toObject()));
+    for (const QJsonValue &v : json.value(QStringLiteral("fixtures")).toArray())
+        m_fixtures.append(fixtureFromJson(v.toObject()));
     ensureLayers();
     return true;
 }
@@ -1219,7 +1355,7 @@ bool Plan::exportCsv(const QString &path) {
             s = QLatin1Char('"') + s.replace(QStringLiteral("\""), QStringLiteral("\"\"")) + QLatin1Char('"');
         return s;
     };
-    QByteArray out = "Fixture ID,Unit,Name,Type,Mode,Channels,Universe,Address,Position,Gel,Purpose,X (mm),Y (mm),Z (mm)\n";
+    QByteArray out = "Fixture ID,Unit,Name,Type,Mode,Channels,Universe,Address,Position,Layer,Gel,Purpose,X (mm),Y (mm),Z (mm)\n";
     for (const QVariant &v : std::as_const(m_rows)) {
         const QVariantMap r = v.toMap();
         const Fixture *f = nullptr;
@@ -1235,7 +1371,7 @@ bool Plan::exportCsv(const QString &path) {
             QString::number(footprint(*f)),
             f->address > 0 ? QString::number(f->universe) : QString(),
             f->address > 0 ? QString::number(f->address) : QString(),
-            field(r.value(QStringLiteral("pipe")).toString()), field(f->gel), field(f->purpose),
+            field(r.value(QStringLiteral("pipe")).toString()), field(r.value(QStringLiteral("layer")).toString()), field(f->gel), field(f->purpose),
             QString::number(qRound(f->pos.x())), QString::number(qRound(f->pos.y())), QString::number(qRound(f->z)),
         };
         out += cells.join(QLatin1Char(',')).toUtf8() + '\n';

@@ -256,5 +256,8 @@
   "Lighting": "Lighting",
   "Layer %1": "Layer %1",
   "Layer color": "Layer color",
-  "The layer's color": "The layer's color"
+  "The layer's color": "The layer's color",
+  "Copy, cut": "Copy, cut",
+  "Paste under the pointer, in the current layer": "Paste under the pointer, in the current layer",
+  "Left out, not in the library: %1": "Left out, not in the library: %1"
 }

@@ -1,3 +1,4 @@
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -529,6 +530,48 @@ private slots:
         QCOMPARE(f.plan.currentLayer(), first);
         f.plan.deleteLayer(first); // never the last one
         QCOMPARE(f.plan.layerList().size(), 1);
+    }
+
+    void copiesCutsAndPastes() {
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-2000, 3000, 2000, 3000, 6000, "LX1");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", -1000, 3000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 1000, 3000);
+        f.plan.autoNumber(1);
+        f.plan.autoPatch(1, 1);
+        const QString other = f.plan.addLayer("Other");
+
+        // A pipe takes its fixtures along; copies are unnumbered, unpatched, in the current layer.
+        f.plan.select(pipe);
+        QVERIFY(f.plan.copySelection());
+        QVERIFY(f.plan.paste());
+        QCOMPARE(f.plan.pipeCount(), 2);
+        QCOMPARE(f.plan.fixtureCount(), 4);
+        QCOMPARE(f.plan.selection().size(), 3);
+        const Fixture &copy = f.plan.fixtures().at(2);
+        QCOMPARE(copy.fixtureId, 0);
+        QCOMPARE(copy.address, 0);
+        QCOMPARE(copy.layer, other);
+        QCOMPARE(copy.pipe, f.plan.pipes().at(1).uuid);
+        QCOMPARE(copy.pos, QPointF(-500, 2500));
+        QCOMPARE(f.plan.conflictCount(), 0);
+
+        // At a point: the group is centered on it.
+        QVERIFY(f.plan.paste(QPointF(0, 8000)));
+        QCOMPARE(f.plan.pipes().at(2).center(), QPointF(0, 8000));
+
+        // Cut, then paste back in place.
+        f.plan.select(f.plan.fixtures().at(0).uuid);
+        QVERIFY(f.plan.cutSelection());
+        QCOMPARE(f.plan.fixtureCount(), 5);
+        QVERIFY(f.plan.paste());
+        QCOMPARE(f.plan.fixtures().last().pos, QPointF(-1000, 3000));
+        QCOMPARE(f.plan.fixtures().last().pipe, pipe);
+
+        f.plan.clearSelection();
+        QVERIFY(!f.plan.copySelection());
+        QGuiApplication::clipboard()->setText("not a plan");
+        QVERIFY(!f.plan.paste());
     }
 
     void mvrRoundTrips() {
