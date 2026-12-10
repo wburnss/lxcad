@@ -129,6 +129,11 @@ double Tape::length() const {
     return QLineF(a, b).length();
 }
 
+double Tape::angle() const {
+    const double d = qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()));
+    return std::fmod(d + 360, 360);
+}
+
 Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(library) {
     ensureLayers();
     m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
@@ -862,6 +867,13 @@ void Plan::rotateSelection(double degrees) {
     for (Fixture &f : m_fixtures)
         if (m_selection.contains(f.uuid))
             f.rotation = std::fmod(f.rotation + degrees + 360, 360);
+    // A tape turns about its 0, which stays where it was laid.
+    for (Tape &t : m_tapes)
+        if (m_selection.contains(t.uuid)) {
+            const QPointF z = t.zero();
+            t.a = rotated(t.a, z, degrees);
+            t.b = rotated(t.b, z, degrees);
+        }
     commit();
 }
 
@@ -907,6 +919,11 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             t.layer = value.toString();
         } else if (key == QLatin1String("centered")) {
             t.centered = value.toBool();
+        } else if (key == QLatin1String("angle")) {
+            const double turn = std::remainder(value.toDouble() - t.angle(), 360.0);
+            const QPointF z = t.zero();
+            t.a = rotated(t.a, z, turn);
+            t.b = rotated(t.b, z, turn);
         } else if (key == QLatin1String("length") && value.toDouble() > 0) {
             // Keeps where its zero is and the way it runs.
             const double len = t.length();
@@ -1353,8 +1370,10 @@ void Plan::updateSelectionInfo() {
             count += f.pipe == p->uuid;
         info.insert(QStringLiteral("hung"), count);
     }
-    if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty())
+    if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty()) {
         info.insert(QStringLiteral("length"), qRound(tapes.first()->length()));
+        info.insert(QStringLiteral("angle"), qRound(tapes.first()->angle() * 10) / 10.0);
+    }
     if (!tapes.isEmpty() && fixtures.isEmpty() && pipes.isEmpty()) {
         const bool centered = tapes.first()->centered;
         if (std::all_of(tapes.cbegin(), tapes.cend(), [&](const Tape *t) { return t->centered == centered; }))

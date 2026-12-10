@@ -33,6 +33,10 @@ struct Tape {
     bool centered = false; // reads from 0 in its middle, out to both ends
 
     double length() const;
+    // Where its 0 is.
+    QPointF zero() const { return centered ? (a + b) / 2 : a; }
+    // The way it runs from its start, in degrees counter-clockwise from the +X axis.
+    double angle() const;
 };
 
 // A layer fixtures are put in, to show, hide or print them together.

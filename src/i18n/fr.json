@@ -298,5 +298,6 @@
   "Zero": "Zéro",
   "At the start": "Au début",
   "In the middle": "Au milieu",
-  "Drag it to move it; it prints with its layer.": "Glissez-le pour le déplacer ; il s'imprime avec son calque."
+  "Angle": "Angle",
+  "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.": "Glissez-le pour le déplacer ; R et Maj+R le tournent autour de son 0. Il s'imprime avec son calque."
 }

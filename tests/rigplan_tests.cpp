@@ -622,6 +622,20 @@ private slots:
         f.plan.setSelected("centered", false);
         QCOMPARE(f.plan.tapes().first().a, QPointF(-4000, 0));
         f.plan.setSelected("centered", true);
+        // Turned about its 0: the middle here, then the start.
+        f.plan.rotateSelection(90);
+        QCOMPARE(f.plan.tapes().first().zero(), QPointF(1000, 0));
+        QVERIFY(qAbs(f.plan.tapes().first().angle() - 90) < 1e-6);
+        QVERIFY(QLineF(f.plan.tapes().first().a, QPointF(1000, -5000)).length() < 1e-6);
+        f.plan.setSelected("angle", 0);
+        QVERIFY(QLineF(f.plan.tapes().first().a, QPointF(-4000, 0)).length() < 1e-6);
+        f.plan.setSelected("centered", false);
+        f.plan.setSelected("angle", 180);
+        QVERIFY(QLineF(f.plan.tapes().first().a, QPointF(-4000, 0)).length() < 1e-6);
+        QVERIFY(QLineF(f.plan.tapes().first().b, QPointF(-14000, 0)).length() < 1e-6);
+        QCOMPARE(f.plan.selectionInfo().value("angle").toDouble(), 180.0);
+        f.plan.setSelected("angle", 0);
+        f.plan.setSelected("centered", true);
         // Picked, boxed, moved, copied, deleted like the rest.
         f.plan.clearSelection();
         QCOMPARE(f.plan.itemAt(1000, 50, 100), tape);

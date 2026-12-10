@@ -340,14 +340,31 @@ Rectangle {
                     font.bold: true
                     font.pixelSize: 14
                 }
-                InspectorField {
+                RowLayout {
                     Layout.fillWidth: true
                     visible: inspector.info.tapes === 1
-                    label: qsTr("Length")
-                    suffix: "m"
-                    numeric: true
-                    value: inspector.meters(inspector.info.length)
-                    onCommitted: (t) => inspector.setMeters("length", t)
+                    spacing: 8
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Length")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.length)
+                        onCommitted: (t) => inspector.setMeters("length", t)
+                    }
+                    // Turned about its 0; R and Shift+R turn it by a quarter.
+                    InspectorField {
+                        objectName: "tapeAngle"
+                        Layout.fillWidth: true
+                        label: qsTr("Angle")
+                        suffix: "°"
+                        numeric: true
+                        value: inspector.info.angle === undefined ? "" : inspector.info.angle.toLocaleString(Qt.locale(), 'f', 0)
+                        onCommitted: (t) => {
+                            const n = inspector.parseNumber(t)
+                            if (!isNaN(n)) plan.setSelected("angle", n)
+                        }
+                    }
                 }
                 // Where 0 is: where it was started, or its middle.
                 ColumnLayout {
@@ -390,7 +407,7 @@ Rectangle {
                     wrapMode: Text.Wrap
                     font.pixelSize: 12
                     color: win.muted
-                    text: qsTr("Drag it to move it; it prints with its layer.")
+                    text: qsTr("Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.")
                 }
             }
 

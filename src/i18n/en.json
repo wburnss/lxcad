@@ -281,5 +281,6 @@
   "Zero": "Zero",
   "At the start": "At the start",
   "In the middle": "In the middle",
-  "Drag it to move it; it prints with its layer.": "Drag it to move it; it prints with its layer."
+  "Angle": "Angle",
+  "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.": "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer."
 }
