@@ -1084,6 +1084,62 @@ private slots:
         QVERIFY(f.library.type("mine.gdtf"));
     }
 
+    void mvrCarriesGroups() {
+        Fixture_ f;
+        const QString first = f.plan.currentLayer();
+        const QString floor = f.plan.addLayer("Floor");
+        f.plan.setCurrentLayer(first);
+        const QString pipe = f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -1000, 0);
+        const QString b = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -1000, 5000);
+        const QString loose = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 2000, 0);
+        f.plan.select(b);
+        f.plan.setSelected("layer", floor);
+        f.plan.select(pipe, false, true);
+        f.plan.select(a, true, true);
+        f.plan.select(b, true, true);
+        QVERIFY(f.plan.groupSelection());
+        const QString mvr = f.dir.path() + "/groups.mvr";
+        QVERIFY(f.plan.exportMvr(mvr));
+        const QString xml = QString::fromUtf8(Zip::read(mvr, "GeneralSceneDescription.xml"));
+        // One GroupObject a layer, under one name.
+        QCOMPARE(xml.count("<GroupObject "), 2);
+        QCOMPARE(xml.count("name=\"Group 1\""), 2);
+        // Read back, the two make one group again; the loose fixture stays loose.
+        Plan back(&f.library);
+        QVERIFY(back.importMvr(mvr));
+        back.select(b);
+        QCOMPARE(back.selection().size(), 3);
+        QVERIFY(back.selection().contains(pipe) && back.selection().contains(a));
+        QVERIFY(back.groupId(loose).isEmpty());
+
+        // Another program's scene: a group inside a group is one group; two
+        // groups that only share a name stay apart.
+        const QByteArray other = R"(<?xml version="1.0" encoding="UTF-8"?>
+<GeneralSceneDescription verMajor="1" verMinor="6" provider="other">
+  <Scene><Layers>
+    <Layer uuid="11111111-0000-0000-0000-000000000001" name="L1"><ChildList>
+      <GroupObject uuid="22222222-0000-0000-0000-000000000001" name="Side"><ChildList>
+        <Fixture uuid="33333333-0000-0000-0000-000000000001" name="A"><GDTFSpec>Acme@Probe@1.gdtf</GDTFSpec><GDTFMode>Basic</GDTFMode></Fixture>
+        <GroupObject uuid="22222222-0000-0000-0000-000000000002" name="Inner"><ChildList>
+          <Fixture uuid="33333333-0000-0000-0000-000000000002" name="B"><GDTFSpec>Acme@Probe@1.gdtf</GDTFSpec><GDTFMode>Basic</GDTFMode></Fixture>
+        </ChildList></GroupObject>
+      </ChildList></GroupObject>
+      <GroupObject uuid="22222222-0000-0000-0000-000000000003" name="Side"><ChildList>
+        <Fixture uuid="33333333-0000-0000-0000-000000000003" name="C"><GDTFSpec>Acme@Probe@1.gdtf</GDTFSpec><GDTFMode>Basic</GDTFMode></Fixture>
+      </ChildList></GroupObject>
+    </ChildList></Layer>
+  </Layers></Scene>
+</GeneralSceneDescription>)";
+        const QString otherPath = f.dir.path() + "/other.mvr";
+        QVERIFY(Zip::write(otherPath, {{"GeneralSceneDescription.xml", other}}));
+        Plan third(&f.library);
+        QVERIFY(third.importMvr(otherPath));
+        QCOMPARE(third.groupId("33333333-0000-0000-0000-000000000001"), QString("22222222-0000-0000-0000-000000000001"));
+        QCOMPARE(third.groupId("33333333-0000-0000-0000-000000000002"), QString("22222222-0000-0000-0000-000000000001"));
+        QCOMPARE(third.groupId("33333333-0000-0000-0000-000000000003"), QString("22222222-0000-0000-0000-000000000003"));
+    }
+
     void mvrRoundTrips() {
         Fixture_ f;
         f.plan.addPipe(-4000, 5000, 4000, 5000, 7200, "LX3");

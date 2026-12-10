@@ -382,5 +382,6 @@
   "Part of it is grouped.": "Une partie est groupée.",
   "Pick one thing out of its group": "Prendre un seul élément de son groupe",
   "Put the labels back": "Remettre les étiquettes en place",
-  "Ungroup": "Dégrouper"
+  "Ungroup": "Dégrouper",
+  "Group %1": "Groupe %1"
 }

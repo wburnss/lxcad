@@ -212,6 +212,11 @@ struct Reader {
     QList<Pipe> pipes;
     QList<Fixture> fixtures;
     QString layer; // the uuid of the layer being read
+    QString group; // the outermost GroupObject being read, if any
+    // Rig Plan writes one GroupObject per layer a group has things in, under
+    // one name: read back from its own files, they are one group again.
+    bool joinGroupsByName = false;
+    QHash<QString, QString> groupByName;
     int skipped = 0;
     QStringList missingTypes;
 
@@ -266,7 +271,20 @@ struct Reader {
                 readTruss(e, here);
             else if (tag != QLatin1String("GroupObject"))
                 ++skipped;
-            visit(e.firstChildElement(QStringLiteral("ChildList")), tag == QLatin1String("GroupObject") ? here : here);
+            // What a group holds goes in one group; a group inside it is part of it.
+            const QString outer = group;
+            if (tag == QLatin1String("GroupObject") && group.isEmpty()) {
+                group = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+                const QString name = e.attribute(QStringLiteral("name"));
+                if (joinGroupsByName && !name.isEmpty()) {
+                    if (groupByName.contains(name))
+                        group = groupByName.value(name);
+                    else
+                        groupByName.insert(name, group);
+                }
+            }
+            visit(e.firstChildElement(QStringLiteral("ChildList")), here);
+            group = outer;
         }
     }
 
@@ -312,6 +330,7 @@ struct Reader {
         if (f.name.isEmpty() && library)
             if (const GdtfType *t = library->type(f.type))
                 f.name = t->shortName.isEmpty() ? t->name : t->shortName;
+        f.group = group;
         fixtures.append(f);
     }
 
@@ -339,6 +358,7 @@ struct Reader {
                 p.truss = truss->id;
                 p.corner = m.captured(2).toDouble();
                 p.ways = m.captured(3).toInt();
+                p.group = group;
                 pipes.append(p);
                 return;
             }
@@ -385,6 +405,7 @@ struct Reader {
             p.height = std::min(p.height, double(at.point(QVector3D((local.min.x() + local.max.x()) / 2,
                                                                     (local.min.y() + local.max.y()) / 2, local.min.z())).z()));
         }
+        p.group = group;
         pipes.append(p);
     }
 
@@ -397,7 +418,7 @@ struct Reader {
                 for (int j = i + 1; j < pipes.size() && !merged; ++j) {
                     Pipe &a = pipes[i];
                     const Pipe &b = pipes[j];
-                    if (a.layer != b.layer || a.truss != b.truss || a.isCorner() || b.isCorner()
+                    if (a.layer != b.layer || a.truss != b.truss || a.group != b.group || a.isCorner() || b.isCorner()
                         || std::abs(a.height - b.height) > 100)
                         continue;
                     const QLineF la(a.a, a.b), lb(b.a, b.b);
@@ -449,12 +470,26 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
 
     const auto escape = [](const QString &s) { return s.toHtmlEscaped(); };
     QHash<QString, QString> models;
+    // Groups are numbered as they first come, and keep their uuid in the
+    // first layer they have things in.
+    QStringList groupOrder;
+    QSet<QString> groupWritten;
+    auto noteGroup = [&groupOrder](const QString &g) {
+        if (!g.isEmpty() && !groupOrder.contains(g))
+            groupOrder.append(g);
+    };
+    for (const Pipe &p : plan.pipes()) noteGroup(p.group);
+    for (const Fixture &f : plan.fixtures()) noteGroup(f.group);
     for (const Layer &layer : plan.layerList()) {
         xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"%2\">\n        <ChildList>\n").arg(layer.uuid, escape(layer.name));
+        // What goes in a group is written into it, at the end of the layer.
+        QString loose;
+        QHash<QString, QString> grouped;
         for (const Pipe &p : plan.pipes()) {
             const int length = qRound(p.length());
             if (p.layer != layer.uuid || length <= 0)
                 continue;
+            QString &xml = p.group.isEmpty() ? loose : grouped[p.group];
             const TrussModel *truss = TrussModel::find(p.truss);
             if (truss && p.isCorner()) {
                 // A corner: its block at the node, then a box down each leg. The block's
@@ -508,6 +543,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)
                 continue;
+            QString &xml = f.group.isEmpty() ? loose : grouped[f.group];
             const double r = qDegreesToRadians(f.rotation);
             const float c = float(std::cos(r)), s = float(std::sin(r));
             xml += QStringLiteral("          <Fixture uuid=\"%1\" name=\"%2\">\n").arg(f.uuid, escape(f.name));
@@ -525,6 +561,25 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             xml += QStringLiteral("          </Fixture>\n");
             if (!specs.contains(f.type))
                 specs.append(f.type);
+        }
+        xml += loose;
+        for (const QString &g : std::as_const(groupOrder)) {
+            if (!grouped.contains(g))
+                continue;
+            // A group in several layers: the same name in each, a uuid of its own in the others.
+            const QString uuid = groupWritten.contains(g)
+                                     ? QUuid::createUuidV5(QUuid::fromString(g), layer.uuid).toString(QUuid::WithoutBraces)
+                                     : g;
+            groupWritten.insert(g);
+            // Its members, four spaces further in.
+            QString members;
+            for (const QString &line : grouped.value(g).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+                members += QStringLiteral("    ") + line + QLatin1Char('\n');
+            xml += QStringLiteral("          <GroupObject uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <ChildList>\n")
+                       .arg(uuid, escape(Plan::tr("Group %1").arg(groupOrder.indexOf(g) + 1)),
+                            formatPlacement({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}));
+            xml += members;
+            xml += QStringLiteral("            </ChildList>\n          </GroupObject>\n");
         }
         xml += QStringLiteral("        </ChildList>\n      </Layer>\n");
     }
@@ -561,7 +616,8 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
             *error = Plan::tr("The file has no scene");
         return false;
     }
-    Reader reader{plan, path, {}, {}, {}, {}, {}, 0, {}};
+    Reader reader{plan, path, {}, {}, {}, {}, {}, {}, false, {}, 0, {}};
+    reader.joinGroupsByName = doc.documentElement().attribute(QStringLiteral("provider")) == QLatin1String("rigplan");
     QList<Layer> planLayers;
     const QDomElement aux = scene.firstChildElement(QStringLiteral("AUXData"));
     for (QDomElement s = aux.firstChildElement(QStringLiteral("Symdef")); !s.isNull(); s = s.nextSiblingElement(QStringLiteral("Symdef")))
