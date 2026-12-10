@@ -322,5 +322,8 @@
   "rectangle %1 × %2": "rectangulaire %1 × %2",
   "square %1": "carrée %1",
   "triangle %1": "triangulaire %1",
-  "tube ø %1": "tube ø %1"
+  "tube ø %1": "tube ø %1",
+  "Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop": "Clique pour poser un élément · il s'aimante au bout de la même structure · R le tourne · Maj sans aimant · Échap pour sortir",
+  "Section": "Élément",
+  "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops": "Avec une structure choisie sous le plan : la poser élément par élément, aimantés à ses bouts ; R tourne l'élément, Échap arrête"
 }

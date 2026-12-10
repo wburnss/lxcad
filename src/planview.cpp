@@ -7,6 +7,8 @@
 
 #include "library.h"
 #include "planrenderer.h"
+#include "plan.h"
+#include "truss.h"
 
 PlanView::PlanView(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
@@ -125,11 +127,28 @@ void PlanView::paint(QPainter *painter) {
         PlanRenderer::paintSymbol(*painter, type, t.map(at), m_pxPerMeter, 0, ghostFill, ink, 1.5);
     }
     if (m_pipePreview) {
-        QPen pen(m_accent, std::max(3.0, 0.05 * m_pxPerMeter));
-        pen.setCapStyle(Qt::FlatCap);
-        painter->setPen(pen);
         const QPointF a = t.map(m_pipeFrom), b = t.map(m_pipeTo);
-        painter->drawLine(a, b);
+        if (const TrussModel *truss = TrussModel::find(m_pipeTruss)) {
+            Pipe section;
+            section.a = m_pipeFrom;
+            section.b = m_pipeTo;
+            section.truss = m_pipeTruss;
+            section.parts = {section.length()};
+            PlanStyle style;
+            PlanRenderer::paintTruss(*painter, t, section, *truss, m_accent, style, m_pxPerMeter);
+            // Where it bolts on.
+            if (m_pipeSnapped) {
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(m_accent);
+                painter->drawEllipse(a, 5, 5);
+                painter->setBrush(Qt::NoBrush);
+            }
+        } else {
+            QPen pen(m_accent, std::max(3.0, 0.05 * m_pxPerMeter));
+            pen.setCapStyle(Qt::FlatCap);
+            painter->setPen(pen);
+            painter->drawLine(a, b);
+        }
         painter->setPen(m_accent);
         QFont font = painter->font();
         font.setPixelSize(13);

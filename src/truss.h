@@ -30,11 +30,14 @@ struct TrussModel {
     QList<Section> split(double length, double *built = nullptr) const;
     // The tube centres across the run (y) and up from the bottom (z), mm.
     QList<QPair<double, double>> chords() const;
+    // The pieces of a run: `parts` when they were laid one by one and still
+    // add up to it, else split().
+    QList<Section> pieces(double length, const QList<double> &parts, double *built = nullptr) const;
     // Where the pieces of a run of `length` meet, ends included, mm along it.
-    QList<double> joints(double length) const;
+    QList<double> joints(double length, const QList<double> &parts = {}) const;
     // The diagonals of its side faces, for 3D: segments in mm, x along the
     // run from its start, y across, z up from the trim.
-    QList<QPair<QVector3D, QVector3D>> braces(double length) const;
+    QList<QPair<QVector3D, QVector3D>> braces(double length, const QList<double> &parts = {}) const;
 
     static const QList<TrussModel> &catalogue();
     static const TrussModel *find(const QString &id);

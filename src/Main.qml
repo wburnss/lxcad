@@ -34,6 +34,12 @@ ApplicationWindow {
     property string tool: "select"
     property string placeType: libraryPane.currentFileName
     property string placeMode: libraryPane.currentMode
+    // Drawing truss: the series and the length of the section laid at each click,
+    // and which way a free section points (degrees, R turns it).
+    property string drawTruss: ""
+    property real drawLength: 0
+    property real drawAngle: 0
+    readonly property bool assembling: tool === "pipe" && drawTruss !== ""
     // Single-key shortcuts stay off while a field has the keyboard or a dialog is up.
     readonly property bool typing: (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition"))
                                    || shareDialog.opened || numberDialog.opened || patchDialog.opened || quitDialog.opened
@@ -83,7 +89,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"; enabled: !win.typing
         onActivated: {
-            if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false }
+            if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; planView.pipeTruss = "" }
             else plan.clearSelection()
         }
     }
@@ -102,6 +108,12 @@ ApplicationWindow {
     Connections {
         target: backend
         function onTurnReleased() {
+            // While assembling, R turns the section about to be laid.
+            if (win.assembling && !planArea.turned) {
+                win.drawAngle = (win.drawAngle + 90) % 360
+                planArea.showSection(planArea.pointerX, planArea.pointerY, false)
+                return
+            }
             if (planArea.turned) plan.endTurn()
             else if (!win.typing) plan.rotateSelection(90)
             planArea.turned = false
@@ -295,6 +307,25 @@ ApplicationWindow {
                                 return p
                             }
 
+                            // The truss section under the pointer: on the end of one of the same series
+                            // when it is near, else free on a 5 cm grid (Shift: no magnet, no grid).
+                            function sectionAt(x, y, free) {
+                                let p = planView.toPlan(x, y)
+                                if (!free) p = planView.snapped(p.x, p.y, 50)
+                                return plan.trussSnap(p.x, p.y, win.drawTruss, win.drawLength, win.drawAngle,
+                                                      free ? 0 : 30 * 1000 / planView.pxPerMeter)
+                            }
+                            function showSection(x, y, free) {
+                                if (!win.assembling || !pointerInside) { planView.pipePreview = false; return }
+                                const s = sectionAt(x, y, free)
+                                planView.pipeTruss = win.drawTruss
+                                planView.pipeFrom = Qt.point(s.x1, s.y1)
+                                planView.pipeTo = Qt.point(s.x2, s.y2)
+                                planView.pipeSnapped = s.pipe !== ""
+                                planView.pipePreview = true
+                            }
+                            onExited: if (win.assembling) planView.pipePreview = false
+
                             onPressed: (mouse) => {
                                 pressAt = Qt.point(mouse.x, mouse.y)
                                 pressOrigin = pressAt
@@ -303,6 +334,14 @@ ApplicationWindow {
                                 if (mouse.button !== Qt.LeftButton) { panning = true; return }
                                 if (win.tool === "place") {
                                     plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
+                                    return
+                                }
+                                // Truss goes down a section a click, bolted onto what is there.
+                                if (win.assembling) {
+                                    const s = sectionAt(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                    plan.addTrussSection(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.pipe, s.end)
+                                    win.drawAngle = s.angle
+                                    showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     return
                                 }
                                 // Pipes and tapes are drawn the same way: a click at each end.
@@ -341,6 +380,10 @@ ApplicationWindow {
                                 if (panning) {
                                     planView.panBy(mouse.x - pressAt.x, mouse.y - pressAt.y)
                                     pressAt = Qt.point(mouse.x, mouse.y)
+                                    return
+                                }
+                                if (win.assembling) {
+                                    showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     return
                                 }
                                 if ((win.tool === "pipe" || win.tool === "tape") && pipeStarted) {
@@ -465,13 +508,96 @@ ApplicationWindow {
                                 id: toolHint
                                 anchors.centerIn: parent
                                 color: theme.accentForeground
-                                text: win.tool === "pipe"
+                                text: win.assembling
+                                      ? qsTr("Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop")
+                                      : win.tool === "pipe"
                                       ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
                                                               : qsTr("Click where the pipe starts · Esc to stop"))
                                       : win.tool === "tape"
                                       ? (planArea.pipeStarted ? qsTr("Click where the tape ends · Shift for any angle · Esc to stop")
                                                               : qsTr("Click where the tape starts, from 0 · Shift to place it freely · Esc to stop"))
                                       : qsTr("Click to hang a %1 · Esc to stop").arg(libraryPane.currentLabel)
+                            }
+                        }
+
+                        // Drawing: a plain pipe, or truss laid a section at a time.
+                        Rectangle {
+                            id: drawPanel
+                            objectName: "drawPanel"
+                            visible: win.tool === "pipe"
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            width: 300
+                            height: drawColumn.implicitHeight + 20
+                            radius: Math.min(6, theme.radius)
+                            color: win.panel
+                            border.color: win.line
+                            // Clicks here stay here.
+                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                            ColumnLayout {
+                                id: drawColumn
+                                x: 10
+                                y: 10
+                                width: parent.width - 20
+                                spacing: 6
+                                Label { text: qsTr("Structure"); font.pixelSize: 11; color: win.muted }
+                                ComboBox {
+                                    id: drawTrussCombo
+                                    objectName: "drawTrussCombo"
+                                    Layout.fillWidth: true
+                                    implicitHeight: 40
+                                    topInset: 0
+                                    bottomInset: 0
+                                    focusPolicy: Qt.NoFocus
+                                    Material.roundedScale: theme.radius
+                                    font.pixelSize: 12
+                                    readonly property var models: [{ id: "", label: qsTr("Pipe ø 48"), detail: "" }].concat(plan.trussModels())
+                                    model: models.map(m => m.detail ? m.label + "  ·  " + m.detail : m.label)
+                                    currentIndex: models.findIndex(m => m.id === win.drawTruss)
+                                    displayText: currentIndex < 0 ? "" : models[currentIndex].label
+                                    onActivated: (i) => {
+                                        win.drawTruss = models[i].id
+                                        const lengths = plan.trussLengths(win.drawTruss).map(l => l.length)
+                                        // The same length when the series has it, else 3 m, else its longest.
+                                        if (lengths.indexOf(win.drawLength) < 0)
+                                            win.drawLength = lengths.indexOf(3000) >= 0 ? 3000 : (lengths.length ? lengths[lengths.length - 1] : 0)
+                                        planArea.pipeStarted = false
+                                        if (!win.assembling) { planView.pipePreview = false; planView.pipeTruss = "" }
+                                    }
+                                }
+                                Label {
+                                    visible: win.drawTruss !== ""
+                                    text: qsTr("Section")
+                                    font.pixelSize: 11
+                                    color: win.muted
+                                }
+                                Flow {
+                                    visible: win.drawTruss !== ""
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Repeater {
+                                        model: plan.trussLengths(win.drawTruss)
+                                        Button {
+                                            required property var modelData
+                                            readonly property bool on: Math.abs(modelData.length - win.drawLength) < 1
+                                            objectName: "section" + Math.round(modelData.length)
+                                            // "0,742 m", "2,5 m", "3 m"
+                                            text: Number(modelData.length / 1000).toLocaleString(Qt.locale(), "f", 3).replace(/0+$/, "").replace(/[.,]$/, "") + " m"
+                                            highlighted: on
+                                            flat: !on
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            implicitHeight: 32
+                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                            topInset: 0
+                                            bottomInset: 0
+                                            Material.roundedScale: theme.radius
+                                            Material.foreground: on ? theme.accentForeground : theme.foreground
+                                            onClicked: win.drawLength = modelData.length
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -801,6 +927,7 @@ ApplicationWindow {
                     { keys: qsTr("Right click"), action: qsTr("Copy, cut, paste here, duplicate, delete") },
                     { keys: "Space", action: qsTr("Hang the chosen fixture type under the pointer") },
                     { keys: "P", action: qsTr("Draw a pipe") },
+                    { keys: "P", action: qsTr("With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops") },
                     { keys: "M", action: qsTr("Lay a measuring tape") },
                     { keys: "Esc", action: qsTr("Back to selecting") },
                     { keys: "Del", action: qsTr("Delete") },

@@ -76,10 +76,7 @@ QColor tint(const QColor &c) {
                             c.blueF() + (1 - c.blueF()) * k);
 }
 
-namespace {
 
-// A truss seen from above: its chords, the diagonals of its faces, and a
-// plate across at each joint between the maker's straight lengths.
 void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const TrussModel &truss, const QColor &ink,
                 const PlanStyle &style, double pxPerMeter) {
     const double len = p.length();
@@ -108,7 +105,7 @@ void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const Tru
         painter.drawLine(at(0, y), at(len, y));
 
     // The pieces it is built from, or the whole run when the lengths don't add up.
-    const QList<double> joints = truss.joints(len);
+    const QList<double> joints = truss.joints(len, p.parts);
 
     // The diagonals, once they are big enough to tell apart.
     QPen bracePen(ink, std::max(style.lineWidth * 0.8, chordPx * 0.5));
@@ -148,6 +145,9 @@ void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const Tru
             painter.drawLine(at(s, -half), at(s, half));
     }
 }
+
+
+namespace {
 
 double niceStep(double pxPerMeter) {
     for (double step : {0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0})
@@ -278,7 +278,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
         const TrussModel *truss = TrussModel::find(p.truss);
         if (truss && truss->shape != TrussModel::Tube) {
-            paintTruss(painter, t, p, *truss, ink, style, pxPerMeter);
+            PlanRenderer::paintTruss(painter, t, p, *truss, ink, style, pxPerMeter);
         } else {
             QPen pen(ink, std::max(style.lineWidth * 3, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter));
             pen.setCapStyle(Qt::FlatCap);

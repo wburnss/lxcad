@@ -22,6 +22,7 @@ struct Pipe {
     double height = 6000;
     QString layer;  // the layer it is in
     QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
+    QList<double> parts; // the truss lengths it was laid from, in order from a; empty: worked out
 
     QPointF center() const { return (a + b) / 2; }
     double length() const;
@@ -167,6 +168,16 @@ public:
     Q_INVOKABLE QVariantList trussModels() const;
     // "2 × 3 m, 1 × 0.5 m": straight lengths in mm, each with how many.
     static QString describeParts(const QMap<int, int> &counts);
+    // A series' straight lengths: [{ length, weight }].
+    Q_INVOKABLE QVariantList trussLengths(const QString &id) const;
+    // Where a section of `length` goes with the pointer at (x, y): on the end
+    // of a truss of the same series when it is that close, else centred on the
+    // pointer at `angle`. { x1, y1, x2, y2, angle, pipe, end } (pipe empty when free).
+    Q_INVOKABLE QVariantMap trussSnap(double x, double y, const QString &id, double length, double angle,
+                                      double tolerance) const;
+    // Lays a section there: onto the end of `pipe` when given, else as a new truss.
+    Q_INVOKABLE QString addTrussSection(double x1, double y1, double x2, double y2, const QString &id,
+                                        const QString &pipe = QString(), const QString &end = QString());
 
     // Editing. Positions are in millimetres.
     Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());

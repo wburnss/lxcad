@@ -56,6 +56,12 @@ QJsonObject pipeToJson(const Pipe &p) {
         {QStringLiteral("x2"), p.b.x()}, {QStringLiteral("y2"), p.b.y()},
         {QStringLiteral("height"), p.height}, {QStringLiteral("layer"), p.layer},
         {QStringLiteral("truss"), p.truss},
+        {QStringLiteral("parts"), [&] {
+             QJsonArray parts;
+             for (double l : p.parts)
+                 parts.append(l);
+             return parts;
+         }()},
     };
 }
 
@@ -99,8 +105,12 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
     p.height = o.value(QStringLiteral("height")).toDouble(6000);
     p.layer = o.value(QStringLiteral("layer")).toString();
-    if (TrussModel::find(o.value(QStringLiteral("truss")).toString()))
+    if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
         p.truss = o.value(QStringLiteral("truss")).toString();
+        for (const QJsonValue &v : o.value(QStringLiteral("parts")).toArray())
+            if (v.toDouble() > 0)
+                p.parts.append(v.toDouble());
+    }
     return p;
 }
 
@@ -307,7 +317,7 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
              if (!truss)
                  return out;
              const double len = p.length();
-             for (const auto &[from, to] : truss->braces(len)) {
+             for (const auto &[from, to] : truss->braces(len, p.parts)) {
                  const QVector3D a(from.x() - float(len / 2), from.z(), from.y()), b(to.x() - float(len / 2), to.z(), to.y());
                  const QVector3D d = b - a;
                  out.append(QVariantMap{
@@ -337,6 +347,95 @@ QVariantList Plan::trussModels() const {
                                {QStringLiteral("detail"), shape}});
     }
     return out;
+}
+
+QVariantList Plan::trussLengths(const QString &id) const {
+    QVariantList out;
+    if (const TrussModel *t = TrussModel::find(id))
+        for (const TrussModel::Section &s : t->sections)
+            out.append(QVariantMap{{QStringLiteral("length"), s.length}, {QStringLiteral("weight"), s.weight}});
+    return out;
+}
+
+QVariantMap Plan::trussSnap(double x, double y, const QString &id, double length, double angle, double tolerance) const {
+    const QPointF at(x, y);
+    double best = tolerance;
+    QVariantMap out;
+    auto result = [](QPointF a, QPointF b, const QString &pipe, const QString &end) {
+        return QVariantMap{{QStringLiteral("x1"), a.x()}, {QStringLiteral("y1"), a.y()},
+                           {QStringLiteral("x2"), b.x()}, {QStringLiteral("y2"), b.y()},
+                           {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()))},
+                           {QStringLiteral("pipe"), pipe}, {QStringLiteral("end"), end}};
+    };
+    // Onto an end of the same series, carrying on its line: where the pointer
+    // is over the place the section would take.
+    for (const Pipe &p : m_pipes) {
+        const double len = p.length();
+        if (p.truss != id || !isVisible(p) || len <= 0)
+            continue;
+        const QPointF u = (p.b - p.a) / len;
+        const struct { QPointF from; QPointF out; const char *end; } ends[2] = {{p.a, -u, "a"}, {p.b, u, "b"}};
+        for (const auto &e : ends) {
+            const QPointF to = e.from + e.out * length;
+            const double d = distanceToSegment(at, e.from, to, nullptr);
+            if (d <= best) {
+                best = d;
+                out = result(e.from, to, p.uuid, QString::fromLatin1(e.end));
+            }
+        }
+    }
+    if (!out.isEmpty())
+        return out;
+    const double r = qDegreesToRadians(angle);
+    const QPointF half(std::cos(r) * length / 2, std::sin(r) * length / 2);
+    return result(at - half, at + half, QString(), QString());
+}
+
+QString Plan::addTrussSection(double x1, double y1, double x2, double y2, const QString &id, const QString &pipe,
+                              const QString &end) {
+    const TrussModel *truss = TrussModel::find(id);
+    const QPointF a(x1, y1), b(x2, y2);
+    const double length = QLineF(a, b).length();
+    if (!truss || length <= 0)
+        return {};
+    for (Pipe &p : m_pipes) {
+        if (p.uuid != pipe || p.truss != id)
+            continue;
+        checkpoint();
+        // What it was made of so far, then the new piece at its end.
+        if (p.parts.isEmpty()) {
+            for (const TrussModel::Section &s : truss->pieces(p.length(), {}))
+                p.parts.append(s.length);
+            if (p.parts.isEmpty())
+                p.parts.append(p.length());
+        }
+        if (end == QLatin1String("a")) {
+            p.a = b;
+            p.parts.prepend(length);
+        } else {
+            p.b = b;
+            p.parts.append(length);
+        }
+        m_selection = {p.uuid};
+        emit selectionChanged();
+        commit();
+        return p.uuid;
+    }
+    checkpoint();
+    Pipe p;
+    p.uuid = newUuid();
+    p.a = a;
+    p.b = b;
+    p.height = 6000;
+    p.name = tr("LX %1").arg(m_pipes.size() + 1);
+    p.layer = m_currentLayer;
+    p.truss = id;
+    p.parts = {length};
+    m_pipes.append(p);
+    m_selection = {p.uuid};
+    emit selectionChanged();
+    commit();
+    return p.uuid;
 }
 
 QString Plan::describeParts(const QMap<int, int> &counts) {
@@ -1052,6 +1151,7 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
                 p.layer = value.toString();
         } else if (key == QLatin1String("truss")) {
             p.truss = TrussModel::find(value.toString()) ? value.toString() : QString();
+            p.parts.clear();
         } else if (key == QLatin1String("height")) {
             p.height = value.toDouble();
             for (Fixture &f : m_fixtures)
@@ -1065,6 +1165,7 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             const double half = value.toDouble() / 2;
             p.a = c - dir * half;
             p.b = c + dir * half;
+            p.parts.clear();
         } else if ((key == QLatin1String("x") || key == QLatin1String("y")) && m_selection.size() == 1) {
             const QPointF c = p.center();
             const QPointF d = key == QLatin1String("x") ? QPointF(value.toDouble() - c.x(), 0) : QPointF(0, value.toDouble() - c.y());
@@ -1441,7 +1542,7 @@ void Plan::updateSelectionInfo() {
                 continue;
             any = true;
             double built = 0;
-            const QList<TrussModel::Section> parts = model->split(p->length(), &built);
+            const QList<TrussModel::Section> parts = model->pieces(p->length(), p->parts, &built);
             if (parts.isEmpty())
                 missing += p->length() - built;
             for (const TrussModel::Section &s : parts) {

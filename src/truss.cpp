@@ -151,9 +151,28 @@ QList<TrussModel::Section> TrussModel::split(double length, double *built) const
     return {};
 }
 
-QList<double> TrussModel::joints(double length) const {
+QList<TrussModel::Section> TrussModel::pieces(double length, const QList<double> &parts, double *built) const {
+    double sum = 0;
+    for (double p : parts)
+        sum += p;
+    if (parts.isEmpty() || std::abs(sum - length) > 5)
+        return split(length, built);
+    if (built)
+        *built = sum;
+    QList<Section> out;
+    for (double p : parts) {
+        Section s{p, 0};
+        for (const Section &known : sections)
+            if (std::abs(known.length - p) < 1)
+                s.weight = known.weight;
+        out.append(s);
+    }
+    return out;
+}
+
+QList<double> TrussModel::joints(double length, const QList<double> &parts) const {
     QList<double> out = {0};
-    for (const Section &s : split(length))
+    for (const Section &s : pieces(length, parts))
         out.append(out.last() + s.length);
     if (out.size() < 2)
         out.append(length);
@@ -161,12 +180,12 @@ QList<double> TrussModel::joints(double length) const {
     return out;
 }
 
-QList<QPair<QVector3D, QVector3D>> TrussModel::braces(double length) const {
+QList<QPair<QVector3D, QVector3D>> TrussModel::braces(double length, const QList<double> &parts) const {
     QList<QPair<QVector3D, QVector3D>> out;
     if (shape == Tube || length <= 0)
         return out;
     const double y = std::max(0.0, width - chord) / 2, z0 = chord / 2, z1 = z0 + std::max(0.0, height - chord);
-    const QList<double> at = joints(length);
+    const QList<double> at = joints(length, parts);
     const double pitch = shape == Ladder ? std::max(250.0, width) : std::max(150.0, height);
     for (int i = 0; i + 1 < at.size(); ++i) {
         const int panels = std::max(1, int(std::lround((at[i + 1] - at[i]) / pitch)));

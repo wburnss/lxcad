@@ -28,6 +28,10 @@ class PlanView : public QQuickPaintedItem {
     Q_PROPERTY(bool pipePreview MEMBER m_pipePreview NOTIFY overlayChanged)
     Q_PROPERTY(QPointF pipeFrom MEMBER m_pipeFrom NOTIFY overlayChanged)
     Q_PROPERTY(QPointF pipeTo MEMBER m_pipeTo NOTIFY overlayChanged)
+    // The truss series the preview is a section of, drawn as it will be laid.
+    Q_PROPERTY(QString pipeTruss MEMBER m_pipeTruss NOTIFY overlayChanged)
+    // It meets the end of a truss already there.
+    Q_PROPERTY(bool pipeSnapped MEMBER m_pipeSnapped NOTIFY overlayChanged)
     // A selection rectangle, in window pixels.
     Q_PROPERTY(QRectF band MEMBER m_band NOTIFY overlayChanged)
 
@@ -72,5 +76,7 @@ private:
     QPointF m_ghostAt;
     bool m_pipePreview = false;
     QPointF m_pipeFrom, m_pipeTo;
+    QString m_pipeTruss;
+    bool m_pipeSnapped = false;
     QRectF m_band;
 };

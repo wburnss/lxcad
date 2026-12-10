@@ -304,5 +304,8 @@
   "rectangle %1 × %2": "rectangle %1 × %2",
   "square %1": "square %1",
   "triangle %1": "triangle %1",
-  "tube ø %1": "tube ø %1"
+  "tube ø %1": "tube ø %1",
+  "Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop": "Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop",
+  "Section": "Section",
+  "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops": "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops"
 }

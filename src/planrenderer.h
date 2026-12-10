@@ -29,7 +29,15 @@ struct PlanStyle {
     bool showPatch = true;
 };
 
+struct Pipe;
+struct TrussModel;
+
 namespace PlanRenderer {
+
+// A truss seen from above: its chords, the diagonals of its faces, and a
+// plate across at each joint between the straight lengths it is built from.
+void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const TrussModel &truss, const QColor &ink,
+                const PlanStyle &style, double pxPerMeter);
 
 // Plan millimetres to device pixels, with `pxPerMeter` and the plan point
 // `center` in the middle of `viewport`. Y goes up the plan (upstage) and

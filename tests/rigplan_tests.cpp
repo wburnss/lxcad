@@ -734,6 +734,52 @@ private slots:
         QVERIFY(qAbs(back.pipes().first().length() - 8500) < 1);
     }
 
+    void trussIsAssembled() {
+        Fixture_ f;
+        // A free 3 m section, centred on the pointer.
+        QVariantMap s = f.plan.trussSnap(0, 0, "asd-sz290", 3000, 0, 300);
+        QCOMPARE(s.value("pipe").toString(), QString());
+        QCOMPARE(s.value("x1").toDouble(), -1500.0);
+        const QString first = f.plan.addTrussSection(s.value("x1").toDouble(), 0, s.value("x2").toDouble(), 0, "asd-sz290");
+        QCOMPARE(f.plan.pipes().first().parts, (QList<double>{3000}));
+        // Near its end, the next one bolts on and carries on its line.
+        s = f.plan.trussSnap(2900, 120, "asd-sz290", 2000, 90, 300);
+        QCOMPARE(s.value("pipe").toString(), first);
+        QCOMPARE(s.value("end").toString(), QString("b"));
+        QCOMPARE(QPointF(s.value("x2").toDouble(), s.value("y2").toDouble()), QPointF(3500, 0));
+        QCOMPARE(f.plan.addTrussSection(s.value("x1").toDouble(), s.value("y1").toDouble(), s.value("x2").toDouble(),
+                                        s.value("y2").toDouble(), "asd-sz290", first, "b"), first);
+        // And at the other end, in front.
+        s = f.plan.trussSnap(-1800, 0, "asd-sz290", 500, 0, 300);
+        QCOMPARE(s.value("end").toString(), QString("a"));
+        f.plan.addTrussSection(s.value("x1").toDouble(), s.value("y1").toDouble(), s.value("x2").toDouble(),
+                               s.value("y2").toDouble(), "asd-sz290", first, "a");
+        QCOMPARE(f.plan.pipeCount(), 1);
+        const Pipe &p = f.plan.pipes().first();
+        QCOMPARE(p.a, QPointF(-2000, 0));
+        QCOMPARE(p.b, QPointF(3500, 0));
+        QCOMPARE(p.parts, (QList<double>{500, 3000, 2000}));
+        // Built from what was laid, not the fewest pieces.
+        f.plan.select(first);
+        QCOMPARE(f.plan.selectionInfo().value("trussWeight").toDouble(), 3.6 + 18.5 + 10);
+        QCOMPARE(TrussModel::find("asd-sz290")->joints(p.length(), p.parts), (QList<double>{0, 500, 3500, 5500}));
+        // Another series doesn't bolt on; neither does it from afar.
+        QCOMPARE(f.plan.trussSnap(3600, 0, "asd-sx290", 1000, 0, 300).value("pipe").toString(), QString());
+        QCOMPARE(f.plan.trussSnap(3600, 2000, "asd-sz290", 1000, 0, 300).value("pipe").toString(), QString());
+        // Kept when saved and undone a section at a time.
+        const QString path = f.dir.path() + "/laid.rigplan";
+        QVERIFY(f.plan.save(path));
+        Plan other(&f.library);
+        QVERIFY(other.load(path));
+        QCOMPARE(other.pipes().first().parts, p.parts);
+        f.plan.undo();
+        QCOMPARE(f.plan.pipes().first().parts, (QList<double>{3000, 2000}));
+        // A new length works it out again.
+        f.plan.select(first);
+        f.plan.setSelected("length", 8500);
+        QVERIFY(f.plan.pipes().first().parts.isEmpty());
+    }
+
     void mvrRoundTrips() {
         Fixture_ f;
         f.plan.addPipe(-4000, 5000, 4000, 5000, 7200, "LX3");
@@ -1213,6 +1259,35 @@ private slots:
         QTRY_VERIFY(share->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!share->property("visible").toBool());
+
+        // Truss: picked in the drawing panel, laid a section a click, bolted end to end; Esc stops.
+        window->setProperty("mode", 0);
+        QTest::keyClick(window, Qt::Key_P);
+        QTRY_VERIFY(item(window->contentItem(), "drawPanel")->isVisible());
+        window->setProperty("drawTruss", "asd-sz290");
+        window->setProperty("drawLength", 2000.0);
+        window->setProperty("drawAngle", 0.0);
+        QTRY_VERIFY(item(window->contentItem(), "section2000"));
+        const int before = backend.plan()->pipeCount();
+        auto *view = item(window->contentItem(), "planView");
+        const QPointF at = view->property("pxPerMeter").toDouble() > 0
+            ? area->mapToScene(QPointF(area->width() / 2, area->height() / 3)) : QPointF();
+        QTest::mouseMove(window, at.toPoint());
+        QTRY_VERIFY(view->property("pipePreview").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, {}, at.toPoint());
+        QCOMPARE(backend.plan()->pipeCount(), before + 1);
+        // Two metres to the right, where the next one goes: it snaps on.
+        const double px = view->property("pxPerMeter").toDouble();
+        const QPoint next = (at + QPointF(2 * px, 3)).toPoint();
+        QTest::mouseMove(window, next);
+        QTRY_VERIFY(view->property("pipeSnapped").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, {}, next);
+        QCOMPARE(backend.plan()->pipeCount(), before + 1);
+        QCOMPARE(backend.plan()->pipes().last().parts, (QList<double>{2000, 2000}));
+        QCOMPARE(window->property("tool").toString(), QString("pipe"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(window->property("tool").toString(), QString("select"));
+        QVERIFY(!view->property("pipePreview").toBool());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
