@@ -581,6 +581,7 @@ private slots:
         QCOMPARE(copy.layer, other);
         QCOMPARE(copy.pipe, f.plan.pipes().at(1).uuid);
         QCOMPARE(copy.pos, QPointF(-500, 2500));
+        QCOMPARE(f.plan.pipes().at(1).name, QString("LX1 copy"));
         QCOMPARE(f.plan.conflictCount(), 0);
 
         // At a point: the group is centered on it.
@@ -983,6 +984,15 @@ private slots:
         // Ctrl+Z takes the patch back.
         QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(backend.plan()->fixtures().first().address, 0);
+
+        // Ctrl+C and Ctrl+V copy a pipe along with its fixture; Ctrl+Z takes the copy back.
+        backend.plan()->selectAll();
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(backend.plan()->pipeCount(), 2);
+        QCOMPARE(backend.plan()->fixtureCount(), 2);
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(backend.plan()->pipeCount(), 1);
 
         // The patch list; the help opens and closes.
         window->setProperty("mode", 1);

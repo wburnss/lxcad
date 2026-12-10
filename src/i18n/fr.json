@@ -279,5 +279,10 @@
   "Preview": "Aperçu",
   "Export PDF…": "Exporter en PDF…",
   "Plan, 3D, preview or patch list": "Plan, 3D, aperçu ou liste de patch",
-  "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole": "Les calques masqués ne sont pas imprimés · molette pour zoomer, double-clic pour tout voir"
+  "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole": "Les calques masqués ne sont pas imprimés · molette pour zoomer, double-clic pour tout voir",
+  "Copy": "Copier",
+  "Cut": "Couper",
+  "Paste here": "Coller ici",
+  "Right click": "Clic droit",
+  "Copy, cut, paste here, duplicate, delete": "Copier, couper, coller ici, dupliquer, supprimer"
 }

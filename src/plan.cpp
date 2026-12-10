@@ -728,6 +728,9 @@ bool Plan::paste(const QVariant &at) {
         p.a += offset;
         p.b += offset;
         p.layer = m_currentLayer;
+        // A copy beside its original is told apart by its name.
+        if (std::any_of(m_pipes.cbegin(), m_pipes.cend(), [&](const Pipe &x) { return x.name == p.name; }))
+            p.name += QStringLiteral(" ") + tr("copy");
         pipeCopies.insert(old, p.uuid);
         m_pipes.append(p);
         copies.append(p.uuid);

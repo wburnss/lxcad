@@ -256,6 +256,7 @@ ApplicationWindow {
                             property bool banding: false
                             property bool panning: false
                             property point pressAt
+                            property point pressOrigin
                             property point pressPlan
                             property bool moved: false
 
@@ -273,6 +274,7 @@ ApplicationWindow {
 
                             onPressed: (mouse) => {
                                 pressAt = Qt.point(mouse.x, mouse.y)
+                                pressOrigin = pressAt
                                 pressPlan = planView.toPlan(mouse.x, mouse.y)
                                 moved = false
                                 if (mouse.button !== Qt.LeftButton) { panning = true; return }
@@ -335,6 +337,14 @@ ApplicationWindow {
                                 }
                             }
                             onReleased: (mouse) => {
+                                // A right click that didn't pan opens the menu, on what is under it.
+                                if (mouse.button === Qt.RightButton && win.tool === "select"
+                                        && Math.hypot(mouse.x - pressOrigin.x, mouse.y - pressOrigin.y) < 4) {
+                                    const hit = plan.itemAt(pressPlan.x, pressPlan.y, 8 * 1000 / planView.pxPerMeter)
+                                    if (hit !== "" && plan.selection.indexOf(hit) < 0) plan.select(hit, false)
+                                    planMenu.at = pressPlan
+                                    planMenu.popup()
+                                }
                                 if (dragging && moved) plan.endMove()
                                 if (banding && moved) {
                                     const p = planView.toPlan(mouse.x, mouse.y)
@@ -349,6 +359,19 @@ ApplicationWindow {
                                 const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y * 4
                                 planView.zoomAt(Math.pow(1.0015, dy), wheel.x, wheel.y)
                             }
+                        }
+
+                        Menu {
+                            id: planMenu
+                            objectName: "planMenu"
+                            property point at
+                            readonly property bool any: plan.selection.length > 0
+                            MenuItem { text: qsTr("Copy"); enabled: planMenu.any; onTriggered: plan.copySelection() }
+                            MenuItem { text: qsTr("Cut"); enabled: planMenu.any; onTriggered: plan.cutSelection() }
+                            MenuItem { text: qsTr("Paste here"); onTriggered: plan.paste(planMenu.at) }
+                            MenuItem { text: qsTr("Duplicate"); enabled: planMenu.any; onTriggered: plan.duplicateSelection() }
+                            MenuSeparator {}
+                            MenuItem { text: qsTr("Delete"); enabled: planMenu.any; onTriggered: plan.deleteSelection() }
                         }
 
                         // The empty state.
@@ -710,6 +733,7 @@ ApplicationWindow {
                 model: [
                     { keys: qsTr("Click"), action: qsTr("Select; drag to move") },
                     { keys: qsTr("Wheel"), action: qsTr("Zoom; right or middle drag pans") },
+                    { keys: qsTr("Right click"), action: qsTr("Copy, cut, paste here, duplicate, delete") },
                     { keys: "Space", action: qsTr("Hang the chosen fixture type under the pointer") },
                     { keys: "P", action: qsTr("Draw a pipe") },
                     { keys: "Esc", action: qsTr("Back to selecting") },

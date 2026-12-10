@@ -263,5 +263,10 @@
   "Preview": "Preview",
   "Export PDF…": "Export PDF…",
   "Plan, 3D, preview or patch list": "Plan, 3D, preview or patch list",
-  "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole": "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole"
+  "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole": "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole",
+  "Copy": "Copy",
+  "Cut": "Cut",
+  "Paste here": "Paste here",
+  "Right click": "Right click",
+  "Copy, cut, paste here, duplicate, delete": "Copy, cut, paste here, duplicate, delete"
 }
