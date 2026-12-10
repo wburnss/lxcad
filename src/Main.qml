@@ -30,8 +30,10 @@ ApplicationWindow {
     property int mode: 0
     // In 3D the beams are an option, off at first.
     property bool showBeams: false
-    // "select", "place" (the library's fixture type goes where you click), "pipe" or "tape".
+    // "select", "place" (the library's fixture type goes where you click), "pipe", "tape" or "shape".
     property string tool: "select"
+    // The shape the Draw tool puts down: "rect", "ellipse", "line", "arrow", "box" or "drape".
+    property string drawShape: "rect"
     property string placeType: libraryPane.currentFileName
     property string placeMode: libraryPane.currentMode
     // Drawing truss: the series and the length of the section laid at each click,
@@ -88,11 +90,13 @@ ApplicationWindow {
     Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: win.placeAtPointer() }
     Shortcut { sequence: "P"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false } }
     Shortcut { sequence: "M"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "tape"; planArea.pipeStarted = false } }
+    Shortcut { sequence: "S"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "shape"; planArea.pipeStarted = false } }
     Shortcut { sequence: "V"; enabled: !win.typing; onActivated: win.tool = "select" }
     Shortcut {
         sequence: "Escape"; enabled: !win.typing
         onActivated: {
-            if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; planView.pipeTruss = "" }
+            if (win.tool === "shape" && planArea.pipeStarted) { planArea.pipeStarted = false; planView.pipePreview = false }
+            else if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; planView.pipeTruss = "" }
             else plan.clearSelection()
         }
     }
@@ -210,6 +214,12 @@ ApplicationWindow {
                         onClicked: { win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false }
                     }
                     ToolTab {
+                        text: qsTr("Draw")
+                        objectName: "drawTab"
+                        checked: win.tool === "shape"
+                        onClicked: { win.mode = 0; win.tool = "shape"; planArea.pipeStarted = false }
+                    }
+                    ToolTab {
                         text: qsTr("Measure")
                         checked: win.tool === "tape"
                         onClicked: { win.mode = 0; win.tool = "tape"; planArea.pipeStarted = false }
@@ -266,6 +276,7 @@ ApplicationWindow {
                             accent: theme.accent
                             conflict: win.danger
                             ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
+                            pipeShape: win.tool === "shape" ? win.drawShape : ""
                             ghostAt: planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : Qt.point(0, 0)
                             Component.onCompleted: fitLater.start()
                         }
@@ -302,8 +313,10 @@ ApplicationWindow {
                             function pipePoint(x, y, free) {
                                 let p = planView.toPlan(x, y)
                                 if (free) return p
-                                p = planView.snapped(p.x, p.y, 250)
-                                if (pipeStarted) {
+                                // Shapes on a 5 cm grid; lines and drapes straight unless Shift is held.
+                                const area = win.tool === "shape" && ["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
+                                p = planView.snapped(p.x, p.y, win.tool === "shape" ? 50 : 250)
+                                if (pipeStarted && !area) {
                                     if (Math.abs(p.x - pipeFrom.x) > Math.abs(p.y - pipeFrom.y)) p.y = pipeFrom.y
                                     else p.x = pipeFrom.x
                                 }
@@ -359,7 +372,7 @@ ApplicationWindow {
                                     return
                                 }
                                 // Pipes and tapes are drawn the same way: a click at each end.
-                                if (win.tool === "pipe" || win.tool === "tape") {
+                                if (win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") {
                                     const p = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     if (!pipeStarted) {
                                         pipeFrom = p
@@ -370,11 +383,13 @@ ApplicationWindow {
                                     } else {
                                         if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100) {
                                             if (win.tool === "tape") plan.addTape(pipeFrom.x, pipeFrom.y, p.x, p.y)
+                                            else if (win.tool === "shape") plan.addShape(win.drawShape, pipeFrom.x, pipeFrom.y, p.x, p.y)
                                             else plan.addPipe(pipeFrom.x, pipeFrom.y, p.x, p.y, -1, "")
                                         }
                                         pipeStarted = false
                                         planView.pipePreview = false
-                                        win.tool = "select"
+                                        // Shapes come one after another until Esc.
+                                        if (win.tool !== "shape") win.tool = "select"
                                     }
                                     return
                                 }
@@ -400,7 +415,7 @@ ApplicationWindow {
                                     showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     return
                                 }
-                                if ((win.tool === "pipe" || win.tool === "tape") && pipeStarted) {
+                                if ((win.tool === "pipe" || win.tool === "tape" || win.tool === "shape") && pipeStarted) {
                                     planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     return
                                 }
@@ -529,10 +544,71 @@ ApplicationWindow {
                                       : win.tool === "pipe"
                                       ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
                                                               : qsTr("Click where the pipe starts · Esc to stop"))
+                                      : win.tool === "shape"
+                                      ? (planArea.pipeStarted ? (["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
+                                                                 ? qsTr("Click the opposite corner · Shift off the grid · Esc to cancel")
+                                                                 : qsTr("Click where it ends · Shift for any angle · Esc to cancel"))
+                                                              : win.drawShape === "drape"
+                                                              ? qsTr("Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop")
+                                                              : qsTr("Click where the shape starts · Esc to stop"))
                                       : win.tool === "tape"
                                       ? (planArea.pipeStarted ? qsTr("Click where the tape ends · Shift for any angle · Esc to stop")
                                                               : qsTr("Click where the tape starts, from 0 · Shift to place it freely · Esc to stop"))
                                       : qsTr("Click to hang a %1 · Esc to stop").arg(libraryPane.currentLabel)
+                            }
+                        }
+
+                        // Which shape the Draw tool puts down.
+                        Rectangle {
+                            id: shapePanel
+                            objectName: "shapePanel"
+                            visible: win.tool === "shape"
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            width: shapeColumn.implicitWidth + 20
+                            height: shapeColumn.implicitHeight + 20
+                            radius: Math.min(6, theme.radius)
+                            color: win.panel
+                            border.color: win.line
+                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                            ColumnLayout {
+                                id: shapeColumn
+                                x: 10
+                                y: 10
+                                spacing: 6
+                                Label { text: qsTr("Shape"); font.pixelSize: 11; color: win.muted }
+                                Flow {
+                                    Layout.preferredWidth: 338
+                                    spacing: 4
+                                    Repeater {
+                                        model: [
+                                            { kind: "rect", label: qsTr("Rectangle") },
+                                            { kind: "ellipse", label: qsTr("Ellipse") },
+                                            { kind: "line", label: qsTr("Line") },
+                                            { kind: "arrow", label: qsTr("Arrow") },
+                                            { kind: "box", label: qsTr("Box") },
+                                            { kind: "drape", label: qsTr("Drape") }
+                                        ]
+                                        Button {
+                                            required property var modelData
+                                            readonly property bool on: win.drawShape === modelData.kind
+                                            objectName: "shape_" + modelData.kind
+                                            text: modelData.label
+                                            highlighted: on
+                                            flat: !on
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            implicitHeight: 32
+                                            implicitWidth: 110
+                                            topInset: 0
+                                            bottomInset: 0
+                                            Material.roundedScale: theme.radius
+                                            Material.foreground: on ? theme.accentForeground : theme.foreground
+                                            onClicked: { win.drawShape = modelData.kind; planArea.pipeStarted = false; planView.pipePreview = false }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -672,7 +748,7 @@ ApplicationWindow {
                             anchors.margins: 12
                             color: win.muted
                             font.pixelSize: 12
-                            text: qsTr("Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front")
+                            text: qsTr("Drag a fixture to move it, Shift to raise it · drag elsewhere to turn · right drag to pan · wheel to zoom · F back to the front")
                         }
 
                         // The beams, on or off.
@@ -978,6 +1054,7 @@ ApplicationWindow {
                     { keys: "P", action: qsTr("Draw a pipe") },
                     { keys: "P", action: qsTr("With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops") },
                     { keys: "M", action: qsTr("Lay a measuring tape") },
+                    { keys: "S", action: qsTr("Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes") },
                     { keys: "Esc", action: qsTr("Back to selecting") },
                     { keys: "Del", action: qsTr("Delete") },
                     { keys: "Ctrl+D", action: qsTr("Duplicate") },

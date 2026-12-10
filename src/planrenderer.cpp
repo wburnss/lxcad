@@ -1,4 +1,5 @@
 #include "planrenderer.h"
+#include <QPolygonF>
 
 #include <QFontMetricsF>
 #include <QLocale>
@@ -53,6 +54,15 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
             painter.drawRect(r);
     }
     if (type) {
+        // Its front, where GDTF draws it facing the viewer (-Y): a small
+        // wedge on that edge, so which way it hangs can be read off the plan.
+        const QRectF b = type->outline.isEmpty() ? QRectF(-0.14, -0.14, 0.28, 0.28) : type->bounds();
+        const double s = std::clamp(std::min(b.width(), b.height()) * 0.22, 0.03, 0.09);
+        const QPointF edge(b.center().x(), b.top());
+        painter.save();
+        painter.setBrush(ink);
+        painter.drawPolygon(QPolygonF{edge + QPointF(-s * 0.7, 0), edge + QPointF(s * 0.7, 0), edge + QPointF(0, -s * 0.8)});
+        painter.restore();
         // The lenses: one circle per beam, sized by the beam's radius.
         const double radius = std::clamp(type->emitterRadius, 0.012, 0.2);
         painter.setBrush(Qt::NoBrush);
@@ -65,6 +75,60 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
             const double r = std::min(b.width(), b.height()) * 0.18;
             painter.drawLine(QPointF(-r, 0), QPointF(r, 0));
             painter.drawLine(QPointF(0, -r), QPointF(0, r));
+        }
+    }
+    painter.restore();
+}
+
+void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    QPen pen(ink, style.lineWidth * 1.5);
+    pen.setJoinStyle(Qt::MiterJoin);
+    painter.setPen(pen);
+    const QPolygonF outline = t.map(shape.outline());
+    if (shape.isArea()) {
+        QColor fill = ink;
+        fill.setAlphaF(shape.isBox() ? 0.16 : 0.12);
+        painter.setBrush(shape.filled || shape.isBox() ? QBrush(fill) : Qt::NoBrush);
+        painter.drawPolygon(outline);
+        if (shape.isBox() && outline.size() == 4) {
+            // A box: its top height in its middle, as a riser is marked.
+            QFont font = painter.font();
+            font.setPixelSize(int(std::round(style.labelPx)));
+            font.setBold(true);
+            painter.setFont(font);
+            const QString top = QStringLiteral("+%1 m").arg(QLocale().toString((shape.base + shape.tall) / 1000.0, 'f', 2));
+            const QPointF c = outline.boundingRect().center();
+            painter.drawText(QRectF(c.x() - 60, c.y() - style.labelPx, 120, style.labelPx * 2), Qt::AlignCenter, top);
+        }
+    } else if (outline.size() == 2) {
+        const QPointF a = outline[0], b = outline[1];
+        const QLineF line(a, b);
+        if (shape.isDrape() && line.length() > 4) {
+            // A drape: a wave along it, a fold every 15 cm or so.
+            const QPointF dir = (b - a) / line.length(), normal(-dir.y(), dir.x());
+            const double pxPerMm = std::sqrt(std::abs(t.determinant()));
+            const double fold = std::max(6.0, 150 * pxPerMm), amp = std::max(2.5, 40 * pxPerMm);
+            const int n = std::max(2, int(std::round(line.length() / fold)));
+            QPainterPath path(a);
+            for (int i = 0; i < n; ++i) {
+                const QPointF p0 = a + dir * (line.length() * i / n), p1 = a + dir * (line.length() * (i + 1) / n);
+                const double side = i % 2 ? -1 : 1;
+                path.cubicTo(p0 + (p1 - p0) / 3 + normal * amp * side, p0 + (p1 - p0) * 2 / 3 + normal * amp * side, p1);
+            }
+            painter.setBrush(Qt::NoBrush);
+            QPen wave(ink, style.lineWidth * 2);
+            painter.setPen(wave);
+            painter.drawPath(path);
+        } else {
+            painter.drawLine(line);
+        }
+        if (shape.kind == QLatin1String("arrow") && line.length() > 4) {
+            const QPointF dir = (b - a) / line.length(), normal(-dir.y(), dir.x());
+            const double head = std::min(line.length() / 2, style.labelPx * 1.1);
+            painter.setBrush(ink);
+            painter.drawPolygon(QPolygonF{b, b - dir * head + normal * head * 0.45, b - dir * head - normal * head * 0.45});
         }
     }
     painter.restore();
@@ -387,6 +451,15 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
     bold.setBold(true);
     const Library *library = plan.library();
 
+    // Shapes lie under everything else: the stage, risers, set pieces, drapes.
+    for (const Tape &shape : plan.tapes()) {
+        if (shape.isTape() || !plan.isVisible(shape))
+            continue;
+        const bool selected = style.showSelection && plan.isSelected(shape.uuid);
+        const QColor color(plan.colorOf(shape));
+        paintShape(painter, t, shape, selected ? style.accent : color.isValid() ? color : style.ink, style);
+    }
+
     // Pipes: a thick line with the name at the start and the trim height at the end.
     for (const Pipe &p : plan.pipes()) {
         if (!plan.isVisible(p))
@@ -452,7 +525,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 
     // Measuring tapes, between the pipes and the fixtures.
     for (const Tape &tape : plan.tapes()) {
-        if (!plan.isVisible(tape))
+        if (!tape.isTape() || !plan.isVisible(tape))
             continue;
         const bool selected = style.showSelection && plan.isSelected(tape.uuid);
         const QColor color(plan.colorOf(tape));

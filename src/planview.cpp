@@ -126,7 +126,26 @@ void PlanView::paint(QPainter *painter) {
             at = on;
         PlanRenderer::paintSymbol(*painter, type, t.map(at), m_pxPerMeter, 0, ghostFill, ink, 1.5);
     }
-    if (m_pipePreview) {
+    if (m_pipePreview && !m_pipeShape.isEmpty()) {
+        Tape shape;
+        shape.kind = m_pipeShape;
+        shape.a = m_pipeFrom;
+        shape.b = m_pipeTo;
+        PlanStyle style;
+        style.labelPx = 12;
+        PlanRenderer::paintShape(*painter, t, shape, m_accent, style);
+        painter->setPen(m_accent);
+        QFont font = painter->font();
+        font.setPixelSize(13);
+        painter->setFont(font);
+        const QLocale locale;
+        const QString size = shape.isArea()
+                                 ? QStringLiteral("%1 × %2 m").arg(locale.toString(shape.size().width() / 1000.0, 'f', 2),
+                                                                   locale.toString(shape.size().height() / 1000.0, 'f', 2))
+                                 : locale.toString(shape.length() / 1000.0, 'f', 2) + QStringLiteral(" m");
+        const QPointF b = t.map(m_pipeTo);
+        painter->drawText(QRectF(b.x() + 10, b.y() - 24, 160, 20), Qt::AlignLeft | Qt::AlignVCenter, size);
+    } else if (m_pipePreview) {
         const QPointF a = t.map(m_pipeFrom), b = t.map(m_pipeTo);
         if (const TrussModel *truss = TrussModel::find(m_pipeTruss)) {
             Pipe section;

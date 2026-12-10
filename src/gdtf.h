@@ -57,6 +57,9 @@ struct GdtfType {
     QList<GdtfPart> parts;
     QList<GdtfBeam> beams;
     double emitterRadius = 0;
+    // Its plugs and sockets as the file names them: "POWER IN: PowerconTRUE1".
+    // GDTF says what they are, not where on the body they sit.
+    QStringList connectors;
     QString thumbnailName; // the archive entry, without its extension
     QByteArray thumbnail;  // PNG or SVG bytes
     QString thumbnailFormat;

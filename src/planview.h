@@ -27,6 +27,8 @@ class PlanView : public QQuickPaintedItem {
     // A pipe being drawn, from its first click to the pointer, in plan mm.
     Q_PROPERTY(bool pipePreview MEMBER m_pipePreview NOTIFY overlayChanged)
     Q_PROPERTY(QPointF pipeFrom MEMBER m_pipeFrom NOTIFY overlayChanged)
+    // Or the shape the two clicks draw: "line", "arrow", "rect", "ellipse", "box", "drape".
+    Q_PROPERTY(QString pipeShape MEMBER m_pipeShape NOTIFY overlayChanged)
     Q_PROPERTY(QPointF pipeTo MEMBER m_pipeTo NOTIFY overlayChanged)
     // The truss series the preview is a section of, drawn as it will be laid.
     Q_PROPERTY(QString pipeTruss MEMBER m_pipeTruss NOTIFY overlayChanged)
@@ -79,6 +81,7 @@ private:
     QPointF m_ghostAt;
     bool m_pipePreview = false;
     QPointF m_pipeFrom, m_pipeTo;
+    QString m_pipeShape;
     QString m_pipeTruss;
     bool m_pipeSnapped = false;
     double m_pipeCorner = 0;

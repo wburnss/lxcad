@@ -258,6 +258,24 @@ GdtfType parseDescription(const QByteArray &xml, QString *error) {
     }
     if (type.power <= 0)
         type.power = beamPower;
+
+    // Wiring objects (GDTF 1.2) or the older list of connectors.
+    const QDomNodeList wires = geometries.elementsByTagName(QStringLiteral("WiringObject"));
+    for (int i = 0; i < wires.size(); ++i) {
+        const QDomElement w = wires.at(i).toElement();
+        const QString line = QStringLiteral("%1: %2").arg(w.attribute(QStringLiteral("Name")), w.attribute(QStringLiteral("ConnectorType")));
+        if (!type.connectors.contains(line))
+            type.connectors.append(line);
+    }
+    if (type.connectors.isEmpty()) {
+        const QDomNodeList plugs = ft.firstChildElement(QStringLiteral("PhysicalDescriptions"))
+                                       .firstChildElement(QStringLiteral("Connectors"))
+                                       .elementsByTagName(QStringLiteral("Connector"));
+        for (int i = 0; i < plugs.size(); ++i) {
+            const QDomElement c = plugs.at(i).toElement();
+            type.connectors.append(QStringLiteral("%1: %2").arg(c.attribute(QStringLiteral("Name")), c.attribute(QStringLiteral("Type"))));
+        }
+    }
     return type;
 }
 

@@ -257,7 +257,6 @@
   "Left out, not in the library: %1": "Left out, not in the library: %1",
   "Select what it holds": "Select what it holds",
   "Delete, keeping what it holds": "Delete, keeping what it holds",
-  "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front": "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front",
   "Beams": "Beams",
   "Scale 1:%1 on %2": "Scale 1:%1 on %2",
   "Preview": "Preview",
@@ -324,5 +323,32 @@
     "other": "%Ln newer revisions for your library: %1"
   },
   "Updating…": "Updating…",
-  "Update": "Update"
+  "Update": "Update",
+  "Arrow": "Arrow",
+  "Box": "Box",
+  "Click the opposite corner · Shift off the grid · Esc to cancel": "Click the opposite corner · Shift off the grid · Esc to cancel",
+  "Click where it ends · Shift for any angle · Esc to cancel": "Click where it ends · Shift for any angle · Esc to cancel",
+  "Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop": "Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop",
+  "Click where the shape starts · Esc to stop": "Click where the shape starts · Esc to stop",
+  "Connectors: %1": "Connectors: %1",
+  "Depth": "Depth",
+  "Drag a fixture to move it, Shift to raise it · drag elsewhere to turn · right drag to pan · wheel to zoom · F back to the front": "Drag a fixture to move it, Shift to raise it · drag elsewhere to turn · right drag to pan · wheel to zoom · F back to the front",
+  "Drag it to move it; R and Shift+R turn it about its middle. It takes its layer's color and prints with it.": "Drag it to move it; R and Shift+R turn it about its middle. It takes its layer's color and prints with it.",
+  "Drape": "Drape",
+  "Draw": "Draw",
+  "Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes": "Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes",
+  "Drop": "Drop",
+  "Ellipse": "Ellipse",
+  "Filled": "Filled",
+  "Hem above the floor": "Hem above the floor",
+  "Line": "Line",
+  "%Ln shapes": {
+    "one": "%Ln shape",
+    "other": "%Ln shapes"
+  },
+  "Rectangle": "Rectangle",
+  "Shape": "Shape",
+  "Standing at": "Standing at",
+  "The wedge on its symbol is its front, the side GDTF draws facing you; turn it with R.": "The wedge on its symbol is its front, the side GDTF draws facing you; turn it with R.",
+  "Width": "Width"
 }

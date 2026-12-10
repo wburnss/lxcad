@@ -13,6 +13,13 @@ Item {
     readonly property rect extent: plan.revision >= 0 ? plan.extent() : Qt.rect(0, 0, 0, 0)
 
     function toScene(x, y, z) { return Qt.vector3d(x / 10, z / 10, -y / 10) }
+    // What is under (x, y) in the view. View3D.pick() misses here (Qt 6.12, a
+    // view not at the window's corner), so the ray is cast from the camera.
+    function pickAt(x, y) {
+        const a = view.mapTo3DScene(Qt.vector3d(x, y, 0))
+        const b = view.mapTo3DScene(Qt.vector3d(x, y, 1000))
+        return view.rayPick(a, b.minus(a).normalized())
+    }
     // Back to the view from the audience, framing the whole rig.
     function home() {
         orbit.position = Qt.vector3d((extent.x + extent.width / 2) / 10, 300, -(extent.y + extent.height / 2) / 10)
@@ -79,6 +86,29 @@ Item {
             position: Qt.vector3d((stage.extent.x + stage.extent.width / 2) / 10, 0, 0)
             scale: Qt.vector3d((stage.extent.width + 4000) / 1000, 0.01, 0.02)
             materials: PrincipledMaterial { baseColor: theme.accent; lighting: PrincipledMaterial.NoLighting }
+        }
+
+        // Boxes (risers, set pieces) and drapes, as the plan draws them.
+        Repeater3D {
+            model: plan.boxes(plan.revision)
+            delegate: Model {
+                id: boxModel
+                required property var modelData
+                readonly property bool drape: modelData.kind === "drape"
+                source: "#Cube"
+                position: stage.toScene(modelData.x, modelData.y, modelData.z)
+                eulerRotation.y: modelData.rotation
+                // A drape is cloth: a couple of centimetres thick.
+                scale: Qt.vector3d(Math.max(10, modelData.width) / 1000, Math.max(10, modelData.height) / 1000,
+                                   drape ? 0.02 : Math.max(10, modelData.depth) / 1000)
+                pickable: true
+                property string uuid: modelData.uuid
+                materials: PrincipledMaterial {
+                    // Black cloth and grey decks, as they are; the layer's color is for the plan.
+                    baseColor: boxModel.modelData.selected ? theme.accent : boxModel.drape ? "#18181c" : "#5a5a60"
+                    roughness: boxModel.drape ? 1 : 0.7
+                }
+            }
         }
 
         Repeater3D {
@@ -290,12 +320,85 @@ Item {
         panEnabled: true
     }
 
+    // A fixture is picked up and moved where it was grabbed: across, at its
+    // own height (it hangs on a pipe it is dropped on), or up and down with
+    // Shift. Anywhere else, the press goes on to the camera.
+    MouseArea {
+        id: grab
+        objectName: "fixtureGrab"
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton
+        // Once a fixture is grabbed the camera's drag must not take over.
+        preventStealing: true
+        property string uuid: ""
+        property bool moved: false
+        property bool lifting: false
+        property point pressAt
+        property vector3d anchor   // where it was grabbed, in the scene
+        property vector3d normal   // the plane it moves in
+
+        // Where the ray under (x, y) meets the plane through `anchor`.
+        function onPlane(x, y) {
+            const a = view.mapTo3DScene(Qt.vector3d(x, y, 0))
+            const b = view.mapTo3DScene(Qt.vector3d(x, y, 1000))
+            const dir = b.minus(a)
+            const denom = dir.dotProduct(normal)
+            if (Math.abs(denom) < 1e-6) return null
+            const t = anchor.minus(a).dotProduct(normal) / denom
+            return t < 0 ? null : a.plus(dir.times(t))
+        }
+        onPressed: (mouse) => {
+            const hit = stage.pickAt(mouse.x, mouse.y)
+            const id = hit.objectHit && hit.objectHit.uuid !== undefined ? hit.objectHit.uuid : ""
+            if (id === "" || !plan.isFixture(id)) { mouse.accepted = false; return }
+            uuid = id
+            moved = false
+            pressAt = Qt.point(mouse.x, mouse.y)
+            anchor = hit.scenePosition
+            lifting = (mouse.modifiers & Qt.ShiftModifier) !== 0
+            if (lifting) {
+                // Upright, facing the camera.
+                const f = camera.scenePosition.minus(anchor)
+                normal = Qt.vector3d(f.x, 0, f.z).normalized()
+            } else {
+                normal = Qt.vector3d(0, 1, 0)
+            }
+        }
+        onPositionChanged: (mouse) => {
+            if (uuid === "") return
+            if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
+            const p = onPlane(mouse.x, mouse.y)
+            if (p === null) return
+            if (!moved) {
+                if (plan.selection.indexOf(uuid) < 0) plan.select(uuid, false)
+                plan.beginMove()
+                moved = true
+            }
+            // In 5 cm steps, as on the plan; scene units are centimetres.
+            const d = p.minus(anchor)
+            if (lifting) plan.liftSelectionBy(Math.round(d.y * 10 / 50) * 50)
+            else plan.moveSelectionBy(Math.round(d.x * 10 / 50) * 50, Math.round(-d.z * 10 / 50) * 50)
+        }
+        onReleased: (mouse) => {
+            if (uuid === "") return
+            if (moved) plan.endMove()
+            else plan.select(uuid, (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0)
+            uuid = ""
+            moved = false
+        }
+        onCanceled: { if (moved) plan.endMove(); uuid = ""; moved = false }
+        cursorShape: uuid !== "" && moved ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        onWheel: (wheel) => wheel.accepted = false
+    }
+
     // A click without a drag selects what is under it; Shift or Ctrl adds.
     TapHandler {
         acceptedButtons: Qt.LeftButton
         onTapped: (point, button) => {
-            const hit = view.pick(point.position.x, point.position.y)
+            const hit = stage.pickAt(point.position.x, point.position.y)
             const uuid = hit.objectHit && hit.objectHit.uuid !== undefined ? hit.objectHit.uuid : ""
+            // Fixtures are the grab's above, which selects them itself.
+            if (uuid !== "" && plan.isFixture(uuid)) return
             const additive = point.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
             if (uuid !== "") plan.select(uuid, additive)
             else if (!additive) plan.clearSelection()

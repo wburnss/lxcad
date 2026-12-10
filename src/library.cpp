@@ -410,6 +410,7 @@ QVariantMap Library::info(const QString &fileName) const {
         map.insert(QString::fromLatin1(it.value()), data(index(row), it.key()));
     map.insert(QStringLiteral("beamType"), t->beamType);
     map.insert(QStringLiteral("description"), t->description);
+    map.insert(QStringLiteral("connectors"), t->connectors);
     return map;
 }
 

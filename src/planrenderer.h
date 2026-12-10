@@ -30,6 +30,7 @@ struct PlanStyle {
 };
 
 struct Pipe;
+struct Tape;
 struct TrussModel;
 
 namespace PlanRenderer {
@@ -38,6 +39,10 @@ namespace PlanRenderer {
 // plate across at each joint between the straight lengths it is built from.
 void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const TrussModel &truss, const QColor &ink,
                 const PlanStyle &style, double pxPerMeter);
+
+// A shape drawn on the plan (not a measuring tape): its outline in `ink`; a
+// box with its top height in the middle, a drape as a wavy line.
+void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style);
 
 // Plan millimetres to device pixels, with `pxPerMeter` and the plan point
 // `center` in the middle of `viewport`. Y goes up the plan (upstage) and

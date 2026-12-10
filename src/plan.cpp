@@ -1,5 +1,7 @@
 #include "plan.h"
 
+#include <limits>
+
 #include <QClipboard>
 #include <QColor>
 #include <QGuiApplication>
@@ -81,12 +83,24 @@ QJsonObject fixtureToJson(const Fixture &f) {
 }
 
 QJsonObject tapeToJson(const Tape &t) {
-    return QJsonObject{
+    QJsonObject o{
         {QStringLiteral("uuid"), t.uuid},
         {QStringLiteral("x1"), t.a.x()}, {QStringLiteral("y1"), t.a.y()},
         {QStringLiteral("x2"), t.b.x()}, {QStringLiteral("y2"), t.b.y()},
         {QStringLiteral("layer"), t.layer}, {QStringLiteral("centered"), t.centered},
     };
+    if (!t.isTape()) {
+        o.insert(QStringLiteral("kind"), t.kind);
+        if (t.rotation != 0)
+            o.insert(QStringLiteral("rotation"), t.rotation);
+        if (t.filled)
+            o.insert(QStringLiteral("filled"), true);
+        if (t.hasVolume()) {
+            o.insert(QStringLiteral("base"), t.base);
+            o.insert(QStringLiteral("tall"), t.tall);
+        }
+    }
+    return o;
 }
 
 Tape tapeFromJson(const QJsonObject &o) {
@@ -96,6 +110,13 @@ Tape tapeFromJson(const QJsonObject &o) {
     t.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
     t.layer = o.value(QStringLiteral("layer")).toString();
     t.centered = o.value(QStringLiteral("centered")).toBool();
+    const QString kind = o.value(QStringLiteral("kind")).toString();
+    if (Tape::knownKind(kind))
+        t.kind = kind;
+    t.base = o.value(QStringLiteral("base")).toDouble();
+    t.tall = o.value(QStringLiteral("tall")).toDouble(1000);
+    t.rotation = o.value(QStringLiteral("rotation")).toDouble();
+    t.filled = o.value(QStringLiteral("filled")).toBool();
     return t;
 }
 
@@ -151,6 +172,38 @@ QList<QPointF> Pipe::legEnds() const {
     for (int i = 0; i < std::max(1, ways); ++i) {
         const double r = qDegreesToRadians(corner * i);
         out.append(a + QPointF(v.x() * std::cos(r) - v.y() * std::sin(r), v.x() * std::sin(r) + v.y() * std::cos(r)));
+    }
+    return out;
+}
+
+QSizeF Tape::size() const {
+    // The diagonal, turned back square.
+    const QPointF d = rotated(b - a, QPointF(), -rotation);
+    return QSizeF(std::abs(d.x()), std::abs(d.y()));
+}
+
+void Tape::setSize(double width, double height) {
+    const QPointF c = (a + b) / 2;
+    const QPointF d = rotated(b - a, QPointF(), -rotation);
+    const QPointF half(std::copysign(width / 2, d.x() == 0 ? 1.0 : d.x()), std::copysign(height / 2, d.y() == 0 ? 1.0 : d.y()));
+    a = c - rotated(half, QPointF(), rotation);
+    b = c + rotated(half, QPointF(), rotation);
+}
+
+QPolygonF Tape::outline() const {
+    if (!isArea())
+        return QPolygonF{a, b};
+    const QPointF c = (a + b) / 2;
+    const QSizeF s = size();
+    QPolygonF out;
+    if (kind != QLatin1String("ellipse")) {
+        for (const QPointF &k : {QPointF(-1, -1), QPointF(1, -1), QPointF(1, 1), QPointF(-1, 1)})
+            out.append(c + rotated(QPointF(k.x() * s.width() / 2, k.y() * s.height() / 2), QPointF(), rotation));
+    } else {
+        for (int i = 0; i < 72; ++i) {
+            const double t = i * 2 * M_PI / 72;
+            out.append(c + rotated(QPointF(std::cos(t) * s.width() / 2, std::sin(t) * s.height() / 2), QPointF(), rotation));
+        }
     }
     return out;
 }
@@ -270,13 +323,31 @@ QList<Fixture *> Plan::fixturesInScope() {
     return list;
 }
 
+QVariantList Plan::boxes(int) const {
+    QVariantList out;
+    for (const Tape &t : m_tapes) {
+        if (!t.hasVolume() || !isVisible(t))
+            continue;
+        const QPointF c = (t.a + t.b) / 2;
+        const QSizeF s = t.isDrape() ? QSizeF(t.length(), 0) : t.size();
+        out.append(QVariantMap{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.kind},
+                               {QStringLiteral("x"), c.x()}, {QStringLiteral("y"), c.y()},
+                               {QStringLiteral("z"), t.base + t.tall / 2}, {QStringLiteral("width"), s.width()},
+                               {QStringLiteral("depth"), s.height()}, {QStringLiteral("height"), t.tall},
+                               {QStringLiteral("rotation"), t.isDrape() ? t.angle() : t.rotation},
+                               {QStringLiteral("color"), colorOf(t)},
+                               {QStringLiteral("selected"), isSelected(t.uuid)}});
+    }
+    return out;
+}
+
 QRectF Plan::extent() const {
     QRectF r;
     auto add = [&r](const QRectF &box) { r = r.isNull() ? box : r.united(box); };
     for (const Pipe &p : m_pipes)
         add(QRectF(p.a, p.b).normalized().adjusted(-200, -200, 200, 200));
     for (const Tape &t : m_tapes)
-        add(QRectF(t.a, t.b).normalized().adjusted(-400, -400, 400, 400));
+        add(t.outline().boundingRect().normalized().adjusted(-400, -400, 400, 400));
     for (const Fixture &f : m_fixtures)
         add(QRectF(f.pos - QPointF(400, 400), QSizeF(800, 800)));
     if (r.isNull())
@@ -954,6 +1025,33 @@ QString Plan::addPipe(double x1, double y1, double x2, double y2, double height,
     return p.uuid;
 }
 
+QString Plan::addShape(const QString &kind, double x1, double y1, double x2, double y2) {
+    if (!Tape::knownKind(kind))
+        return QString();
+    checkpoint();
+    Tape t;
+    t.uuid = newUuid();
+    t.kind = kind;
+    t.a = QPointF(x1, y1);
+    t.b = QPointF(x2, y2);
+    t.layer = m_currentLayer;
+    if (t.isDrape()) {
+        // From the pipe or truss under its middle, else a 6 m drop.
+        t.tall = 6000;
+        const QPointF mid = (t.a + t.b) / 2;
+        for (const Pipe &p : std::as_const(m_pipes)) {
+            const TrussModel *truss = TrussModel::find(p.truss);
+            if (distanceToSegment(mid, p.a, p.b, nullptr) <= (truss ? truss->width / 2 : 0) + 150)
+                t.tall = p.height;
+        }
+    }
+    m_tapes.append(t);
+    m_selection = {t.uuid};
+    emit selectionChanged();
+    commit();
+    return t.uuid;
+}
+
 QString Plan::addTape(double x1, double y1, double x2, double y2) {
     checkpoint();
     Tape t;
@@ -1265,6 +1363,8 @@ void Plan::applyTurn(double degrees) {
             const QPointF z = t.zero();
             t.a = rotated(t.a, z, degrees);
             t.b = rotated(t.b, z, degrees);
+            if (t.isArea())
+                t.rotation = std::fmod(t.rotation + degrees + 360, 360);
         }
 }
 
@@ -1308,14 +1408,32 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             continue;
         if (key == QLatin1String("layer") && layer(value.toString())) {
             t.layer = value.toString();
-        } else if (key == QLatin1String("centered")) {
+        } else if (key == QLatin1String("centered") && t.isTape()) {
             t.centered = value.toBool();
-        } else if (key == QLatin1String("angle")) {
+        } else if (key == QLatin1String("filled") && t.isArea()) {
+            t.filled = value.toBool();
+        } else if (key == QLatin1String("base") && t.hasVolume()) {
+            t.base = std::max(0.0, value.toDouble());
+        } else if (key == QLatin1String("tall") && t.hasVolume() && value.toDouble() > 0) {
+            t.tall = value.toDouble();
+        } else if ((key == QLatin1String("width") || key == QLatin1String("height")) && t.isArea() && value.toDouble() > 0) {
+            const QSizeF s = t.size();
+            if (key == QLatin1String("width"))
+                t.setSize(value.toDouble(), s.height());
+            else
+                t.setSize(s.width(), value.toDouble());
+        } else if (key == QLatin1String("rotation") && t.isArea()) {
+            const double turn = std::remainder(value.toDouble() - t.rotation, 360.0);
+            const QPointF z = t.zero();
+            t.a = rotated(t.a, z, turn);
+            t.b = rotated(t.b, z, turn);
+            t.rotation = std::fmod(value.toDouble() + 360, 360);
+        } else if (key == QLatin1String("angle") && !t.isArea()) {
             const double turn = std::remainder(value.toDouble() - t.angle(), 360.0);
             const QPointF z = t.zero();
             t.a = rotated(t.a, z, turn);
             t.b = rotated(t.b, z, turn);
-        } else if (key == QLatin1String("length") && value.toDouble() > 0) {
+        } else if (key == QLatin1String("length") && value.toDouble() > 0 && !t.isArea()) {
             // Keeps where its zero is and the way it runs.
             const double len = t.length();
             const QPointF dir = len > 0 ? (t.b - t.a) / len : QPointF(1, 0);
@@ -1497,8 +1615,30 @@ void Plan::unpatchSelection() {
     commit();
 }
 
+bool Plan::isFixture(const QString &uuid) const {
+    return std::any_of(m_fixtures.cbegin(), m_fixtures.cend(), [&](const Fixture &f) { return f.uuid == uuid; });
+}
+
+void Plan::liftSelectionBy(double dz) {
+    if (!m_moving)
+        return;
+    for (Fixture &f : m_fixtures) {
+        if (!m_selection.contains(f.uuid) || !m_moveZ.contains(f.uuid))
+            continue;
+        f.z = std::max(0.0, m_moveZ.value(f.uuid) + dz);
+        f.pipe.clear();
+    }
+    m_lifted = true;
+    ++m_revision;
+    emit changed();
+}
+
 void Plan::beginMove() {
     m_moveStart.clear();
+    m_moveZ.clear();
+    m_lifted = false;
+    for (const Fixture &f : m_fixtures)
+        m_moveZ.insert(f.uuid, f.z);
     for (const Pipe &p : m_pipes)
         if (m_selection.contains(p.uuid))
             m_moveStart.insert(p.uuid, {p.a, p.b});
@@ -1552,6 +1692,9 @@ void Plan::endMove() {
             continue;
         if (!f.pipe.isEmpty() && m_moveStart.contains(f.pipe))
             continue;
+        // Raised or lowered by hand: it stays at that height.
+        if (m_lifted && m_selection.contains(f.uuid))
+            continue;
         const QString before = f.pipe;
         attachToPipe(f, kSnap);
         if (f.pipe.isEmpty() && !before.isEmpty())
@@ -1594,7 +1737,7 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
         return best;
     // Tapes lie over the pipes, so they come before them.
     for (const Tape &t : m_tapes) {
-        if (!isVisible(t))
+        if (!isVisible(t) || !t.isTape())
             continue;
         const double d = distanceToSegment(p, t.a, t.b, nullptr);
         if (d <= tolerance && d < bestDistance) {
@@ -1615,6 +1758,25 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
         if (d <= tolerance + (truss ? truss->width / 2 : 0) && d < bestDistance) {
             bestDistance = d;
             best = pipe.uuid;
+        }
+    }
+    if (!best.isEmpty())
+        return best;
+    // Shapes lie under everything: picked on their outline, or inside a filled one.
+    for (int i = int(m_tapes.size()) - 1; i >= 0; --i) {
+        const Tape &t = m_tapes[i];
+        if (!isVisible(t) || t.isTape())
+            continue;
+        const QPolygonF o = t.outline();
+        double d = std::numeric_limits<double>::max();
+        const int edges = t.isArea() ? int(o.size()) : 1;
+        for (int k = 0; k < edges; ++k)
+            d = std::min(d, distanceToSegment(p, o[k], o[(k + 1) % o.size()], nullptr));
+        if (t.filled && t.isArea() && o.containsPoint(p, Qt::OddEvenFill))
+            d = 0;
+        if (d <= tolerance && d < bestDistance) {
+            bestDistance = d;
+            best = t.uuid;
         }
     }
     return best;
@@ -1647,7 +1809,7 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
         if (isVisible(p) && r.contains(p.a) && r.contains(p.b) && !next.contains(p.uuid))
             next.append(p.uuid);
     for (const Tape &t : m_tapes)
-        if (isVisible(t) && r.contains(t.a) && r.contains(t.b) && !next.contains(t.uuid))
+        if (isVisible(t) && r.contains(t.outline().boundingRect().normalized()) && !next.contains(t.uuid))
             next.append(t.uuid);
     if (next == m_selection)
         return;
@@ -1714,7 +1876,10 @@ void Plan::updateSelectionInfo() {
     info.insert(QStringLiteral("fixtures"), int(fixtures.size()));
     info.insert(QStringLiteral("pipes"), int(pipes.size()));
     info.insert(QStringLiteral("tapes"), int(tapes.size()));
-    info.insert(QStringLiteral("kind"), fixtures.isEmpty() && pipes.isEmpty() ? (tapes.isEmpty() ? QStringLiteral("none") : QStringLiteral("tape"))
+    const bool onlyTapes = std::all_of(tapes.cbegin(), tapes.cend(), [](const Tape *t) { return t->isTape(); });
+    info.insert(QStringLiteral("kind"), fixtures.isEmpty() && pipes.isEmpty() ? (tapes.isEmpty() ? QStringLiteral("none")
+                                                                                 : onlyTapes ? QStringLiteral("tape")
+                                                                                             : QStringLiteral("shape"))
                                          : pipes.isEmpty() ? QStringLiteral("fixture")
                                          : fixtures.isEmpty() ? QStringLiteral("pipe")
                                                               : QStringLiteral("mixed"));
@@ -1825,8 +1990,25 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("hung"), count);
     }
     if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty()) {
-        info.insert(QStringLiteral("length"), qRound(tapes.first()->length()));
-        info.insert(QStringLiteral("angle"), qRound(tapes.first()->angle() * 10) / 10.0);
+        const Tape *t = tapes.first();
+        info.insert(QStringLiteral("shape"), t->kind);
+        if (t->isArea()) {
+            info.insert(QStringLiteral("width"), qRound(t->size().width()));
+            info.insert(QStringLiteral("height"), qRound(t->size().height()));
+            info.insert(QStringLiteral("rotation"), qRound(t->rotation * 10) / 10.0);
+            info.insert(QStringLiteral("filled"), t->filled);
+            if (t->hasVolume()) {
+                info.insert(QStringLiteral("base"), qRound(t->base));
+                info.insert(QStringLiteral("tall"), qRound(t->tall));
+            }
+        } else {
+            info.insert(QStringLiteral("length"), qRound(t->length()));
+            info.insert(QStringLiteral("angle"), qRound(t->angle() * 10) / 10.0);
+            if (t->isDrape()) {
+                info.insert(QStringLiteral("base"), qRound(t->base));
+                info.insert(QStringLiteral("tall"), qRound(t->tall));
+            }
+        }
     }
     if (!tapes.isEmpty() && fixtures.isEmpty() && pipes.isEmpty()) {
         const bool centered = tapes.first()->centered;

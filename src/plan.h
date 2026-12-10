@@ -4,6 +4,8 @@
 #include <QMap>
 #include <QObject>
 #include <QPointF>
+#include <QPolygonF>
+#include <QSizeF>
 #include <QRectF>
 #include <QStringList>
 #include <QVariantList>
@@ -36,16 +38,43 @@ struct Pipe {
     double length() const;
 };
 
-// A measuring tape laid on the plan: a graduated line, to read distances off it.
+// A measuring tape laid on the plan: a graduated line, to read distances off
+// it. Or, with a `kind`, a plain shape drawn on the plan (the stage edge, a
+// set piece, a note's arrow): a line or an arrow from `a` to `b`, or a
+// rectangle or an ellipse with `a` and `b` at opposite corners, turned
+// `rotation` degrees about its middle.
 struct Tape {
     QString uuid;
     QPointF a, b;
     QString layer;
     bool centered = false; // reads from 0 in its middle, out to both ends
+    QString kind;          // empty for a tape; "line", "arrow", "rect", "ellipse", "box", "drape"
+    double rotation = 0;   // rect, ellipse and box, degrees counter-clockwise
+    bool filled = false;   // rect and ellipse: a tint of its color inside
+    // A box is a rectangle with a volume: a riser, a podium, a set piece. A
+    // drape (a leg, a border, a backdrop) hangs along a line from `a` to `b`.
+    double base = 0;       // its underside (a drape's hem), above the floor, mm
+    double tall = 1000;    // how high it stands from there, mm
 
+    bool isDrape() const { return kind == QLatin1String("drape"); }
+    bool hasVolume() const { return isBox() || isDrape(); }
+
+    bool isTape() const { return kind.isEmpty(); }
+    bool isBox() const { return kind == QLatin1String("box"); }
+    bool isArea() const { return kind == QLatin1String("rect") || kind == QLatin1String("ellipse") || isBox(); }
+    static bool knownKind(const QString &k) {
+        return k == QLatin1String("line") || k == QLatin1String("arrow") || k == QLatin1String("rect")
+               || k == QLatin1String("ellipse") || k == QLatin1String("box") || k == QLatin1String("drape");
+    }
+    // A rect's or an ellipse's width and height, before it is turned.
+    QSizeF size() const;
+    // Sets them, about its middle.
+    void setSize(double width, double height);
+    // Its outline as drawn: two points for a line, four corners, or the ellipse as a polygon.
+    QPolygonF outline() const;
     double length() const;
-    // Where its 0 is.
-    QPointF zero() const { return centered ? (a + b) / 2 : a; }
+    // Where its 0 is; a shape turns about its middle.
+    QPointF zero() const { return centered || !isTape() ? (a + b) / 2 : a; }
     // The way it runs from its start, in degrees counter-clockwise from the +X axis.
     double angle() const;
 };
@@ -172,6 +201,9 @@ public:
     // binding passing plan.revision is evaluated again on every change.
     Q_INVOKABLE QVariantMap fixtureAt(int index, int revision) const;
     Q_INVOKABLE QVariantMap pipeAt(int index, int revision) const;
+    // The boxes and drapes, for the 3D view: [{ uuid, kind, x, y, z (middle, mm),
+    // width, depth, height, rotation, color, selected }]; a drape is a box 0 deep.
+    Q_INVOKABLE QVariantList boxes(int revision) const;
     // The truss catalogue, for the inspector: [{ id, label, maker, series, detail }].
     Q_INVOKABLE QVariantList trussModels() const;
     // "2 × 3 m, 1 × 0.5 m": straight lengths in mm, each with how many.
@@ -204,6 +236,9 @@ public:
     Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());
     Q_INVOKABLE QString addFixture(const QString &type, const QString &mode, double x, double y);
     Q_INVOKABLE QString addTape(double x1, double y1, double x2, double y2);
+    // A shape, "line", "arrow", "rect", "ellipse", "box" or "drape", from (x1, y1) to (x2, y2).
+    // A drape hangs from the pipe it is drawn along, to the floor.
+    Q_INVOKABLE QString addShape(const QString &kind, double x1, double y1, double x2, double y2);
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
     // The clipboard: the selected pipes and fixtures (and the fixtures on
@@ -233,6 +268,10 @@ public:
     Q_INVOKABLE void beginMove();
     Q_INVOKABLE void moveSelectionBy(double dx, double dy);
     Q_INVOKABLE void endMove();
+    // During a move, raises the selected fixtures by `dz` mm in all since it
+    // began (the 3D view, Shift held); they stay where they are put, off any pipe.
+    Q_INVOKABLE void liftSelectionBy(double dz);
+    Q_INVOKABLE bool isFixture(const QString &uuid) const;
     // Arrow keys: one step, undoable.
     Q_INVOKABLE void nudgeSelection(double dx, double dy);
 
@@ -331,6 +370,8 @@ private:
     // The state when a drag began, to move by the total offset.
     QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
     bool m_moving = false;
+    QHash<QString, double> m_moveZ;
+    bool m_lifted = false;
     // The pipes, fixtures and tapes as they were when a turn began.
     bool m_turning = false;
     QList<Pipe> m_turnPipes;

@@ -273,7 +273,6 @@
   "Left out, not in the library: %1": "Laissés de côté, absents de la bibliothèque : %1",
   "Select what it holds": "Sélectionner son contenu",
   "Delete, keeping what it holds": "Supprimer, en gardant son contenu",
-  "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front": "Glisser pour tourner · clic droit ou Maj pour se déplacer · molette pour zoomer · F revenir de face",
   "Beams": "Faisceaux",
   "Scale 1:%1 on %2": "Échelle 1:%1 sur %2",
   "Preview": "Aperçu",
@@ -344,5 +343,33 @@
     "other": "%Ln révisions plus récentes pour ta bibliothèque : %1"
   },
   "Updating…": "Mise à jour…",
-  "Update": "Mettre à jour"
+  "Update": "Mettre à jour",
+  "Arrow": "Flèche",
+  "Box": "Boîte",
+  "Click the opposite corner · Shift off the grid · Esc to cancel": "Clique le coin opposé · Maj pour sortir de la grille · Échap pour annuler",
+  "Click where it ends · Shift for any angle · Esc to cancel": "Clique où elle se termine · Maj pour un angle libre · Échap pour annuler",
+  "Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop": "Clique où commence le pendrillon · tracé le long d'une perche, il y est accroché · Échap pour arrêter",
+  "Click where the shape starts · Esc to stop": "Clique où commence la forme · Échap pour arrêter",
+  "Connectors: %1": "Connecteurs : %1",
+  "Depth": "Profondeur",
+  "Drag a fixture to move it, Shift to raise it · drag elsewhere to turn · right drag to pan · wheel to zoom · F back to the front": "Glisse un projecteur pour le déplacer, Maj pour le monter ou le descendre · glisse ailleurs pour tourner · clic droit pour décaler · molette pour zoomer · F pour revenir de face",
+  "Drag it to move it; R and Shift+R turn it about its middle. It takes its layer's color and prints with it.": "Glisse-la pour la déplacer ; R et Maj+R la tournent autour de son milieu. Elle prend la couleur de son calque et s'imprime avec lui.",
+  "Drape": "Pendrillon",
+  "Draw": "Dessin",
+  "Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes": "Dessiner des formes : rectangles, ellipses, lignes, flèches, boîtes et pendrillons",
+  "Drop": "Hauteur",
+  "Ellipse": "Ellipse",
+  "Filled": "Rempli",
+  "Hem above the floor": "Bas au-dessus du sol",
+  "Line": "Ligne",
+  "%Ln shapes": {
+    "one": "%Ln forme",
+    "many": "%Ln de formes",
+    "other": "%Ln formes"
+  },
+  "Rectangle": "Rectangle",
+  "Shape": "Forme",
+  "Standing at": "Posée à",
+  "The wedge on its symbol is its front, the side GDTF draws facing you; turn it with R.": "Le petit triangle sur son symbole marque sa face avant, celle que le GDTF dessine face à toi ; tourne-le avec R.",
+  "Width": "Largeur"
 }

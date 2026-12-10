@@ -6,6 +6,9 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
+#include <QQmlExpression>
+#include <QQmlContext>
+#include <QSGRendererInterface>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -180,7 +183,7 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
 const char *kDescription = R"(<?xml version="1.0" encoding="UTF-8"?>
 <GDTF DataVersion="1.2">
   <FixtureType Name="Probe" ShortName="Prb" LongName="Probe Spot" Manufacturer="Acme" FixtureTypeID="11111111-2222-3333-4444-555555555555" Thumbnail="">
-    <PhysicalDescriptions><Properties><Weight Value="12.5"/><PowerConsumption Value="400"/></Properties></PhysicalDescriptions>
+    <PhysicalDescriptions><Properties><Weight Value="12.5"/><PowerConsumption Value="400"/></Properties><Connectors><Connector Name="Power in" Type="PowerconTRUE1"/><Connector Name="DMX In" Type="XLR5"/></Connectors></PhysicalDescriptions>
     <Models>
       <Model Name="Base" Length="0.4" Width="0.3" Height="0.1"/>
       <Model Name="Head" Length="0.2" Width="0.2" Height="0.3"/>
@@ -876,6 +879,64 @@ private slots:
         QCOMPARE(qRound(found->height), 7000);
     }
 
+    void shapesAreDrawnSavedAndTurned() {
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-3000, 4000, 3000, 4000, 5500);
+        const QString rect = f.plan.addShape("rect", -2000, -1000, 2000, 1000);
+        QCOMPARE(f.plan.selectionInfo().value("kind").toString(), QString("shape"));
+        QCOMPARE(f.plan.selectionInfo().value("width").toInt(), 4000);
+        QCOMPARE(f.plan.selectionInfo().value("height").toInt(), 2000);
+        f.plan.setSelected("rotation", 90);
+        QCOMPARE(f.plan.selectionInfo().value("width").toInt(), 4000);
+        f.plan.setSelected("width", 3000);
+        QCOMPARE(f.plan.selectionInfo().value("width").toInt(), 3000);
+        QCOMPARE(f.plan.selectionInfo().value("height").toInt(), 2000);
+        // Picked on its outline, not inside unless filled.
+        QCOMPARE(f.plan.itemAt(1000, 0, 50), rect);
+        QVERIFY(f.plan.itemAt(0, 300, 50).isEmpty());
+        f.plan.setSelected("filled", true);
+        QCOMPARE(f.plan.itemAt(0, 300, 50), rect);
+        // A drape drawn along a pipe hangs from it; a box stands on the floor.
+        const QString drape = f.plan.addShape("drape", -2000, 4000, 2000, 4000);
+        QCOMPARE(f.plan.selectionInfo().value("tall").toInt(), 5500);
+        f.plan.addShape("box", 3000, 0, 5000, 1000);
+        f.plan.setSelected("tall", 400);
+        const QVariantList boxes = f.plan.boxes(0);
+        QCOMPARE(boxes.size(), 2);
+        QVERIFY(!f.plan.addShape("star", 0, 0, 1, 1).size());
+        // Saved and read back as they were.
+        const QJsonObject json = f.plan.toJson();
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(json));
+        QCOMPARE(again.tapes().size(), 3);
+        QCOMPARE(again.tapes()[0].kind, QString("rect"));
+        QCOMPARE(again.tapes()[0].rotation, 90.0);
+        QVERIFY(again.tapes()[0].filled);
+        QCOMPARE(again.tapes()[2].tall, 400.0);
+        QCOMPARE(again.tapeCount(), 3);
+        Q_UNUSED(pipe);
+        Q_UNUSED(drape);
+    }
+
+    void fixturesRiseAndShowTheirConnectors() {
+        Fixture_ f;
+        f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        const QString uuid = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        QVERIFY(f.plan.isFixture(uuid));
+        QVERIFY(!f.plan.fixtures().first().pipe.isEmpty());
+        f.plan.select(uuid);
+        f.plan.beginMove();
+        f.plan.liftSelectionBy(-1500);
+        f.plan.endMove();
+        // Off the pipe, where it was put, and undoable.
+        QVERIFY(f.plan.fixtures().first().pipe.isEmpty());
+        QCOMPARE(f.plan.fixtures().first().z, 6000 - 24 - Plan::kClampDrop - 1500);
+        f.plan.undo();
+        QVERIFY(!f.plan.fixtures().first().pipe.isEmpty());
+        QCOMPARE(f.library.info("Acme@Probe@1.gdtf").value("connectors").toStringList(),
+                 QStringList({"Power in: PowerconTRUE1", "DMX In: XLR5"}));
+    }
+
     void libraryTakesNewerRevisions() {
         Fixture_ f;
         // Revision 2 of the probe next to revision 1, as a download would leave them.
@@ -1220,6 +1281,66 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    // Needs a GPU-backed window (picking in 3D does), so it skips offscreen.
+    void stageDragsFixtures() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(new FakePicker, library);
+        library->loadNow(writeGdtf(library->folder()));
+        qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
+        qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        if (!QSGRendererInterface::isApiRhiBased(window->rendererInterface()->graphicsApi()))
+            QSKIP("no GPU-backed window here: run it with a display");
+        Plan *plan = backend.plan();
+        plan->addPipe(-3000, 0, 3000, 0, 6000);
+        const QString uuid = plan->addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        plan->clearSelection();
+        window->setProperty("mode", 2);
+        auto *view3d = item(window->contentItem(), "view3d");
+        QTRY_VERIFY(view3d && view3d->isVisible());
+        QTest::qWait(500);
+        // Picking works on what was last rendered.
+        window->grabWindow();
+        const Fixture hung = plan->fixtures().first();
+        auto screenOf = [&](const QVector3D &p) {
+            QVector3D v;
+            QMetaObject::invokeMethod(view3d, "mapFrom3DScene", Q_RETURN_ARG(QVector3D, v), Q_ARG(QVector3D, p));
+            return view3d->mapToScene(QPointF(v.x(), v.y())).toPoint();
+        };
+        // Grabbed by its body, a little under where it hangs from.
+        const QPoint grabAt = screenOf(QVector3D(hung.pos.x() / 10, hung.z / 10 - 12, -hung.pos.y() / 10));
+        QTest::mousePress(window, Qt::LeftButton, {}, grabAt);
+        for (int i = 1; i <= 8; ++i)
+            QTest::mouseMove(window, grabAt + QPoint(i * 10, 0));
+        QTest::mouseRelease(window, Qt::LeftButton, {}, grabAt + QPoint(80, 0));
+        const Fixture moved = plan->fixtures().first();
+        QVERIFY2(moved.pos.x() > hung.pos.x() + 100, qPrintable(QString::number(moved.pos.x() - hung.pos.x())));
+        QCOMPARE(moved.pipe, hung.pipe);
+        QCOMPARE(plan->selection(), QStringList{uuid});
+        // Shift raises it off the pipe, and it stays up there (picked where it is drawn now).
+        QTest::qWait(200);
+        window->grabWindow();
+        const QPoint again = screenOf(QVector3D(moved.pos.x() / 10, moved.z / 10 - 12, -moved.pos.y() / 10));
+        QTest::mousePress(window, Qt::LeftButton, Qt::ShiftModifier, again);
+        for (int i = 1; i <= 8; ++i)
+            QTest::mouseMove(window, again + QPoint(0, i * 10));
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::ShiftModifier, again + QPoint(0, 80));
+        QVERIFY2(plan->fixtures().first().z < moved.z - 100, qPrintable(QString::number(plan->fixtures().first().z)));
+        QVERIFY(plan->fixtures().first().pipe.isEmpty());
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -1436,6 +1557,26 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QCOMPARE(window->property("tool").toString(), QString("select"));
         QVERIFY(!view->property("pipePreview").toBool());
+
+        // S draws shapes, one after another, two clicks each, until Esc.
+        QTest::keyClick(window, Qt::Key_S);
+        QCOMPARE(window->property("tool").toString(), QString("shape"));
+        QVERIFY(item(window->contentItem(), "shapePanel")->isVisible());
+        auto *boxButton = item(window->contentItem(), "shape_box");
+        QTest::mouseClick(window, Qt::LeftButton, {}, boxButton->mapToScene(QPointF(boxButton->width() / 2, boxButton->height() / 2)).toPoint());
+        QCOMPARE(window->property("drawShape").toString(), QString("box"));
+        const int shapes = backend.plan()->tapeCount();
+        const QPoint corner1 = (at + QPointF(0, 2 * px)).toPoint(), corner2 = (at + QPointF(2 * px, 3 * px)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, {}, corner1);
+        QTest::mouseMove(window, corner2);
+        QTRY_VERIFY(view->property("pipePreview").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, {}, corner2);
+        QCOMPARE(backend.plan()->tapeCount(), shapes + 1);
+        QCOMPARE(backend.plan()->tapes().last().kind, QString("box"));
+        QCOMPARE(window->property("tool").toString(), QString("shape"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(window->property("tool").toString(), QString("select"));
+
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

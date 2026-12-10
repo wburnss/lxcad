@@ -328,6 +328,23 @@ Rectangle {
                            inspector.typeInfo.beamAngle > 0 ? qsTr("beam %1°").arg(Number(inspector.typeInfo.beamAngle).toLocaleString(Qt.locale(), 'f', 1)) : ""]
                           .filter(s => s !== "").join(" · ")
                 }
+                // What plugs in, as its file names it; the wedge on the plan symbol is its front.
+                Label {
+                    objectName: "fixtureConnectors"
+                    Layout.fillWidth: true
+                    visible: (inspector.typeInfo.connectors || []).length > 0
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 12
+                    color: win.muted
+                    text: qsTr("Connectors: %1").arg((inspector.typeInfo.connectors || []).join(" · "))
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 12
+                    color: win.muted
+                    text: qsTr("The wedge on its symbol is its front, the side GDTF draws facing you; turn it with R.")
+                }
             }
 
             // A measuring tape.
@@ -408,6 +425,124 @@ Rectangle {
                     font.pixelSize: 12
                     color: win.muted
                     text: qsTr("Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.")
+                }
+            }
+
+            // A shape drawn on the plan.
+            ColumnLayout {
+                objectName: "shapeSection"
+                visible: inspector.info.kind === "shape"
+                Layout.fillWidth: true
+                spacing: 10
+                readonly property string shape: inspector.info.shape || ""
+                readonly property bool area: ["rect", "ellipse", "box"].indexOf(shape) >= 0
+                readonly property bool volume: shape === "box" || shape === "drape"
+                Label {
+                    text: inspector.info.tapes > 1 ? qsTr("%Ln shapes", "", inspector.info.tapes)
+                          : ({ rect: qsTr("Rectangle"), ellipse: qsTr("Ellipse"), line: qsTr("Line"), arrow: qsTr("Arrow"),
+                               box: qsTr("Box"), drape: qsTr("Drape") })[parent.shape] || qsTr("Shape")
+                    font.bold: true
+                    font.pixelSize: 14
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.area
+                    spacing: 8
+                    InspectorField {
+                        objectName: "shapeWidth"
+                        Layout.fillWidth: true
+                        label: qsTr("Width")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.width)
+                        onCommitted: (t) => inspector.setMeters("width", t)
+                    }
+                    InspectorField {
+                        objectName: "shapeDepth"
+                        Layout.fillWidth: true
+                        label: qsTr("Depth")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.height)
+                        onCommitted: (t) => inspector.setMeters("height", t)
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Rotation")
+                        suffix: "°"
+                        numeric: true
+                        value: inspector.info.rotation === undefined ? "" : inspector.info.rotation.toLocaleString(Qt.locale(), 'f', 0)
+                        onCommitted: (t) => {
+                            const n = inspector.parseNumber(t)
+                            if (!isNaN(n)) plan.setSelected("rotation", n)
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && !parent.area
+                    spacing: 8
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Length")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.length)
+                        onCommitted: (t) => inspector.setMeters("length", t)
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: qsTr("Angle")
+                        suffix: "°"
+                        numeric: true
+                        value: inspector.info.angle === undefined ? "" : inspector.info.angle.toLocaleString(Qt.locale(), 'f', 0)
+                        onCommitted: (t) => {
+                            const n = inspector.parseNumber(t)
+                            if (!isNaN(n)) plan.setSelected("angle", n)
+                        }
+                    }
+                }
+                // A box stands on its base; a drape hangs from its top to its hem.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.volume
+                    spacing: 8
+                    InspectorField {
+                        objectName: "shapeTall"
+                        Layout.fillWidth: true
+                        label: parent.parent.shape === "drape" ? qsTr("Drop") : qsTr("Height")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.tall)
+                        onCommitted: (t) => inspector.setMeters("tall", t)
+                    }
+                    InspectorField {
+                        Layout.fillWidth: true
+                        label: parent.parent.shape === "drape" ? qsTr("Hem above the floor") : qsTr("Standing at")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.base)
+                        onCommitted: (t) => inspector.setMeters("base", t)
+                    }
+                }
+                CheckBox {
+                    visible: inspector.info.tapes === 1 && (parent.shape === "rect" || parent.shape === "ellipse")
+                    text: qsTr("Filled")
+                    checked: inspector.info.filled === true
+                    onToggled: plan.setSelected("filled", checked)
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
+                    LayerPicker { Layout.fillWidth: true }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 12
+                    color: win.muted
+                    text: qsTr("Drag it to move it; R and Shift+R turn it about its middle. It takes its layer's color and prints with it.")
                 }
             }
 
