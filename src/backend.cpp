@@ -12,6 +12,10 @@ bool Backend::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
         return QObject::eventFilter(watched, event);
     auto *key = static_cast<QKeyEvent *>(event);
+    if (key->key() == Qt::Key_Alt && event->type() == QEvent::KeyRelease && !key->isAutoRepeat() && watched->isWindowType()) {
+        emit altReleased();
+        return QObject::eventFilter(watched, event);
+    }
     // Only bare R, only once per press, and never while typing in a field.
     if (key->key() != Qt::Key_R || key->isAutoRepeat() || (key->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier)
         return QObject::eventFilter(watched, event);

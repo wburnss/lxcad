@@ -30,7 +30,8 @@ Powered by GDTF.
 | Del | Delete |
 | Ctrl+D | Duplicate |
 | R, Shift+R | Rotate 90° (tapes turn about their 0) |
-| R held + scroll | Turn freely, a degree at a time on a trackpad or 15° a wheel notch; Shift for 15° steps |
+| Alt + scroll | Turn freely, a degree at a time on a trackpad or 15° a wheel notch; Shift for 15° steps |
+| R held + wheel | The same with a mouse (a touchpad is switched off while a letter key is held) |
 | Arrows | Nudge 10 cm; with Shift, 1 m |
 | D | Spread the selected fixtures along their pipe |
 | T | Select all of the same type |

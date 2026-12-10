@@ -53,6 +53,9 @@ signals:
     void turningChanged();
     // R came back up; a quick press with no turning means a quarter turn.
     void turnReleased();
+    // Alt came back up, which ends a turn made with Alt and the trackpad.
+    // (A touchpad is ignored while a letter is held, but not a modifier.)
+    void altReleased();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

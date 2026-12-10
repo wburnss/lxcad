@@ -1066,6 +1066,15 @@ private slots:
             }
             QTest::keyRelease(window, Qt::Key_R);
             QCOMPARE(p->fixtures().first().rotation, std::fmod(start + 90 + 30, 360));
+            // Alt and a trackpad do the same, ending when Alt comes up.
+            for (int i = 0; i < 2; ++i) {
+                QWheelEvent wheel(at, window->mapToGlobal(at), QPoint(0, 10), QPoint(0, 15), Qt::NoButton, Qt::AltModifier,
+                                  Qt::ScrollUpdate, false);
+                QCoreApplication::sendEvent(window, &wheel);
+            }
+            QTest::keyRelease(window, Qt::Key_Alt);
+            QCOMPARE(p->fixtures().first().rotation, std::fmod(start + 90 + 30 + 10, 360));
+            p->undo();
             p->undo();
             QCOMPARE(p->fixtures().first().rotation, std::fmod(start + 90, 360));
             p->undo();

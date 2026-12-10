@@ -283,6 +283,8 @@
   "In the middle": "In the middle",
   "Angle": "Angle",
   "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.": "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.",
-  "R + scroll": "R + scroll",
-  "Hold R and scroll to turn freely; Shift for 15° steps": "Hold R and scroll to turn freely; Shift for 15° steps"
+  "Alt + scroll": "Alt + scroll",
+  "Turn freely, with the trackpad too; Shift for 15° steps": "Turn freely, with the trackpad too; Shift for 15° steps",
+  "R + wheel": "R + wheel",
+  "Hold R and turn the mouse wheel: the same": "Hold R and turn the mouse wheel: the same"
 }

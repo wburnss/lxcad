@@ -108,6 +108,13 @@ ApplicationWindow {
             planArea.turnTotal = 0
             planArea.turnApplied = 0
         }
+        function onAltReleased() {
+            if (!planArea.turned || backend.turning) return
+            plan.endTurn()
+            planArea.turned = false
+            planArea.turnTotal = 0
+            planArea.turnApplied = 0
+        }
     }
     Shortcut { sequence: "Shift+R"; enabled: !win.typing; onActivated: plan.rotateSelection(-90) }
     Shortcut { sequence: "D"; enabled: !win.typing; onActivated: plan.distributeSelection() }
@@ -374,13 +381,13 @@ ApplicationWindow {
                                 banding = false
                                 panning = false
                             }
-                            // Turning with R held: a wheel notch is 15°, a trackpad moves a degree a step;
-                            // Shift keeps to 15° steps.
+                            // Turning with R held, or Alt (a trackpad stops while a letter is held):
+                            // a wheel notch is 15°, a trackpad moves a degree a step; Shift keeps to 15° steps.
                             property bool turned: false
                             property real turnTotal: 0
                             property real turnApplied: 0
                             onWheel: (wheel) => {
-                                if (backend.turning && plan.selection.length > 0) {
+                                if ((backend.turning || (wheel.modifiers & Qt.AltModifier)) && plan.selection.length > 0) {
                                     if (!turned) { plan.beginTurn(); turned = true; turnTotal = 0 }
                                     const px = Math.abs(wheel.pixelDelta.y) >= Math.abs(wheel.pixelDelta.x) ? wheel.pixelDelta.y : wheel.pixelDelta.x
                                     const ad = Math.abs(wheel.angleDelta.y) >= Math.abs(wheel.angleDelta.x) ? wheel.angleDelta.y : wheel.angleDelta.x
@@ -397,7 +404,7 @@ ApplicationWindow {
 
                         // The angle while turning, by the pointer.
                         Rectangle {
-                            visible: planArea.turned && backend.turning
+                            visible: planArea.turned
                             x: planArea.pointerX + 16
                             y: planArea.pointerY + 16
                             width: turnLabel.implicitWidth + 16
@@ -798,7 +805,8 @@ ApplicationWindow {
                     { keys: "Ctrl+C  Ctrl+X", action: qsTr("Copy, cut") },
                     { keys: "Ctrl+V", action: qsTr("Paste under the pointer, in the current layer") },
                     { keys: "R  Shift+R", action: qsTr("Rotate 90°") },
-                    { keys: qsTr("R + scroll"), action: qsTr("Hold R and scroll to turn freely; Shift for 15° steps") },
+                    { keys: qsTr("Alt + scroll"), action: qsTr("Turn freely, with the trackpad too; Shift for 15° steps") },
+                    { keys: qsTr("R + wheel"), action: qsTr("Hold R and turn the mouse wheel: the same") },
                     { keys: qsTr("Arrows"), action: qsTr("Nudge 10 cm; with Shift, 1 m") },
                     { keys: "D", action: qsTr("Spread along the pipe") },
                     { keys: "T", action: qsTr("Select all of the same type") },
