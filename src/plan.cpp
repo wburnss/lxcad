@@ -3119,41 +3119,8 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.conflict = m_conflicting.contains(f.uuid);
         if (f.fixtureId > 0)
             item.label = QString::number(f.fixtureId);
-        const QQuaternion q = f.orientation();
         const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
-        auto world = [&](const QVector3D &local) { return origin + q.rotatedVector(local * 1000); };
-        const GdtfType *type = m_library ? m_library->visual(f.type) : nullptr;
-        if (type)
-            for (const GdtfPart &part : type->parts) {
-                if (part.size.isNull())
-                    continue;
-                QList<QPointF> points;
-                const QVector3D s = part.size / 2;
-                for (int i = 0; i < 8; ++i)
-                    points.append(project(world(part.world.map(QVector3D(i & 1 ? s.x() : -s.x(), i & 2 ? s.y() : -s.y(),
-                                                                          i & 4 ? s.z() : -s.z())))));
-                item.shapes.append(convexHull(points));
-            }
-        if (item.shapes.isEmpty()) {
-            // No parts: a 30 cm box under its clamp.
-            QList<QPointF> points;
-            for (int i = 0; i < 8; ++i)
-                points.append(project(world(QVector3D(i & 1 ? 0.15f : -0.15f, i & 2 ? 0.15f : -0.15f, i & 4 ? 0 : -0.3f))));
-            item.shapes.append(convexHull(points));
-        }
-        // The beam, from the middle of its lenses along the first one's axis.
-        if (type && !type->beams.isEmpty()) {
-            QVector3D from;
-            for (const GdtfBeam &b : type->beams)
-                from += b.world.map(QVector3D());
-            from /= float(type->beams.size());
-            const QVector3D dir = q.rotatedVector(type->beams.first().world.mapVector(QVector3D(0, 0, -1)).normalized());
-            const double length = 1500;
-            const QVector3D a = world(from);
-            item.beam = QLineF(project(a), project(a + dir * float(length)));
-            const double angle = type->beamAngle > 0 ? type->beamAngle : type->beams.first().angle;
-            item.beamSpread = std::tan(qDegreesToRadians(std::clamp(angle, 1.0, 120.0) / 2)) * length;
-        }
+        item.shapes = fixtureOutline(f, view, &item.beam, &item.beamSpread);
         item.depth = depthOf(origin);
         out.append(item);
     }
@@ -3283,5 +3250,61 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
     }
     if (depth)
         *depth = counted ? far / counted : 0;
+    return out;
+}
+
+bool Plan::isTipped(const Fixture &f) {
+    return std::abs(f.orientation().rotatedVector(QVector3D(0, 0, 1)).z()) < 0.999f;
+}
+
+QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLineF *beam, double *beamSpread) const {
+    const bool top = view == QLatin1String("top"), side = view == QLatin1String("side");
+    auto project = [&](const QVector3D &v) {
+        return top ? QPointF(v.x(), v.y()) : side ? QPointF(v.y(), v.z()) : QPointF(v.x(), v.z());
+    };
+    // Toward the viewer: up for the plan, -Y for the front, +X for the side.
+    const QVector3D toward = top ? QVector3D(0, 0, 1) : side ? QVector3D(1, 0, 0) : QVector3D(0, -1, 0);
+    const QQuaternion q = f.orientation();
+    const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
+    auto world = [&](const QVector3D &local) { return origin + q.rotatedVector(local * 1000); };
+    const GdtfType *type = m_library ? m_library->visual(f.type) : nullptr;
+    QList<QPair<double, QPolygonF>> parts;
+    if (type)
+        for (const GdtfPart &part : type->parts) {
+            if (part.size.isNull())
+                continue;
+            QList<QPointF> points;
+            const QVector3D s = part.size / 2;
+            for (int i = 0; i < 8; ++i)
+                points.append(project(world(part.world.map(QVector3D(i & 1 ? s.x() : -s.x(), i & 2 ? s.y() : -s.y(),
+                                                                      i & 4 ? s.z() : -s.z())))));
+            parts.append({double(QVector3D::dotProduct(world(part.world.map(QVector3D())), toward)), convexHull(points)});
+        }
+    if (parts.isEmpty()) {
+        // No parts: a 30 cm box under its clamp.
+        QList<QPointF> points;
+        for (int i = 0; i < 8; ++i)
+            points.append(project(world(QVector3D(i & 1 ? 0.15f : -0.15f, i & 2 ? 0.15f : -0.15f, i & 4 ? 0 : -0.3f))));
+        parts.append({0, convexHull(points)});
+    }
+    // The farthest from the viewer first, so the near parts are drawn over them.
+    std::stable_sort(parts.begin(), parts.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    QList<QPolygonF> out;
+    for (const auto &[depth, poly] : parts)
+        out.append(poly);
+    // The beam, from the middle of its lenses along the first one's axis.
+    if (type && !type->beams.isEmpty() && beam) {
+        QVector3D from;
+        for (const GdtfBeam &b : type->beams)
+            from += b.world.map(QVector3D());
+        from /= float(type->beams.size());
+        const QVector3D dir = q.rotatedVector(type->beams.first().world.mapVector(QVector3D(0, 0, -1)).normalized());
+        const double length = 1500;
+        const QVector3D a = world(from);
+        *beam = QLineF(project(a), project(a + dir * float(length)));
+        const double angle = type->beamAngle > 0 ? type->beamAngle : type->beams.first().angle;
+        if (beamSpread)
+            *beamSpread = std::tan(qDegreesToRadians(std::clamp(angle, 1.0, 120.0) / 2)) * length;
+    }
     return out;
 }

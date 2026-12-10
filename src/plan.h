@@ -266,6 +266,14 @@ public:
     // A pipe's outline as `view` ("top", "front" or "side") shows it, a
     // polygon a run (a corner has one a leg), with a truss's chords and lacing
     // in `lines` when seen side on, and how far its middle is from the viewer.
+    // A fixture's outline as `view` ("top", "front", "side") shows it, a
+    // polygon a part, the farthest first; with its beam from the lens out, and
+    // the beam's half width at its end, when the type has one.
+    QList<QPolygonF> fixtureOutline(const Fixture &f, const QString &view, QLineF *beam = nullptr,
+                                    double *beamSpread = nullptr) const;
+    // Tipped off the vertical (tilted, rolled, or on a truss turned so): the
+    // plan then draws it as it is seen from above, not by its flat symbol.
+    static bool isTipped(const Fixture &f);
     static QList<QPolygonF> pipeOutline(const Pipe &p, const QString &view, QList<QLineF> *lines = nullptr,
                                         double *depth = nullptr);
     // The heights a pipe's fixtures hang at, one a rail (a pipe, or a truss's lowest chords).

@@ -408,6 +408,16 @@ void paintTape(QPainter &painter, const Tape &tape, const QTransform &t, const Q
     painter.drawText(QRectF(end.x() - w / 2, end.y() - style.labelPx * 0.8, w, style.labelPx * 1.6), Qt::AlignCenter, total);
 }
 
+// A pipe's trim: "+6.00 m", or from one end to the other when it slopes,
+// "+5.21 → +5.89 m"; a truss rolled on its length says so, "+6.00 m ⟲ 29°".
+QString trimText(const Pipe &p) {
+    QString text = p.isLevel() ? QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2)
+                               : QStringLiteral("+%1 → +%2 m").arg(p.height / 1000.0, 0, 'f', 2).arg((p.height + p.rise) / 1000.0, 0, 'f', 2);
+    if (std::abs(std::remainder(p.roll, 360.0)) >= 0.5)
+        text += QStringLiteral(" ⟲ %1°").arg(qRound(std::remainder(p.roll, 360.0)));
+    return text;
+}
+
 void paintGrid(QPainter &painter, const QTransform &t, const QRectF &viewport, const PlanStyle &style) {
     const QTransform inv = t.inverted();
     const QRectF area = inv.mapRect(viewport);
@@ -526,7 +536,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             if ((across && normal.y() > 0) || (!across && normal.x() > 0))
                 normal = -normal;
             const double clear = truss->width / 2 / 1000 * pxPerMeter + style.labelPx * 0.9;
-            const QString height = QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2);
+            const QString height = trimText(p);
             const QFontMetricsF nameMetrics(bold), heightMetrics(font);
             const double gap = style.labelPx * 0.6;
             const double w = nameMetrics.horizontalAdvance(p.name) + gap + heightMetrics.horizontalAdvance(height);
@@ -553,7 +563,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         painter.setFont(bold);
         const QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;
         const double h = style.labelPx * 1.6;
-        const QString height = QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2);
+        const QString height = trimText(p);
         const double nameW = QFontMetricsF(bold).horizontalAdvance(p.name), heightW = QFontMetricsF(font).horizontalAdvance(height);
         QRectF nameBox(left.x() - nameW - style.labelPx, left.y() - h / 2, nameW, h);
         QRectF heightBox(right.x() + style.labelPx, right.y() - h / 2, heightW, h);
@@ -595,8 +605,37 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor color(plan.colorOf(f));
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
         const QColor fill = selected ? style.accent : color.isValid() ? tint(color) : style.symbolFill;
-        paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation, fill, ink,
-                    style.lineWidth * (selected || color.isValid() ? 2 : 1));
+        if (!Plan::isTipped(f)) {
+            paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation, fill, ink,
+                        style.lineWidth * (selected || color.isValid() ? 2 : 1));
+            continue;
+        }
+        // Tipped (tilted, or on a truss turned so): as it is seen from above,
+        // with the way its beam goes.
+        QLineF beam;
+        double spread = 0;
+        const QList<QPolygonF> parts = plan.fixtureOutline(f, QStringLiteral("top"), &beam, &spread);
+        if (!beam.isNull() && beam.length() > 1) {
+            const QLineF b(t.map(beam.p1()), t.map(beam.p2()));
+            const QPointF d = (b.p2() - b.p1()) / std::max(1e-6, b.length());
+            const QPointF n(-d.y(), d.x());
+            // How wide the cone shows: all of it seen side on, a sliver end on.
+            const double w = spread * pxPerMeter / 1000 * std::min(1.0, beam.length() / 1500);
+            QColor glow = ink;
+            glow.setAlphaF(0.12);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(glow);
+            painter.drawPolygon(QPolygonF{b.p1(), b.p2() + n * w, b.p2() - n * w});
+            QColor axis = ink;
+            axis.setAlphaF(0.5);
+            painter.setPen(QPen(axis, style.lineWidth, Qt::DashLine));
+            painter.drawLine(b);
+        }
+        QPen pen(ink, style.lineWidth * (selected || color.isValid() ? 2 : 1));
+        painter.setPen(pen);
+        painter.setBrush(fill);
+        for (const QPolygonF &poly : parts)
+            painter.drawPolygon(t.map(poly));
     }
 
     const QFontMetricsF metrics(bold);
@@ -605,8 +644,18 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             continue;
         const GdtfType *type = library ? library->visual(f.type) : nullptr;
         const QRectF b = type ? type->bounds() : QRectF(-0.15, -0.15, 0.3, 0.3);
-        const double reach = std::max(b.width(), b.height()) / 2 * pxPerMeter;
-        const QPointF at = t.map(f.pos);
+        double reach = std::max(b.width(), b.height()) / 2 * pxPerMeter;
+        QPointF at = t.map(f.pos);
+        // A tipped one's labels go by where its body shows from above.
+        if (Plan::isTipped(f)) {
+            QRectF seen;
+            for (const QPolygonF &poly : plan.fixtureOutline(f, QStringLiteral("top")))
+                seen = seen.isNull() ? t.map(poly).boundingRect() : seen.united(t.map(poly).boundingRect());
+            if (!seen.isNull()) {
+                at = seen.center();
+                reach = seen.height() / 2;
+            }
+        }
         const bool conflict = plan.hasConflict(f.uuid);
 
         // The Fixture ID in a bubble just downstage of the symbol, unless moved.

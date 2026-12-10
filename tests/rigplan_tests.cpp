@@ -982,6 +982,12 @@ private slots:
         t.plan.rotateSelection(90, "front");
         const QVector3D beam = t.plan.fixtures()[0].orientation().rotatedVector({0, 0, -1});
         QVERIFY2((beam - QVector3D(1, 0, 0)).length() < 1e-4f, qPrintable(QString("%1 %2 %3").arg(beam.x()).arg(beam.y()).arg(beam.z())));
+        // Tipped so, the plan shows it from above: its beam going stage right across the plan.
+        QVERIFY(Plan::isTipped(t.plan.fixtures()[0]));
+        QVERIFY(!Plan::isTipped(t.plan.fixtures()[1]));
+        QLineF seen;
+        QVERIFY(!t.plan.fixtureOutline(t.plan.fixtures()[0], "top", &seen).isEmpty());
+        QVERIFY(seen.dx() > 1000 && std::abs(seen.dy()) < 1);
         // ...in the side view, toward the audience (-Y): counter-clockwise from stage left.
         t.plan.undo();
         t.plan.rotateSelection(90, "side");
