@@ -19,6 +19,8 @@ class Backend : public QObject {
     Q_PROPERTY(GdtfShare *share READ share CONSTANT)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY messageChanged)
+    // R is held down: the wheel or trackpad turns the selection meanwhile.
+    Q_PROPERTY(bool turning READ turning NOTIFY turningChanged)
 
 public:
     // The backend owns everything it is given.
@@ -30,6 +32,7 @@ public:
     GdtfShare *share() const { return m_share; }
     QString message() const { return m_message; }
     bool messageIsError() const { return m_messageIsError; }
+    bool turning() const { return m_turning; }
 
     // Opens a .rigplan, an .mvr, or adds .gdtf files to the library.
     Q_INVOKABLE bool openPath(const QString &path);
@@ -47,6 +50,12 @@ public:
 signals:
     void messageChanged();
     void saved(const QString &then);
+    void turningChanged();
+    // R came back up; a quick press with no turning means a quarter turn.
+    void turnReleased();
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void say(const QString &message, bool error = false);
@@ -54,6 +63,7 @@ private:
     void onSaved(const QString &purpose, const QUrl &url);
     QString suggested(const QString &extension) const;
 
+    bool m_turning = false;
     FilePicker *m_picker;
     Library *m_library;
     LibraryFilter *m_filter;

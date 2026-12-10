@@ -1,8 +1,35 @@
 #include "backend.h"
 
+#include <QCoreApplication>
+#include <QGuiApplication>
+#include <QKeyEvent>
+
 #include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
+
+bool Backend::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
+        return QObject::eventFilter(watched, event);
+    auto *key = static_cast<QKeyEvent *>(event);
+    // Only bare R, only once per press, and never while typing in a field.
+    if (key->key() != Qt::Key_R || key->isAutoRepeat() || (key->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier)
+        return QObject::eventFilter(watched, event);
+    // The event goes past several objects; act on the window's only.
+    if (!watched->isWindowType())
+        return QObject::eventFilter(watched, event);
+    QObject *focus = QGuiApplication::focusObject();
+    if (focus && focus->property("cursorPosition").isValid())
+        return QObject::eventFilter(watched, event);
+    const bool down = event->type() == QEvent::KeyPress;
+    if (down == m_turning)
+        return true;
+    m_turning = down;
+    emit turningChanged();
+    if (!down)
+        emit turnReleased();
+    return true;
+}
 
 Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
     : QObject(parent), m_picker(picker), m_library(library) {
@@ -11,6 +38,9 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
     m_filter = new LibraryFilter(m_library, this);
     m_plan = new Plan(m_library, this);
     m_share = new GdtfShare(m_library, this);
+    // Shortcuts only see a key go down; holding R needs its release too.
+    if (QCoreApplication::instance())
+        QCoreApplication::instance()->installEventFilter(this);
     connect(m_picker, &FilePicker::opened, this, &Backend::onOpened);
     connect(m_picker, &FilePicker::saved, this, &Backend::onSaved);
     connect(m_picker, &FilePicker::failed, this, [this](const QString &m) { say(m, true); });

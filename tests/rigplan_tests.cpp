@@ -1046,6 +1046,33 @@ private slots:
         QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(backend.plan()->fixtures().first().address, 0);
 
+        // R alone turns a quarter; held down, scrolling turns freely, undone in one go.
+        {
+            Plan *p = backend.plan();
+            p->select(p->fixtures().first().uuid);
+            const double start = p->fixtures().first().rotation;
+            QTest::keyPress(window, Qt::Key_R);
+            QVERIFY(backend.turning());
+            QTest::keyRelease(window, Qt::Key_R);
+            QVERIFY(!backend.turning());
+            QCOMPARE(p->fixtures().first().rotation, std::fmod(start + 90, 360));
+            auto *view = item(window->contentItem(), "planView");
+            const QPointF at = view->mapToScene(QPointF(view->width() / 2, view->height() / 2));
+            QTest::keyPress(window, Qt::Key_R);
+            for (int i = 0; i < 3; ++i) {
+                QWheelEvent wheel(at, window->mapToGlobal(at), QPoint(0, 20), QPoint(0, 0), Qt::NoButton, Qt::NoModifier,
+                                  Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(window, &wheel);
+            }
+            QTest::keyRelease(window, Qt::Key_R);
+            QCOMPARE(p->fixtures().first().rotation, std::fmod(start + 90 + 30, 360));
+            p->undo();
+            QCOMPARE(p->fixtures().first().rotation, std::fmod(start + 90, 360));
+            p->undo();
+            QCOMPARE(p->fixtures().first().rotation, start);
+            p->clearSelection();
+        }
+
         // Ctrl+C and Ctrl+V copy a pipe along with its fixture; Ctrl+Z takes the copy back.
         backend.plan()->selectAll();
         QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);

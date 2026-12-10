@@ -299,5 +299,7 @@
   "At the start": "Au début",
   "In the middle": "Au milieu",
   "Angle": "Angle",
-  "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.": "Glissez-le pour le déplacer ; R et Maj+R le tournent autour de son 0. Il s'imprime avec son calque."
+  "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.": "Glissez-le pour le déplacer ; R et Maj+R le tournent autour de son 0. Il s'imprime avec son calque.",
+  "R + scroll": "R + défilement",
+  "Hold R and scroll to turn freely; Shift for 15° steps": "Maintenir R et faire défiler pour tourner librement ; Maj par pas de 15°"
 }

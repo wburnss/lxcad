@@ -282,5 +282,7 @@
   "At the start": "At the start",
   "In the middle": "In the middle",
   "Angle": "Angle",
-  "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.": "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer."
+  "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.": "Drag it to move it; R and Shift+R turn it about its 0. It prints with its layer.",
+  "R + scroll": "R + scroll",
+  "Hold R and scroll to turn freely; Shift for 15° steps": "Hold R and scroll to turn freely; Shift for 15° steps"
 }

@@ -98,7 +98,17 @@ ApplicationWindow {
     }
     Shortcut { sequence: "Ctrl+A"; enabled: !win.typing; onActivated: plan.selectAll() }
     Shortcut { sequence: "T"; enabled: !win.typing; onActivated: plan.selectSameType() }
-    Shortcut { sequence: "R"; enabled: !win.typing; onActivated: plan.rotateSelection(90) }
+    // R alone turns a quarter; held down, the wheel or trackpad turns freely (see planArea).
+    Connections {
+        target: backend
+        function onTurnReleased() {
+            if (planArea.turned) plan.endTurn()
+            else if (!win.typing) plan.rotateSelection(90)
+            planArea.turned = false
+            planArea.turnTotal = 0
+            planArea.turnApplied = 0
+        }
+    }
     Shortcut { sequence: "Shift+R"; enabled: !win.typing; onActivated: plan.rotateSelection(-90) }
     Shortcut { sequence: "D"; enabled: !win.typing; onActivated: plan.distributeSelection() }
     Shortcut { sequence: "N"; enabled: !win.typing; onActivated: numberDialog.open() }
@@ -364,9 +374,42 @@ ApplicationWindow {
                                 banding = false
                                 panning = false
                             }
+                            // Turning with R held: a wheel notch is 15°, a trackpad moves a degree a step;
+                            // Shift keeps to 15° steps.
+                            property bool turned: false
+                            property real turnTotal: 0
+                            property real turnApplied: 0
                             onWheel: (wheel) => {
+                                if (backend.turning && plan.selection.length > 0) {
+                                    if (!turned) { plan.beginTurn(); turned = true; turnTotal = 0 }
+                                    const px = Math.abs(wheel.pixelDelta.y) >= Math.abs(wheel.pixelDelta.x) ? wheel.pixelDelta.y : wheel.pixelDelta.x
+                                    const ad = Math.abs(wheel.angleDelta.y) >= Math.abs(wheel.angleDelta.x) ? wheel.angleDelta.y : wheel.angleDelta.x
+                                    turnTotal += px !== 0 ? px * 0.5 : ad / 8
+                                    const step = (wheel.modifiers & Qt.ShiftModifier) ? 15 : 1
+                                    turnApplied = Math.round(turnTotal / step) * step
+                                    plan.turnBy(turnApplied)
+                                    return
+                                }
                                 const dy = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y * 4
                                 planView.zoomAt(Math.pow(1.0015, dy), wheel.x, wheel.y)
+                            }
+                        }
+
+                        // The angle while turning, by the pointer.
+                        Rectangle {
+                            visible: planArea.turned && backend.turning
+                            x: planArea.pointerX + 16
+                            y: planArea.pointerY + 16
+                            width: turnLabel.implicitWidth + 16
+                            height: turnLabel.implicitHeight + 8
+                            radius: Math.min(4, theme.radius)
+                            color: theme.accent
+                            Label {
+                                id: turnLabel
+                                anchors.centerIn: parent
+                                color: theme.accentForeground
+                                font.bold: true
+                                text: planArea.turnApplied + "°"
                             }
                         }
 
@@ -755,6 +798,7 @@ ApplicationWindow {
                     { keys: "Ctrl+C  Ctrl+X", action: qsTr("Copy, cut") },
                     { keys: "Ctrl+V", action: qsTr("Paste under the pointer, in the current layer") },
                     { keys: "R  Shift+R", action: qsTr("Rotate 90°") },
+                    { keys: qsTr("R + scroll"), action: qsTr("Hold R and scroll to turn freely; Shift for 15° steps") },
                     { keys: qsTr("Arrows"), action: qsTr("Nudge 10 cm; with Shift, 1 m") },
                     { keys: "D", action: qsTr("Spread along the pipe") },
                     { keys: "T", action: qsTr("Select all of the same type") },

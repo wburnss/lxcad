@@ -175,6 +175,10 @@ public:
     Q_INVOKABLE bool cutSelection();
     Q_INVOKABLE bool paste(const QVariant &at = QVariant());
     Q_INVOKABLE void rotateSelection(double degrees);
+    // Turning by hand: begin once, turn by the total angle since then, end once.
+    Q_INVOKABLE void beginTurn();
+    Q_INVOKABLE void turnBy(double degrees);
+    Q_INVOKABLE void endTurn();
     Q_INVOKABLE void setSelected(const QString &key, const QVariant &value);
     // Spreads the selected fixtures evenly along their pipe.
     Q_INVOKABLE void distributeSelection();
@@ -273,6 +277,12 @@ private:
     // The state when a drag began, to move by the total offset.
     QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
     bool m_moving = false;
+    // The pipes, fixtures and tapes as they were when a turn began.
+    bool m_turning = false;
+    QList<Pipe> m_turnPipes;
+    QList<Fixture> m_turnFixtures;
+    QList<Tape> m_turnTapes;
+    void applyTurn(double degrees);
     // How many times the clipboard has been pasted beside its originals.
     int m_pastes = 0;
 };

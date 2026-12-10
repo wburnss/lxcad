@@ -852,6 +852,49 @@ void Plan::rotateSelection(double degrees) {
     if (m_selection.isEmpty())
         return;
     checkpoint();
+    applyTurn(degrees);
+    commit();
+}
+
+void Plan::beginTurn() {
+    if (m_selection.isEmpty() || m_turning)
+        return;
+    checkpoint();
+    m_turnPipes = m_pipes;
+    m_turnFixtures = m_fixtures;
+    m_turnTapes = m_tapes;
+    m_turning = true;
+}
+
+void Plan::turnBy(double degrees) {
+    if (!m_turning)
+        return;
+    m_pipes = m_turnPipes;
+    m_fixtures = m_turnFixtures;
+    m_tapes = m_turnTapes;
+    applyTurn(degrees);
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::endTurn() {
+    if (!m_turning)
+        return;
+    m_turning = false;
+    m_turnPipes.clear();
+    m_turnFixtures.clear();
+    m_turnTapes.clear();
+    // Turned all the way back: nothing to undo.
+    if (QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == m_undo.last()) {
+        m_undo.removeLast();
+        return;
+    }
+    commit();
+}
+
+// Pipes turn about their middle with their fixtures, fixtures where they
+// stand, tapes about their 0.
+void Plan::applyTurn(double degrees) {
     for (Pipe &p : m_pipes) {
         if (!m_selection.contains(p.uuid))
             continue;
@@ -874,7 +917,6 @@ void Plan::rotateSelection(double degrees) {
             t.a = rotated(t.a, z, degrees);
             t.b = rotated(t.b, z, degrees);
         }
-    commit();
 }
 
 void Plan::setSelected(const QString &key, const QVariant &value) {
