@@ -20,8 +20,16 @@ Popup {
         radius: theme.radius
     }
     onOpened: {
+        share.checkUpdates()
         if (share.signedIn || share.total > 0) query.forceActiveFocus()
         else userField.forceActiveFocus()
+    }
+    // Newer revisions are worked out whenever the list comes in; once they are
+    // downloaded, the open plan moves onto them.
+    Connections {
+        target: dialog.share
+        function onResultsChanged() { if (!dialog.share.updating) dialog.share.checkUpdates() }
+        function onLibraryUpdated(replaced) { plan.relinkTypes() }
     }
 
     ColumnLayout {
@@ -110,6 +118,39 @@ Popup {
                 id: remember
                 checked: true
                 text: qsTr("Remember me on this computer")
+            }
+        }
+
+        // Newer revisions of what the library holds.
+        Rectangle {
+            objectName: "shareUpdates"
+            visible: dialog.share.updates.length > 0
+            Layout.fillWidth: true
+            implicitHeight: updatesRow.implicitHeight + 20
+            radius: Math.min(6, theme.radius)
+            color: win.panel
+            border.color: win.line
+            RowLayout {
+                id: updatesRow
+                x: 12
+                y: 10
+                width: parent.width - 24
+                spacing: 12
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("%Ln newer revisions for your library: %1", "", dialog.share.updates.length)
+                          .arg([...new Set(dialog.share.updates.map(u => u.label))].join(", "))
+                }
+                Button {
+                    text: dialog.share.updating ? qsTr("Updating…") : qsTr("Update")
+                    enabled: dialog.share.signedIn && !dialog.share.updating
+                    highlighted: true
+                    focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
+                    Material.foreground: theme.accentForeground
+                    onClicked: dialog.share.updateLibrary()
+                }
             }
         }
 

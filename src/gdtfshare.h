@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QDateTime>
 #include <QJsonArray>
 #include <QObject>
@@ -27,6 +29,9 @@ class GdtfShare : public QObject {
     Q_PROPERTY(int total READ total NOTIFY resultsChanged)
     Q_PROPERTY(int matches READ matches NOTIFY resultsChanged)
     Q_PROPERTY(QString downloading READ downloading NOTIFY stateChanged)
+    // Newer revisions of the library's types: [{ fileName, label, from, to, rid, byManufacturer }].
+    Q_PROPERTY(QVariantList updates READ updates NOTIFY updatesChanged)
+    Q_PROPERTY(bool updating READ updating NOTIFY updatesChanged)
 
 public:
     explicit GdtfShare(Library *library, QObject *parent = nullptr);
@@ -51,6 +56,12 @@ public:
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void download(int rid);
+    // Works out `updates` from the list and the library.
+    Q_INVOKABLE void checkUpdates();
+    // Downloads each update and retires the revisions it replaces.
+    Q_INVOKABLE void updateLibrary();
+    QVariantList updates() const { return m_updates; }
+    bool updating() const { return !m_updateQueue.isEmpty(); }
 
     // For tests: a list as the API returns it.
     void setList(const QJsonArray &list);
@@ -59,6 +70,9 @@ signals:
     void stateChanged();
     void resultsChanged();
     void downloaded(const QString &fileName);
+    void updatesChanged();
+    // Every update is in; `replaced` maps each retired file to its new one.
+    void libraryUpdated(const QVariantMap &replaced);
 
 private:
     void post(const QString &user, const QString &password, bool remember);
@@ -69,6 +83,12 @@ private:
     void endBusy();
     QString cachePath() const;
     void loadCache();
+    // Downloads one entry into the library, then calls `done` with its file name (empty on failure).
+    void fetch(int rid, std::function<void(const QString &)> done);
+    void nextUpdate();
+    QVariantList m_updates;
+    QList<QVariantMap> m_updateQueue;
+    QVariantMap m_replacedNow;
     void saveDownloads() const;
 
     Library *m_library;

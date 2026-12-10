@@ -1943,6 +1943,21 @@ QJsonObject Plan::toJson() const {
     };
 }
 
+int Plan::relinkTypes() {
+    if (!m_library)
+        return 0;
+    int changed = 0;
+    for (const Fixture &f : std::as_const(m_fixtures))
+        changed += m_library->current(f.type) != f.type;
+    if (changed == 0)
+        return 0;
+    checkpoint();
+    for (Fixture &f : m_fixtures)
+        f.type = m_library->current(f.type);
+    commit();
+    return changed;
+}
+
 bool Plan::fromJson(const QJsonObject &json, QString *error) {
     if (json.value(QStringLiteral("format")).toString() != QLatin1String("rigplan")) {
         if (error)
@@ -1970,6 +1985,10 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_pipes.append(pipeFromJson(v.toObject()));
     for (const QJsonValue &v : json.value(QStringLiteral("fixtures")).toArray())
         m_fixtures.append(fixtureFromJson(v.toObject()));
+    // Types since replaced by a newer revision go by their new name.
+    if (m_library)
+        for (Fixture &f : m_fixtures)
+            f.type = m_library->current(f.type);
     m_tapes.clear();
     for (const QJsonValue &v : json.value(QStringLiteral("tapes")).toArray())
         m_tapes.append(tapeFromJson(v.toObject()));

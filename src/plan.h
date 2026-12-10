@@ -252,6 +252,9 @@ public:
     Q_INVOKABLE bool save(const QString &path = QString());
     Q_INVOKABLE bool load(const QString &path);
     Q_INVOKABLE bool exportMvr(const QString &path);
+    // Fixtures of a type the library has replaced with a newer revision take
+    // the new one; returns how many changed.
+    Q_INVOKABLE int relinkTypes();
     Q_INVOKABLE bool importMvr(const QString &path);
     Q_INVOKABLE bool exportCsv(const QString &path);
     Q_INVOKABLE bool exportPdf(const QString &path);

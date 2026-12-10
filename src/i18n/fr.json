@@ -331,5 +331,18 @@
   "Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop": "Clique pour poser l'angle · il s'aimante à un bout et se tourne vers le pointeur · R le tourne · Échap pour sortir",
   "Corner": "Angle",
   "T": "T",
-  "cross": "croix"
+  "cross": "croix",
+  "%Ln fixture types updated": {
+    "one": "%Ln type de projecteur mis à jour",
+    "many": "%Ln de types de projecteurs mis à jour",
+    "other": "%Ln types de projecteurs mis à jour"
+  },
+  "Could not move %1 aside": "Impossible de mettre %1 de côté",
+  "%Ln newer revisions for your library: %1": {
+    "one": "%Ln révision plus récente pour ta bibliothèque : %1",
+    "many": "%Ln de révisions plus récentes pour ta bibliothèque : %1",
+    "other": "%Ln révisions plus récentes pour ta bibliothèque : %1"
+  },
+  "Updating…": "Mise à jour…",
+  "Update": "Mettre à jour"
 }

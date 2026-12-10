@@ -1,6 +1,8 @@
 #include "gdtfshare.h"
 
 #include <QDir>
+#include <QSet>
+#include <QFileInfo>
 #include <QFile>
 #include <QHash>
 #include <QJsonDocument>
@@ -303,8 +305,16 @@ void GdtfShare::filter() {
 }
 
 void GdtfShare::download(int rid) {
+    fetch(rid, [this](const QString &name) {
+        if (!name.isEmpty())
+            emit downloaded(name);
+    });
+}
+
+void GdtfShare::fetch(int rid, std::function<void(const QString &)> done) {
     if (!m_signedIn) {
         setStatus(tr("Sign in to download"));
+        done(QString());
         return;
     }
     QJsonObject entry;
@@ -317,7 +327,7 @@ void GdtfShare::download(int rid) {
     m_downloading = entry.value(QStringLiteral("fixture")).toString();
     setStatus(tr("Downloading %1…").arg(m_downloading));
     QNetworkReply *reply = m_net->get(QNetworkRequest(url));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, rid, entry] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, rid, entry, done] {
         reply->deleteLater();
         endBusy();
         m_downloading.clear();
@@ -327,6 +337,7 @@ void GdtfShare::download(int rid) {
         if (code != 200 || !data.startsWith("PK")) {
             const QString why = QJsonDocument::fromJson(data).object().value(QStringLiteral("error")).toString(reply->errorString());
             setStatus(tr("Could not download: %1").arg(why), true);
+            done(QString());
             return;
         }
         QString name = QStringLiteral("%1@%2@%3.gdtf")
@@ -342,12 +353,119 @@ void GdtfShare::download(int rid) {
         QString error;
         if (!m_library || !m_library->addData(name, data, &error)) {
             setStatus(tr("Could not add it to the library: %1").arg(error), true);
+            done(QString());
             return;
         }
         m_downloads.insert(rid, name);
         saveDownloads();
         setStatus(QString());
         filter();
-        emit downloaded(name);
+        done(name);
     });
+}
+
+void GdtfShare::checkUpdates() {
+    m_updates.clear();
+    if (!m_library) {
+        emit updatesChanged();
+        return;
+    }
+    // Every revision on GDTF Share of each fixture type, by GDTF's own id.
+    QHash<QString, QList<QJsonObject>> byId;
+    for (const QJsonValue &v : std::as_const(m_list)) {
+        const QJsonObject o = v.toObject();
+        const QString id = o.value(QStringLiteral("uuid")).toString().toLower();
+        if (!id.isEmpty())
+            byId[id].append(o);
+    }
+    auto modified = [](const QJsonObject &o) { return o.value(QStringLiteral("lastModified")).toVariant().toLongLong(); };
+    auto byMaker = [](const QJsonObject &o) { return o.value(QStringLiteral("uploader")).toString().startsWith(QLatin1String("Manuf")); };
+    QSet<QString> have;
+    for (const GdtfType &t : m_library->types())
+        have.insert(t.fileName);
+    auto shareName = [](const QJsonObject &o) {
+        return QStringLiteral("%1@%2@%3.gdtf")
+            .arg(safeFileName(o.value(QStringLiteral("manufacturer")).toString()),
+                 safeFileName(o.value(QStringLiteral("fixture")).toString()),
+                 safeFileName(o.value(QStringLiteral("revision")).toString()));
+    };
+    for (const GdtfType &t : m_library->types()) {
+        // A file not named the way GDTF Share names them is someone's own: left alone.
+        if (t.fileName.count(QLatin1Char('@')) < 2)
+            continue;
+        const QList<QJsonObject> revisions = byId.value(t.fixtureTypeId.toLower());
+        if (revisions.isEmpty())
+            continue;
+        QJsonObject mine;
+        for (const QJsonObject &o : revisions) {
+            const int r = o.value(QStringLiteral("rid")).toVariant().toInt();
+            if (shareName(o) == t.fileName || m_downloads.value(r) == t.fileName)
+                mine = o;
+        }
+        // The maker's latest when the maker has published it, else anyone's.
+        const bool maker = std::any_of(revisions.cbegin(), revisions.cend(), byMaker);
+        QJsonObject latest;
+        for (const QJsonObject &o : revisions)
+            if ((!maker || byMaker(o)) && (latest.isEmpty() || modified(o) > modified(latest)))
+                latest = o;
+        // Only ever forward.
+        if (!mine.isEmpty() && modified(latest) <= modified(mine))
+            continue;
+        const int rid = latest.value(QStringLiteral("rid")).toVariant().toInt();
+        const QString name = shareName(latest);
+        // Already the latest, under the name GDTF Share gives it or the one it was saved as.
+        if (name == t.fileName || (m_downloads.contains(rid) && m_downloads.value(rid) == t.fileName))
+            continue;
+        if (have.contains(name) || (m_downloads.contains(rid) && have.contains(m_downloads.value(rid)))) {
+            // The latest is in the library already: only the older one has to go.
+            m_updates.append(QVariantMap{{QStringLiteral("fileName"), t.fileName}, {QStringLiteral("label"), t.label()},
+                                         {QStringLiteral("from"), QFileInfo(t.fileName).completeBaseName().section(QLatin1Char('@'), 2)},
+                                         {QStringLiteral("to"), latest.value(QStringLiteral("revision")).toString()},
+                                         {QStringLiteral("rid"), rid}, {QStringLiteral("byManufacturer"), byMaker(latest)},
+                                         {QStringLiteral("present"), have.contains(name) ? name : m_downloads.value(rid)}});
+            continue;
+        }
+        m_updates.append(QVariantMap{{QStringLiteral("fileName"), t.fileName}, {QStringLiteral("label"), t.label()},
+                                     {QStringLiteral("from"), QFileInfo(t.fileName).completeBaseName().section(QLatin1Char('@'), 2)},
+                                     {QStringLiteral("to"), latest.value(QStringLiteral("revision")).toString()},
+                                     {QStringLiteral("rid"), rid}, {QStringLiteral("byManufacturer"), byMaker(latest)}});
+    }
+    emit updatesChanged();
+}
+
+void GdtfShare::updateLibrary() {
+    if (!m_updateQueue.isEmpty())
+        return;
+    for (const QVariant &u : std::as_const(m_updates))
+        m_updateQueue.append(u.toMap());
+    m_replacedNow.clear();
+    emit updatesChanged();
+    nextUpdate();
+}
+
+void GdtfShare::nextUpdate() {
+    if (m_updateQueue.isEmpty()) {
+        const QVariantMap replaced = m_replacedNow;
+        checkUpdates();
+        setStatus(replaced.isEmpty() ? QString() : tr("%Ln fixture types updated", "", int(replaced.size())));
+        emit libraryUpdated(replaced);
+        return;
+    }
+    const QVariantMap u = m_updateQueue.first();
+    auto retire = [this, u](const QString &name) {
+        m_updateQueue.removeFirst();
+        if (!name.isEmpty() && m_library->retire(u.value(QStringLiteral("fileName")).toString(), name))
+            m_replacedNow.insert(u.value(QStringLiteral("fileName")).toString(), name);
+        emit updatesChanged();
+        nextUpdate();
+    };
+    // Two old revisions can share one new one: fetch it once.
+    const QString present = u.value(QStringLiteral("present")).toString();
+    const int rid = u.value(QStringLiteral("rid")).toInt();
+    if (!present.isEmpty() && m_library->type(present))
+        retire(present);
+    else if (m_downloads.contains(rid) && m_library->type(m_downloads.value(rid)))
+        retire(m_downloads.value(rid));
+    else
+        fetch(rid, retire);
 }

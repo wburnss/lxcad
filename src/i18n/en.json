@@ -313,5 +313,16 @@
   "Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop": "Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop",
   "Corner": "Corner",
   "T": "T",
-  "cross": "cross"
+  "cross": "cross",
+  "%Ln fixture types updated": {
+    "one": "%Ln fixture type updated",
+    "other": "%Ln fixture types updated"
+  },
+  "Could not move %1 aside": "Could not move %1 aside",
+  "%Ln newer revisions for your library: %1": {
+    "one": "%Ln newer revision for your library: %1",
+    "other": "%Ln newer revisions for your library: %1"
+  },
+  "Updating…": "Updating…",
+  "Update": "Update"
 }

@@ -876,6 +876,45 @@ private slots:
         QCOMPARE(qRound(found->height), 7000);
     }
 
+    void libraryTakesNewerRevisions() {
+        Fixture_ f;
+        // Revision 2 of the probe next to revision 1, as a download would leave them.
+        QVERIFY(QFile::copy(f.library.folder() + "/Acme@Probe@1.gdtf", f.library.folder() + "/Acme@Probe@2.gdtf"));
+        QVERIFY(f.library.loadNow(f.library.folder() + "/Acme@Probe@2.gdtf"));
+        QVERIFY(QFile::copy(f.library.folder() + "/Acme@Probe@1.gdtf", f.library.folder() + "/mine.gdtf"));
+        QVERIFY(f.library.loadNow(f.library.folder() + "/mine.gdtf"));
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        GdtfShare share(&f.library);
+        auto entry = [](int rid, const char *revision, qint64 modified, const char *uploader) {
+            return QJsonObject{{"rid", rid}, {"manufacturer", "Acme"}, {"fixture", "Probe"}, {"revision", revision},
+                               {"uuid", "11111111-2222-3333-4444-555555555555"}, {"lastModified", modified},
+                               {"uploader", uploader}};
+        };
+        // The maker's 2 is the one to have, not a user's later 3.
+        share.setList(QJsonArray{entry(990001, "1", 100, "Manuf."), entry(990002, "2", 200, "Manuf."),
+                                 entry(990003, "3 tweaked", 300, "User")});
+        share.checkUpdates();
+        QCOMPARE(share.updates().size(), 1);
+        QCOMPARE(share.updates().first().toMap().value("fileName").toString(), QString("Acme@Probe@1.gdtf"));
+        QCOMPARE(share.updates().first().toMap().value("to").toString(), QString("2"));
+        QVariantMap replaced;
+        connect(&share, &GdtfShare::libraryUpdated, this, [&](const QVariantMap &r) { replaced = r; });
+        share.updateLibrary();
+        QTRY_COMPARE(replaced.value("Acme@Probe@1.gdtf").toString(), QString("Acme@Probe@2.gdtf"));
+        // The old one is set aside; its name still finds the new one; plans follow.
+        QVERIFY(QFile::exists(f.library.folder() + "/old/Acme@Probe@1.gdtf"));
+        QVERIFY(!QFile::exists(f.library.folder() + "/Acme@Probe@1.gdtf"));
+        QCOMPARE(f.library.type("Acme@Probe@1.gdtf")->fileName, QString("Acme@Probe@2.gdtf"));
+        QCOMPARE(f.plan.relinkTypes(), 1);
+        QCOMPARE(f.plan.fixtures().first().type, QString("Acme@Probe@2.gdtf"));
+        // Remembered, and up to date now; someone's own file is never touched.
+        Library again(f.library.folder());
+        QCOMPARE(again.current("Acme@Probe@1.gdtf"), QString("Acme@Probe@2.gdtf"));
+        share.checkUpdates();
+        QVERIFY(share.updates().isEmpty());
+        QVERIFY(f.library.type("mine.gdtf"));
+    }
+
     void mvrRoundTrips() {
         Fixture_ f;
         f.plan.addPipe(-4000, 5000, 4000, 5000, 7200, "LX3");

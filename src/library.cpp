@@ -1,5 +1,9 @@
 #include "library.h"
 
+#include <QJsonObject>
+
+#include <QJsonDocument>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoopLocker>
@@ -25,6 +29,65 @@ Library::Library(const QString &folder, QObject *parent)
                    : folder) {
     QDir().mkpath(m_folder);
     m_modelCache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/rigplan/models");
+    loadReplaced();
+}
+
+void Library::loadReplaced() {
+    m_replaced.clear();
+    QFile file(QDir(m_folder).filePath(QStringLiteral("replaced.json")));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
+    for (auto it = o.begin(); it != o.end(); ++it)
+        m_replaced.insert(it.key(), it.value().toString());
+}
+
+QString Library::current(const QString &fileName) const {
+    QString name = fileName;
+    for (int hops = 0; hops < 16 && m_replaced.contains(name); ++hops)
+        name = m_replaced.value(name);
+    return name;
+}
+
+bool Library::retire(const QString &oldName, const QString &newName, QString *error) {
+    if (oldName == newName || !type(newName))
+        return false;
+    int row = -1;
+    for (int i = 0; i < m_types.size(); ++i)
+        if (m_types[i].fileName == oldName)
+            row = i;
+    if (row < 0)
+        return false;
+    // Kept, out of the way, in case the old revision is wanted back.
+    const QString old = QDir(m_folder).filePath(QStringLiteral("old"));
+    QDir().mkpath(old);
+    const QString from = m_types[row].path, to = QDir(old).filePath(QFileInfo(from).fileName());
+    QFile::remove(to);
+    if (!QFile::rename(from, to)) {
+        if (error)
+            *error = tr("Could not move %1 aside").arg(oldName);
+        return false;
+    }
+    beginRemoveRows(QModelIndex(), row, row);
+    m_types.removeAt(row);
+    endRemoveRows();
+    m_scenes.clear();
+    m_replaced.insert(oldName, newName);
+    // Whatever pointed at the old one points at the new one.
+    for (auto it = m_replaced.begin(); it != m_replaced.end(); ++it)
+        if (it.value() == oldName)
+            it.value() = newName;
+    QJsonObject o;
+    for (auto it = m_replaced.cbegin(); it != m_replaced.cend(); ++it)
+        o.insert(it.key(), it.value());
+    QSaveFile file(QDir(m_folder).filePath(QStringLiteral("replaced.json")));
+    file.setDirectWriteFallback(false);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(o).toJson());
+        file.commit();
+    }
+    emit countChanged();
+    return true;
 }
 
 int Library::rowCount(const QModelIndex &parent) const {
@@ -291,6 +354,11 @@ const GdtfType *Library::type(const QString &fileName) const {
     for (const GdtfType &t : m_types)
         if (t.fileName == fileName)
             return &t;
+    // A revision since replaced by a newer one.
+    if (m_replaced.contains(fileName)) {
+        const QString now = current(fileName);
+        return m_replaced.contains(now) ? nullptr : type(now);
+    }
     // MVR files often name the spec without its extension.
     if (!fileName.endsWith(QLatin1String(".gdtf"), Qt::CaseInsensitive))
         return type(fileName + QStringLiteral(".gdtf"));

@@ -8,8 +8,12 @@
 #include <QJsonObject>
 #include <QTextStream>
 
+#include "gdtfshare.h"
 #include "library.h"
 #include "plan.h"
+
+#include <QEventLoop>
+#include <QTimer>
 
 namespace {
 QTextStream &out() {
@@ -26,6 +30,7 @@ const char *kUsage =
     "  rigplan [file]                         open the window, with a .rigplan, .mvr or .gdtf\n"
     "  rigplan info <file.gdtf>... [--json]   what a fixture type holds: modes, footprints, size\n"
     "  rigplan convert <in> <out>             .rigplan or .mvr in; .rigplan, .mvr, .pdf or .csv out\n"
+    "  rigplan update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
     "  rigplan --help | --version\n";
 
 int info(const QStringList &files, bool json) {
@@ -92,13 +97,72 @@ int convert(const QString &in, const QString &target) {
     out() << "Wrote " << target << " (" << plan.fixtureCount() << " fixtures, " << plan.pipeCount() << " pipes)\n";
     return 0;
 }
+// Waits for `done`, giving up after `seconds`.
+bool waitFor(const std::function<bool()> &done, int seconds) {
+    QEventLoop loop;
+    QTimer tick;
+    tick.setInterval(50);
+    QObject::connect(&tick, &QTimer::timeout, &loop, [&] {
+        if (done())
+            loop.quit();
+    });
+    QTimer::singleShot(seconds * 1000, &loop, &QEventLoop::quit);
+    tick.start();
+    if (!done())
+        loop.exec();
+    return done();
+}
+
+int updateLibrary(bool apply) {
+    Library library;
+    for (const QFileInfo &f : QDir(library.folder()).entryInfoList({QStringLiteral("*.gdtf")}, QDir::Files))
+        library.loadNow(f.absoluteFilePath());
+    GdtfShare share(&library);
+    share.start();
+    // Signing in from the keyring, then the list when the cached one is stale.
+    waitFor([&] { return share.signedIn() && !share.busy(); }, 120);
+    if (!share.signedIn()) {
+        err() << (share.status().isEmpty() ? QStringLiteral("Not signed in: sign in to GDTF Share once from the window (G)")
+                                           : share.status())
+              << "\n";
+        return 1;
+    }
+    share.checkUpdates();
+    const QVariantList updates = share.updates();
+    if (updates.isEmpty()) {
+        out() << "The library is up to date (" << library.count() << " fixture types)\n";
+        return 0;
+    }
+    for (const QVariant &v : updates) {
+        const QVariantMap u = v.toMap();
+        out() << u.value("label").toString() << ": " << u.value("from").toString() << " -> " << u.value("to").toString()
+              << (u.value("byManufacturer").toBool() ? " (manufacturer)" : " (user)") << "\n";
+    }
+    if (!apply)
+        return 0;
+    QVariantMap replaced;
+    bool finished = false;
+    QObject::connect(&share, &GdtfShare::libraryUpdated, [&](const QVariantMap &r) {
+        replaced = r;
+        finished = true;
+    });
+    share.updateLibrary();
+    waitFor([&] { return finished; }, 600);
+    for (auto it = replaced.cbegin(); it != replaced.cend(); ++it)
+        out() << "  " << it.key() << "\n    -> " << it.value().toString() << "\n";
+    out() << replaced.size() << " of " << updates.size() << " updated; the old files are in " << library.folder() << "/old\n";
+    if (!share.status().isEmpty() && share.statusIsError())
+        err() << share.status() << "\n";
+    return replaced.size() == updates.size() ? 0 : 1;
+}
 } // namespace
 
 namespace Cli {
 
 bool isCommand(const QStringList &args) {
     const QString first = args.value(1);
-    return first == QLatin1String("info") || first == QLatin1String("convert") || first == QLatin1String("--help")
+    return first == QLatin1String("info") || first == QLatin1String("convert") || first == QLatin1String("update-library")
+           || first == QLatin1String("--help")
            || first == QLatin1String("-h") || first == QLatin1String("--version");
 }
 
@@ -114,6 +178,8 @@ int run(const QStringList &args) {
         if (!files.isEmpty())
             return info(files, json);
     }
+    if (command == QLatin1String("update-library"))
+        return updateLibrary(!args.contains(QStringLiteral("--check")));
     if (command == QLatin1String("convert") && args.size() == 4)
         return convert(args[2], args[3]);
     (command == QLatin1String("--help") || command == QLatin1String("-h") ? out() : err()) << kUsage;

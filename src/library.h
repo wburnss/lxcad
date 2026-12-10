@@ -63,6 +63,12 @@ public:
     bool loadNow(const QString &path);
 
     const GdtfType *type(const QString &fileName) const;
+    const QList<GdtfType> &types() const { return m_types; }
+    // A newer revision has replaced `oldName`: the old file goes to old/ and
+    // is no longer listed, and lookups of its name find `newName`.
+    bool retire(const QString &oldName, const QString &newName, QString *error = nullptr);
+    // The name a file goes by now, after any replacements.
+    QString current(const QString &fileName) const;
     // The type to draw and total up for `fileName`. Files trimmed down by
     // other software (Capture's, inside its MVRs) have no dimensions or beam;
     // a complete file for the same fixture in the library stands in for them.
@@ -85,6 +91,8 @@ signals:
 
 private:
     void insert(const GdtfType &type);
+    void loadReplaced();
+    QHash<QString, QString> m_replaced; // retired file -> its replacement
     void loadAsync(const QStringList &paths);
     void setError(const QString &message);
 
