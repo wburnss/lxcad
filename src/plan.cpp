@@ -152,6 +152,19 @@ void Plan::setVenue(const QString &venue) {
     commit();
 }
 
+void Plan::setPaper(const QString &paper) {
+    const QString p = paper.toUpper() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
+    if (p == m_paper)
+        return;
+    checkpoint();
+    m_paper = p;
+    commit();
+}
+
+QSizeF Plan::paperSize() const {
+    return m_paper == QLatin1String("A4") ? QSizeF(297, 210) : QSizeF(420, 297);
+}
+
 int Plan::footprint(const Fixture &f) const {
     if (!m_library)
         return 1;
@@ -1291,6 +1304,7 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("version"), 1},
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
+        {QStringLiteral("paper"), m_paper},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
@@ -1306,6 +1320,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     }
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
+    m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     m_pipes.clear();
     m_fixtures.clear();
     m_layers.clear();
@@ -1331,6 +1346,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
 void Plan::clear() {
     m_title.clear();
     m_venue.clear();
+    m_paper = QStringLiteral("A3");
     m_pipes.clear();
     m_fixtures.clear();
     m_layers.clear();

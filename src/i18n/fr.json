@@ -109,7 +109,6 @@
   "Downloading %1…": "Téléchargement de %1…",
   "Downloading the fixture list…": "Téléchargement de la liste des projecteurs…",
   "Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "Les perches de face d’abord, puis de gauche à droite comme se lit le plan. Les numéros d’unité repartent de 1 sur chaque perche.",
-  "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front · B beams": "Glisser pour tourner · clic droit ou Maj pour se déplacer · molette pour zoomer · F revenir de face · B faisceaux",
   "Draw a pipe": "Dessiner une perche",
   "Draw pipe": "Perche",
   "Duplicate": "Dupliquer",
@@ -184,7 +183,6 @@
   "Patch…": "Patcher…",
   "Pipe": "Perche",
   "Plan": "Plan",
-  "Plan, patch list or 3D": "Plan, liste de patch ou 3D",
   "Plans and MVR scenes": "Plans et scènes MVR",
   "Position": "Position",
   "Power: %1 kW": "Puissance : %1 kW",
@@ -203,7 +201,6 @@
   "Save the Plan": "Enregistrer le plan",
   "Save the changes to %1?": "Enregistrer les modifications de %1 ?",
   "Saved %1": "%1 enregistré",
-  "Scale 1:%1 on A3": "Échelle 1:%1 en A3",
   "Search": "Rechercher",
   "Search %Ln fixture types by maker or name": {
     "one": "Chercher parmi %Ln type de projecteur par fabricant ou nom",
@@ -275,5 +272,12 @@
   "Paste under the pointer, in the current layer": "Coller sous le pointeur, dans le calque courant",
   "Left out, not in the library: %1": "Laissés de côté, absents de la bibliothèque : %1",
   "Select what it holds": "Sélectionner son contenu",
-  "Delete, keeping what it holds": "Supprimer, en gardant son contenu"
+  "Delete, keeping what it holds": "Supprimer, en gardant son contenu",
+  "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front": "Glisser pour tourner · clic droit ou Maj pour se déplacer · molette pour zoomer · F revenir de face",
+  "Beams": "Faisceaux",
+  "Scale 1:%1 on %2": "Échelle 1:%1 sur %2",
+  "Preview": "Aperçu",
+  "Export PDF…": "Exporter en PDF…",
+  "Plan, 3D, preview or patch list": "Plan, 3D, aperçu ou liste de patch",
+  "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole": "Les calques masqués ne sont pas imprimés · molette pour zoomer, double-clic pour tout voir"
 }

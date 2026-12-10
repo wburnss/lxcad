@@ -96,7 +96,6 @@
   "Downloading %1…": "Downloading %1…",
   "Downloading the fixture list…": "Downloading the fixture list…",
   "Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.",
-  "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front · B beams": "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front · B beams",
   "Draw a pipe": "Draw a pipe",
   "Draw pipe": "Draw pipe",
   "Duplicate": "Duplicate",
@@ -169,7 +168,6 @@
   "Patch…": "Patch…",
   "Pipe": "Pipe",
   "Plan": "Plan",
-  "Plan, patch list or 3D": "Plan, patch list or 3D",
   "Plans and MVR scenes": "Plans and MVR scenes",
   "Position": "Position",
   "Power: %1 kW": "Power: %1 kW",
@@ -188,7 +186,6 @@
   "Save the Plan": "Save the Plan",
   "Save the changes to %1?": "Save the changes to %1?",
   "Saved %1": "Saved %1",
-  "Scale 1:%1 on A3": "Scale 1:%1 on A3",
   "Search": "Search",
   "Search %Ln fixture types by maker or name": {
     "one": "Search %Ln fixture type by maker or name",
@@ -259,5 +256,12 @@
   "Paste under the pointer, in the current layer": "Paste under the pointer, in the current layer",
   "Left out, not in the library: %1": "Left out, not in the library: %1",
   "Select what it holds": "Select what it holds",
-  "Delete, keeping what it holds": "Delete, keeping what it holds"
+  "Delete, keeping what it holds": "Delete, keeping what it holds",
+  "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front": "Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front",
+  "Beams": "Beams",
+  "Scale 1:%1 on %2": "Scale 1:%1 on %2",
+  "Preview": "Preview",
+  "Export PDF…": "Export PDF…",
+  "Plan, 3D, preview or patch list": "Plan, 3D, preview or patch list",
+  "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole": "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole"
 }

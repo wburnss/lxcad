@@ -21,6 +21,7 @@
 #include "gdtfshare.h"
 #include "library.h"
 #include "planview.h"
+#include "sheetview.h"
 #include "plan.h"
 #include "theme.h"
 #include "translator.h"
@@ -532,6 +533,13 @@ private slots:
         QCOMPARE(f.plan.colorOf(f.plan.fixtures().at(1)), QString("#e5484d"));
         QCOMPARE(f.plan.colorOf(f.plan.fixtures().at(0)), QString());
         QVERIFY(f.plan.exportPdf(f.dir.path() + "/layers.pdf"));
+        f.plan.setPaper("A4");
+        QCOMPARE(f.plan.paperSize(), QSizeF(297, 210));
+        QVERIFY(f.plan.exportPdf(f.dir.path() + "/layers-a4.pdf"));
+        f.plan.setPaper("Letter"); // anything else is A3
+        QCOMPARE(f.plan.paper(), QString("A3"));
+        f.plan.undo();
+        QCOMPARE(f.plan.paper(), QString("A4"));
         f.plan.renameLayer(spots, "Spots");
         f.plan.moveLayer(spots, -1);
         QCOMPARE(f.plan.layerList().at(0).name, QString("Spots"));
@@ -908,6 +916,7 @@ private slots:
         Backend backend(new FakePicker, library);
         library->loadNow(writeGdtf(library->folder()));
         qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
         qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
 
         QQmlApplicationEngine engine;
@@ -975,9 +984,8 @@ private slots:
         QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(backend.plan()->fixtures().first().address, 0);
 
-        // Tab shows the patch list; the help opens and closes.
-        QTest::keyClick(window, Qt::Key_Tab);
-        QCOMPARE(window->property("mode").toInt(), 1);
+        // The patch list; the help opens and closes.
+        window->setProperty("mode", 1);
         auto *rows = item(window->contentItem(), "patchRows");
         QVERIFY(rows);
         QCOMPARE(rows->property("count").toInt(), 1);
@@ -1001,10 +1009,25 @@ private slots:
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(window->property("mode").toInt(), 2);
         QTRY_VERIFY(stage->property("item").value<QObject *>());
-        QTest::keyClick(window, Qt::Key_B);
+        // The beams start off; B turns them on and off.
         QVERIFY(!window->property("showBeams").toBool());
+        QTest::keyClick(window, Qt::Key_B);
+        QVERIFY(window->property("showBeams").toBool());
+        QTest::keyClick(window, Qt::Key_B);
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(window->property("mode").toInt(), 0);
+
+        // Tab goes through the tabs in their order: plan, 3D, preview, patch list.
+        QList<int> modes;
+        for (int i = 0; i < 4; ++i) {
+            QTest::keyClick(window, Qt::Key_Tab);
+            modes.append(window->property("mode").toInt());
+        }
+        QCOMPARE(modes, (QList<int>{2, 3, 1, 0}));
+        // The preview has the sheet, and A4 switches the plan's paper.
+        QVERIFY(item(window->contentItem(), "sheetView"));
+        backend.plan()->setPaper("A4");
+        QCOMPARE(backend.plan()->paperSize().width(), 297.0);
 
         // The GDTF Share window opens on G.
         auto *share = window->findChild<QObject *>("shareDialog");

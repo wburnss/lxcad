@@ -9,6 +9,7 @@
 #include <QVariantMap>
 
 class Library;
+class QPainter;
 
 // A pipe, a bar or a truss that fixtures hang on, seen from above.
 // Plan coordinates are millimetres, as in MVR: X towards stage right as the
@@ -57,6 +58,7 @@ class Plan : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
     Q_PROPERTY(QString venue READ venue WRITE setVenue NOTIFY changed)
+    Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
     Q_PROPERTY(QString displayName READ displayName NOTIFY filePathChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
@@ -79,6 +81,11 @@ public:
     void setTitle(const QString &title);
     QString venue() const { return m_venue; }
     void setVenue(const QString &venue);
+    // The sheet the plan prints on, in landscape: "A3" or "A4".
+    QString paper() const { return m_paper; }
+    void setPaper(const QString &paper);
+    // Its size in millimetres, landscape.
+    QSizeF paperSize() const;
     QString filePath() const { return m_filePath; }
     QString displayName() const;
     bool dirty() const;
@@ -185,6 +192,10 @@ public:
     Q_INVOKABLE bool importMvr(const QString &path);
     Q_INVOKABLE bool exportCsv(const QString &path);
     Q_INVOKABLE bool exportPdf(const QString &path);
+    // The printed sheet: the drawing at a standard scale beside the title
+    // block, inside `page` (the A3 landscape sheet within its margins), with
+    // `dpmm` device pixels per millimetre of paper.
+    void paintSheet(QPainter &painter, const QRectF &page, double dpmm) const;
 
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject &json, QString *error = nullptr);
@@ -223,6 +234,7 @@ private:
     Library *m_library;
     QString m_title;
     QString m_venue;
+    QString m_paper = QStringLiteral("A3");
     QString m_filePath;
     QList<Pipe> m_pipes;
     QList<Fixture> m_fixtures;

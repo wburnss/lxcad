@@ -28,7 +28,8 @@ ApplicationWindow {
 
     // 0 shows the plan, 1 the patch list, 2 the rig in 3D.
     property int mode: 0
-    property bool showBeams: true
+    // In 3D the beams are an option, off at first.
+    property bool showBeams: false
     // "select", "place" (the library's fixture type goes where you click) or "pipe".
     property string tool: "select"
     property string placeType: libraryPane.currentFileName
@@ -111,7 +112,7 @@ ApplicationWindow {
     Shortcut { sequences: ["+", "="]; enabled: !win.typing; onActivated: planView.zoomAt(1.25, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "L"; enabled: !win.typing; onActivated: planView.showPatch = !planView.showPatch }
-    Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = (win.mode + 1) % 3 }
+    Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = [2, 0, 3, 1][win.mode] }
     Shortcut { sequences: ["/", StandardKey.Find]; onActivated: libraryPane.focusSearch() }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: shareDialog.open() }
     Shortcut { sequence: "I"; enabled: !win.typing; onActivated: backend.chooseGdtf() }
@@ -162,6 +163,7 @@ ApplicationWindow {
 
                     ToolTab { text: qsTr("Plan"); checked: win.mode === 0; onClicked: win.mode = 0 }
                     ToolTab { text: qsTr("3D"); checked: win.mode === 2; onClicked: win.mode = 2 }
+                    ToolTab { text: qsTr("Preview"); objectName: "previewTab"; checked: win.mode === 3; onClicked: win.mode = 3 }
                     ToolTab { text: qsTr("Patch"); checked: win.mode === 1; onClicked: win.mode = 1 }
                     Item { Layout.preferredWidth: 12 }
                     ToolTab {
@@ -410,7 +412,114 @@ ApplicationWindow {
                             anchors.margins: 12
                             color: win.muted
                             font.pixelSize: 12
-                            text: qsTr("Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front · B beams")
+                            text: qsTr("Drag to turn · right drag or Shift to pan · wheel to zoom · F back to the front")
+                        }
+
+                        // The beams, on or off.
+                        Row {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 10
+                            spacing: 6
+                            Repeater {
+                                model: [
+                                    { text: qsTr("Beams"), key: "B", on: win.showBeams, toggle: () => win.showBeams = !win.showBeams }
+                                ]
+                                Button {
+                                    required property var modelData
+                                    text: modelData.text
+                                    checkable: true
+                                    checked: modelData.on
+                                    highlighted: modelData.on
+                                    flat: !modelData.on
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 12
+                                    implicitHeight: 36
+                                    topInset: 0
+                                    bottomInset: 0
+                                    Material.roundedScale: theme.radius
+                                    Material.foreground: modelData.on ? theme.accentForeground : theme.foreground
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: modelData.key
+                                    ToolTip.delay: 600
+                                    onClicked: modelData.toggle()
+                                }
+                            }
+                        }
+                    }
+
+                    // The sheet as it prints, on A3 or A4.
+                    Rectangle {
+                        color: theme.light ? Qt.darker(theme.background, 1.08) : Qt.darker(theme.background, 1.3)
+                        SheetView {
+                            id: sheetView
+                            objectName: "sheetView"
+                            anchors.fill: parent
+                            anchors.topMargin: 44
+                            clip: true
+                            plan: backend.plan
+                            // Wheel to zoom, drag to move around, double click to see it whole.
+                            WheelHandler {
+                                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                onWheel: (event) => sheetView.zoomAt(Math.pow(1.0015, event.angleDelta.y), point.position.x, point.position.y)
+                            }
+                            DragHandler {
+                                id: sheetDrag
+                                target: null
+                                property point last
+                                onActiveChanged: last = Qt.point(0, 0)
+                                onTranslationChanged: {
+                                    sheetView.panBy(translation.x - last.x, translation.y - last.y)
+                                    last = Qt.point(translation.x, translation.y)
+                                }
+                            }
+                            TapHandler { onDoubleTapped: sheetView.reset() }
+                        }
+                        Row {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 10
+                            spacing: 6
+                            Repeater {
+                                model: ["A3", "A4"]
+                                Button {
+                                    id: paperButton
+                                    required property string modelData
+                                    readonly property bool on: plan.paper === modelData
+                                    objectName: "paper" + modelData
+                                    text: modelData
+                                    highlighted: on
+                                    flat: !on
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 12
+                                    implicitHeight: 36
+                                    topInset: 0
+                                    bottomInset: 0
+                                    Material.roundedScale: theme.radius
+                                    Material.foreground: on ? theme.accentForeground : theme.foreground
+                                    onClicked: plan.paper = modelData
+                                }
+                            }
+                            Button {
+                                text: qsTr("Export PDF…")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                onClicked: backend.chooseExport("pdf")
+                            }
+                        }
+                        Label {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            anchors.topMargin: 20
+                            color: win.muted
+                            font.pixelSize: 12
+                            text: qsTr("Hidden layers are left off the sheet · wheel to zoom, double click to see it whole")
                         }
                     }
                 }
@@ -617,7 +726,7 @@ ApplicationWindow {
                     { keys: "A", action: qsTr("Patch fixtures") },
                     { keys: "U", action: qsTr("Unpatch") },
                     { keys: "L", action: qsTr("Show or hide addresses") },
-                    { keys: "Tab", action: qsTr("Plan, patch list or 3D") },
+                    { keys: "Tab", action: qsTr("Plan, 3D, preview or patch list") },
                     { keys: "3", action: qsTr("The rig in 3D") },
                     { keys: "B", action: qsTr("Show or hide the beams in 3D") },
                     { keys: "F", action: qsTr("Fit the plan in the window") },
