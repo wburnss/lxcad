@@ -50,6 +50,27 @@ QList<TrussModel::Corner> cornerSet(double longLeg, double shortLeg, std::initia
     return out;
 }
 
+// Stacco's sheets give the chords' spacing ("entraxe"); the outer size adds a chord.
+TrussModel stacco(const char *id, const char *series, TrussModel::Shape shape, double entraxe, double chord,
+                  QList<TrussModel::Section> lengths, double entraxeHigh = 0) {
+    const double high = shape == TrussModel::Triangle ? entraxe * std::sqrt(3.0) / 2
+                        : entraxeHigh > 0             ? entraxeHigh
+                                                      : entraxe;
+    TrussModel t = asd(id, series, shape, std::round(entraxe + chord), std::round(high + chord), chord, std::move(lengths));
+    t.maker = QStringLiteral("Stacco");
+    return t;
+}
+
+// A corner, a T and a cross, each on its own legs (node to the end, read off the drawings).
+QList<TrussModel::Corner> blocks(double leg2, double kg2, double leg3, double kg3, double leg4, double kg4) {
+    QList<TrussModel::Corner> out{{90, 2, leg2, kg2}};
+    if (kg3 >= 0)
+        out.append({90, 3, leg3, kg3});
+    if (kg4 >= 0)
+        out.append({90, 4, leg4, kg4});
+    return out;
+}
+
 TrussModel with(TrussModel t, QList<TrussModel::Corner> c) {
     t.corners = std::move(c);
     return t;
@@ -142,6 +163,47 @@ const QList<TrussModel> &TrussModel::catalogue() {
              QList<TrussModel::Corner>{{90, 2, 250, 56}, {90, 3, 250, 56}, {90, 4, 250, 56}}),
         // A pre-rig truss, sold in one length.
         asd("asd-sr6043r", "SR 6043 R", S::Rectangle, 599, 429, 50, lengths({2.4}, {})),
+
+        // Stacco (stacco.com, "Poutres" and "Divers" data sheets). Corner legs
+        // are read off the sheets' drawings; 45, 120 and 135° exist in the 300
+        // range with no weight given.
+        with(stacco("stacco-150", "150", S::Triangle, 140, 16,
+                    lengths({0.25, 0.5, 1, 1.5, 2, 2.5, 3}, {0.6, 1.2, 2.2, 3.2, 4.2, 5.4, 6.4})),
+             blocks(195, 1.0, 125, 1.1, 125, 1.2)),
+        with(stacco("stacco-300u", "300 U", S::Triangle, 239, 50,
+                    lengths({0.5, 1, 1.5, 2, 3, 4}, {3.1, 4.7, 6.2, 7.9, 11.2, 15.2})),
+             blocks(500, 4, 380, 5, 380, 6)
+                 + QList<TrussModel::Corner>{{45, 2, 500, 0}, {60, 2, 500, 7}, {120, 2, 500, 0}, {135, 2, 500, 0}}),
+        with(stacco("stacco-300uc", "300 U square", S::Square, 239, 50,
+                    lengths({0.5, 1, 1.5, 2, 3, 4}, {4.3, 6.5, 8.7, 10.8, 15.5, 19.7})),
+             blocks(500, 5.7, 380, 7, 380, 8.5)),
+        with(stacco("stacco-300e", "300 E", S::Triangle, 239, 50,
+                    lengths({0.5, 1, 1.5, 2, 3, 4}, {2.8, 4.0, 5.7, 7.4, 10.5, 14.5})),
+             blocks(370, 3, 250, 3.5, 250, 4.5)),
+        with(stacco("stacco-300", "300", S::Triangle, 273, 50,
+                    lengths({0.7, 1.4, 2.1, 2.8}, {9.3, 15.9, 21.7, 27.5})),
+             blocks(420, 8.8, 285, 13, 285, 16.5)),
+        with(stacco("stacco-400u", "400 U", S::Triangle, 330, 50,
+                    lengths({0.5, 1, 2, 3}, {7, 10, 19, 25})),
+             blocks(465, 6.5, 300, 9, 300, 12)),
+        stacco("stacco-400c", "400 square", S::Square, 350, 50,
+               lengths({0.7, 0.81, 1.4, 2.8}, {14, 17, 28, 42})),
+        with(stacco("stacco-500", "500", S::Triangle, 497, 50,
+                    lengths({0.7, 1.4, 2.1, 2.8}, {14.6, 18.2, 24.5, 31.0})),
+             blocks(645, 18, 322, 24, 322, 28)),
+        with(stacco("stacco-500p", "500 folding", S::Triangle, 497, 50,
+                    lengths({0.7, 1.4, 2.1, 2.8}, {16, 22, 30, 35})),
+             blocks(645, 18, 322, 24, 322, 28)),
+        with(stacco("stacco-500s", "500 steel", S::Triangle, 497, 48.3,
+                    lengths({0.7, 1.4, 2.1, 2.8, 5.6}, {12.7, 16.3, 21.5, 27.5, 110})),
+             QList<TrussModel::Corner>{{90, 4, 322, 36}}),
+        stacco("stacco-500c", "500 square", S::Square, 497, 50,
+               lengths({0.7, 1.4, 2.8}, {16.6, 28.8, 47.8})),
+        with(stacco("stacco-500cs", "500 square steel", S::Square, 497, 48.3,
+                    lengths({1.4, 2.8, 5.6}, {58, 77, 152})),
+             QList<TrussModel::Corner>{{90, 4, 322, 52}}),
+        stacco("stacco-500800", "500/800 steel", S::Rectangle, 497, 48.3,
+               lengths({1.4, 2.8, 5.6}, {88, 145, 255}), 800),
     };
     return list;
 }
