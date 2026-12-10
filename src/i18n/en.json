@@ -287,5 +287,22 @@
   "Turn freely, with the trackpad too; Shift for 15° steps": "Turn freely, with the trackpad too; Shift for 15° steps",
   "R + wheel": "R + wheel",
   "Hold R and turn the mouse wheel: the same": "Hold R and turn the mouse wheel: the same",
-  "Other": "Other"
+  "Other": "Other",
+  "%1 kg of truss": "%1 kg of truss",
+  "%1 × %2 m": "%1 × %2 m",
+  "%Ln made to measure": {
+    "one": "%Ln made to measure",
+    "other": "%Ln made to measure"
+  },
+  "No set of standard lengths makes this run: %1 m too long.": "No set of standard lengths makes this run: %1 m too long.",
+  "Pipe ø 48": "Pipe ø 48",
+  "Several": "Several",
+  "Structure": "Structure",
+  "Truss": "Truss",
+  "Weight: %1 kg, %2 kg of it truss": "Weight: %1 kg, %2 kg of it truss",
+  "ladder %1": "ladder %1",
+  "rectangle %1 × %2": "rectangle %1 × %2",
+  "square %1": "square %1",
+  "triangle %1": "triangle %1",
+  "tube ø %1": "tube ø %1"
 }

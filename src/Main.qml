@@ -561,6 +561,7 @@ ApplicationWindow {
                             TapHandler { onDoubleTapped: sheetView.reset() }
                         }
                         Row {
+                            id: sheetButtons
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.margins: 10
@@ -599,9 +600,11 @@ ApplicationWindow {
                         }
                         Label {
                             anchors.left: parent.left
+                            anchors.right: sheetButtons.left
                             anchors.top: parent.top
                             anchors.margins: 12
                             anchors.topMargin: 20
+                            elide: Text.ElideRight
                             color: win.muted
                             font.pixelSize: 12
                             text: qsTr("Hidden layers are left off the sheet · wheel to zoom, double click to see it whole")

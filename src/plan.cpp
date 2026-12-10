@@ -9,6 +9,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineF>
+#include <QQuaternion>
+#include <QVector3D>
 #include <QSaveFile>
 #include <QSet>
 #include <QUuid>
@@ -19,6 +21,7 @@
 
 #include "library.h"
 #include "mvr.h"
+#include "truss.h"
 
 namespace {
 constexpr int kUndoLimit = 200;
@@ -52,6 +55,7 @@ QJsonObject pipeToJson(const Pipe &p) {
         {QStringLiteral("x1"), p.a.x()}, {QStringLiteral("y1"), p.a.y()},
         {QStringLiteral("x2"), p.b.x()}, {QStringLiteral("y2"), p.b.y()},
         {QStringLiteral("height"), p.height}, {QStringLiteral("layer"), p.layer},
+        {QStringLiteral("truss"), p.truss},
     };
 }
 
@@ -95,6 +99,8 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
     p.height = o.value(QStringLiteral("height")).toDouble(6000);
     p.layer = o.value(QStringLiteral("layer")).toString();
+    if (TrussModel::find(o.value(QStringLiteral("truss")).toString()))
+        p.truss = o.value(QStringLiteral("truss")).toString();
     return p;
 }
 
@@ -283,7 +289,64 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
         {QStringLiteral("visible"), isVisible(p)},
         {QStringLiteral("color"), colorOf(p)},
         {QStringLiteral("selected"), m_selection.contains(p.uuid)},
+        {QStringLiteral("chords"), [&] {
+             // Where the tubes run, across (y) and up from the trim (z), in mm.
+             QVariantList out;
+             const TrussModel *truss = TrussModel::find(p.truss);
+             if (!truss)
+                 return out;
+             for (const auto &c : truss->chords())
+                 out.append(QVariantMap{{QStringLiteral("y"), c.first}, {QStringLiteral("z"), c.second}});
+             return out;
+         }()},
+        {QStringLiteral("chord"), TrussModel::find(p.truss) ? TrussModel::find(p.truss)->chord : 48.0},
+        {QStringLiteral("braces"), [&] {
+             // Each a tube from its middle, turned from straight up onto its run; scene units (cm).
+             QVariantList out;
+             const TrussModel *truss = TrussModel::find(p.truss);
+             if (!truss)
+                 return out;
+             const double len = p.length();
+             for (const auto &[from, to] : truss->braces(len)) {
+                 const QVector3D a(from.x() - float(len / 2), from.z(), from.y()), b(to.x() - float(len / 2), to.z(), to.y());
+                 const QVector3D d = b - a;
+                 out.append(QVariantMap{
+                     {QStringLiteral("position"), QVariant::fromValue((a + b) / 20)},
+                     {QStringLiteral("length"), d.length()},
+                     {QStringLiteral("rotation"), QVariant::fromValue(QQuaternion::rotationTo(QVector3D(0, 1, 0), d.normalized()))},
+                 });
+             }
+             return out;
+         }()},
     };
+}
+
+QVariantList Plan::trussModels() const {
+    QVariantList out;
+    for (const TrussModel &t : TrussModel::catalogue()) {
+        QString shape;
+        switch (t.shape) {
+        case TrussModel::Tube: shape = tr("tube ø %1").arg(t.chord); break;
+        case TrussModel::Ladder: shape = tr("ladder %1").arg(t.width); break;
+        case TrussModel::Triangle: shape = tr("triangle %1").arg(t.width); break;
+        case TrussModel::Square: shape = tr("square %1").arg(t.width); break;
+        case TrussModel::Rectangle: shape = tr("rectangle %1 × %2").arg(t.width).arg(t.height); break;
+        }
+        out.append(QVariantMap{{QStringLiteral("id"), t.id}, {QStringLiteral("label"), t.label()},
+                               {QStringLiteral("maker"), t.maker}, {QStringLiteral("series"), t.series},
+                               {QStringLiteral("detail"), shape}});
+    }
+    return out;
+}
+
+QString Plan::describeParts(const QMap<int, int> &counts) {
+    QStringList parts;
+    // Longest first.
+    for (auto it = counts.constEnd(); it != counts.constBegin();) {
+        --it;
+        parts.append(tr("%1 × %2 m").arg(it.value()).arg(QLocale().toString(it.key() / 1000.0, 'g', 4)));
+    }
+    return parts.join(QStringLiteral(", "));
 }
 
 // ---------------------------------------------------------------- layers
@@ -987,6 +1050,8 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         } else if (key == QLatin1String("layer")) {
             if (layer(value.toString()))
                 p.layer = value.toString();
+        } else if (key == QLatin1String("truss")) {
+            p.truss = TrussModel::find(value.toString()) ? value.toString() : QString();
         } else if (key == QLatin1String("height")) {
             p.height = value.toDouble();
             for (Fixture &f : m_fixtures)
@@ -1237,7 +1302,9 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
         if (!isVisible(pipe))
             continue;
         const double d = distanceToSegment(p, pipe.a, pipe.b, nullptr);
-        if (d <= tolerance && d < bestDistance) {
+        // A truss is picked anywhere across its width.
+        const TrussModel *truss = TrussModel::find(pipe.truss);
+        if (d <= tolerance + (truss ? truss->width / 2 : 0) && d < bestDistance) {
             bestDistance = d;
             best = pipe.uuid;
         }
@@ -1358,6 +1425,35 @@ void Plan::updateSelectionInfo() {
                 layers.append(t->layer);
         if (layers.size() == 1)
             info.insert(QStringLiteral("layer"), layers.first());
+    }
+    // The structure, when the pipes share one.
+    if (!pipes.isEmpty()) {
+        const QString truss = pipes.first()->truss;
+        const bool same = std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return p->truss == truss; });
+        info.insert(QStringLiteral("truss"), same ? QVariant(truss) : QVariant());
+        // What it takes to build them, from the maker's straight lengths.
+        QMap<int, int> counts;
+        double weight = 0, missing = 0;
+        bool any = false;
+        for (const Pipe *p : std::as_const(pipes)) {
+            const TrussModel *model = TrussModel::find(p->truss);
+            if (!model)
+                continue;
+            any = true;
+            double built = 0;
+            const QList<TrussModel::Section> parts = model->split(p->length(), &built);
+            if (parts.isEmpty())
+                missing += p->length() - built;
+            for (const TrussModel::Section &s : parts) {
+                ++counts[int(std::lround(s.length))];
+                weight += s.weight;
+            }
+        }
+        if (any && same) {
+            info.insert(QStringLiteral("trussParts"), describeParts(counts));
+            info.insert(QStringLiteral("trussWeight"), weight);
+            info.insert(QStringLiteral("trussMissing"), qRound(missing));
+        }
     }
 
     // A value shown for several items is the common one, or empty when they differ.

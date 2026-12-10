@@ -1,0 +1,41 @@
+#pragma once
+
+#include <QList>
+#include <QPair>
+#include <QString>
+#include <QVector3D>
+
+// A truss series from a maker's catalogue: its section, and the straight
+// lengths it is sold in with their weights.
+struct TrussModel {
+    enum Shape { Tube, Ladder, Triangle, Square, Rectangle };
+    struct Section {
+        double length; // mm
+        double weight; // kg
+    };
+
+    QString id;     // stable, saved in plans: "asd-sz290"
+    QString maker;  // "ASD"
+    QString series; // "SZ 290"
+    Shape shape = Square;
+    double width = 290;  // outer, across the run, mm
+    double height = 290; // outer, mm
+    double chord = 50;   // main tube diameter, mm
+    QList<Section> sections;
+
+    QString label() const { return maker + QLatin1Char(' ') + series; }
+    // The straight lengths that make up `length`, longest first, the fewest
+    // pieces that come within 5 mm of it; empty when nothing comes close
+    // enough, and then `built` says the nearest shorter run.
+    QList<Section> split(double length, double *built = nullptr) const;
+    // The tube centres across the run (y) and up from the bottom (z), mm.
+    QList<QPair<double, double>> chords() const;
+    // Where the pieces of a run of `length` meet, ends included, mm along it.
+    QList<double> joints(double length) const;
+    // The diagonals of its side faces, for 3D: segments in mm, x along the
+    // run from its start, y across, z up from the trim.
+    QList<QPair<QVector3D, QVector3D>> braces(double length) const;
+
+    static const QList<TrussModel> &catalogue();
+    static const TrussModel *find(const QString &id);
+};

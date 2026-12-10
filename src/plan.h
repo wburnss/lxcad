@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QMap>
 #include <QObject>
 #include <QPointF>
 #include <QRectF>
@@ -20,6 +21,7 @@ struct Pipe {
     QPointF a, b;
     double height = 6000;
     QString layer;  // the layer it is in
+    QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
 
     QPointF center() const { return (a + b) / 2; }
     double length() const;
@@ -161,6 +163,10 @@ public:
     // binding passing plan.revision is evaluated again on every change.
     Q_INVOKABLE QVariantMap fixtureAt(int index, int revision) const;
     Q_INVOKABLE QVariantMap pipeAt(int index, int revision) const;
+    // The truss catalogue, for the inspector: [{ id, label, maker, series, detail }].
+    Q_INVOKABLE QVariantList trussModels() const;
+    // "2 × 3 m, 1 × 0.5 m": straight lengths in mm, each with how many.
+    static QString describeParts(const QMap<int, int> &counts);
 
     // Editing. Positions are in millimetres.
     Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());

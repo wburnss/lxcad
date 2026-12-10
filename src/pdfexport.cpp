@@ -16,6 +16,7 @@
 
 #include "library.h"
 #include "plan.h"
+#include "truss.h"
 #include "planrenderer.h"
 
 void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const {
@@ -109,6 +110,50 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         y += 4 * dpmm;
     }
 
+    // The truss to bring: for each series, its straight lengths and their weight.
+    double trussWeight = 0;
+    {
+        struct Run { QMap<int, int> counts; double weight = 0; int unmade = 0; };
+        QMap<QString, Run> runs;
+        for (const Pipe &p : m_pipes) {
+            const TrussModel *model = isVisible(p) ? TrussModel::find(p.truss) : nullptr;
+            if (!model)
+                continue;
+            Run &run = runs[model->label()];
+            const QList<TrussModel::Section> parts = model->split(p.length());
+            run.unmade += parts.isEmpty();
+            for (const TrussModel::Section &s : parts) {
+                ++run.counts[int(std::lround(s.length))];
+                run.weight += s.weight;
+            }
+        }
+        if (!runs.isEmpty()) {
+            write(tr("Truss"), 4.5, true);
+            for (auto it = runs.cbegin(); it != runs.cend(); ++it) {
+                QFont font = painter.font();
+                font.setPixelSize(int(3.2 * dpmm));
+                font.setBold(true);
+                painter.setFont(font);
+                painter.setPen(Qt::black);
+                const double line = 5 * dpmm;
+                painter.drawText(QRectF(x, y, w, line), Qt::AlignLeft | Qt::AlignVCenter, it.key());
+                if (it->weight > 0) {
+                    font.setBold(false);
+                    painter.setFont(font);
+                    painter.drawText(QRectF(x, y, w, line), Qt::AlignRight | Qt::AlignVCenter,
+                                     tr("%1 kg").arg(QLocale().toString(it->weight, 'f', 0)));
+                }
+                y += line;
+                QString parts = describeParts(it->counts);
+                if (it->unmade > 0)
+                    parts += (parts.isEmpty() ? QString() : QStringLiteral(", ")) + tr("%Ln made to measure", "", it->unmade);
+                write(parts, 2.7, false, Qt::darkGray);
+                trussWeight += it->weight;
+            }
+            y += 3 * dpmm;
+        }
+    }
+
     // Legend: one line per fixture type and mode.
     write(tr("Legend"), 4.5, true);
     // Fixtures of one type in different colors get a line each, drawn in their color.
@@ -167,8 +212,11 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
     painter.setPen(QPen(Qt::black, 0.25 * dpmm));
     painter.drawLine(QPointF(block.left(), y - 3 * dpmm), QPointF(block.right(), y - 3 * dpmm));
     write(tr("%Ln fixtures", "", shownFixtures), 3.6, true);
-    if (weight > 0)
-        write(tr("Weight: %1 kg").arg(QLocale().toString(weight, 'f', 0)), 3.2, false);
+    if (weight > 0 || trussWeight > 0)
+        write(trussWeight > 0 ? tr("Weight: %1 kg, %2 kg of it truss").arg(QLocale().toString(weight + trussWeight, 'f', 0),
+                                                                         QLocale().toString(trussWeight, 'f', 0))
+                              : tr("Weight: %1 kg").arg(QLocale().toString(weight, 'f', 0)),
+              3.2, false);
     if (power > 0)
         write(tr("Power: %1 kW").arg(QLocale().toString(power / 1000, 'f', 1)), 3.2, false);
     write(QStringLiteral("Rig Plan"), 2.6, false, Qt::gray);

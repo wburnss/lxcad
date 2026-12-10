@@ -9,6 +9,7 @@
 
 #include "library.h"
 #include "plan.h"
+#include "truss.h"
 
 namespace PlanRenderer {
 
@@ -76,6 +77,77 @@ QColor tint(const QColor &c) {
 }
 
 namespace {
+
+// A truss seen from above: its chords, the diagonals of its faces, and a
+// plate across at each joint between the maker's straight lengths.
+void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const TrussModel &truss, const QColor &ink,
+                const PlanStyle &style, double pxPerMeter) {
+    const double len = p.length();
+    if (len <= 0)
+        return;
+    const QPointF d = (p.b - p.a) / len, n(-d.y(), d.x());
+    auto at = [&](double s, double y) { return t.map(p.a + d * s + n * y); };
+    const double half = truss.width / 2, cy = std::max(0.0, half - truss.chord / 2);
+    const double mmPx = pxPerMeter / 1000;
+
+    QColor body = ink;
+    body.setAlphaF(0.16);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(body);
+    painter.drawPolygon(QPolygonF{at(0, -half), at(len, -half), at(len, half), at(0, half)});
+    painter.setBrush(Qt::NoBrush);
+
+    const double chordPx = std::max(style.lineWidth * 1.3, truss.chord * mmPx * 0.6);
+    QPen chordPen(ink, chordPx);
+    chordPen.setCapStyle(Qt::FlatCap);
+    QList<double> ys = {-cy, cy};
+    if (truss.shape == TrussModel::Triangle)
+        ys.append(0);
+    painter.setPen(chordPen);
+    for (double y : std::as_const(ys))
+        painter.drawLine(at(0, y), at(len, y));
+
+    // The pieces it is built from, or the whole run when the lengths don't add up.
+    const QList<double> joints = truss.joints(len);
+
+    // The diagonals, once they are big enough to tell apart.
+    QPen bracePen(ink, std::max(style.lineWidth * 0.8, chordPx * 0.5));
+    bracePen.setCapStyle(Qt::RoundCap);
+    painter.setPen(bracePen);
+    const double pitch = truss.shape == TrussModel::Ladder ? std::max(250.0, truss.width) : truss.width;
+    for (int i = 0; i + 1 < joints.size(); ++i) {
+        const double s0 = joints[i], s1 = joints[i + 1];
+        const int panels = std::max(1, int(std::lround((s1 - s0) / pitch)));
+        const double step = (s1 - s0) / panels;
+        if (step * mmPx < 5)
+            continue;
+        for (int k = 0; k < panels; ++k) {
+            const double a = s0 + k * step, b = a + step;
+            const double from = k % 2 ? cy : -cy;
+            switch (truss.shape) {
+            case TrussModel::Ladder:
+                if (k > 0)
+                    painter.drawLine(at(a, -cy), at(a, cy));
+                break;
+            case TrussModel::Triangle:
+                painter.drawLine(at(a, from), at(b, 0));
+                painter.drawLine(at(a, -from), at(b, 0));
+                break;
+            default:
+                painter.drawLine(at(a, from), at(b, -from));
+                break;
+            }
+        }
+    }
+    // Plates across at the ends and joints.
+    if (half * 2 * mmPx >= 4) {
+        QPen plate(ink, std::max(style.lineWidth * 1.5, chordPx));
+        plate.setCapStyle(Qt::FlatCap);
+        painter.setPen(plate);
+        for (double s : std::as_const(joints))
+            painter.drawLine(at(s, -half), at(s, half));
+    }
+}
 
 double niceStep(double pxPerMeter) {
     for (double step : {0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0})
@@ -204,10 +276,15 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QPointF a = t.map(p.a), b = t.map(p.b);
         const QColor color(plan.colorOf(p));
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
-        QPen pen(ink, std::max(style.lineWidth * 3, 0.05 * pxPerMeter));
-        pen.setCapStyle(Qt::FlatCap);
-        painter.setPen(pen);
-        painter.drawLine(a, b);
+        const TrussModel *truss = TrussModel::find(p.truss);
+        if (truss && truss->shape != TrussModel::Tube) {
+            paintTruss(painter, t, p, *truss, ink, style, pxPerMeter);
+        } else {
+            QPen pen(ink, std::max(style.lineWidth * 3, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter));
+            pen.setCapStyle(Qt::FlatCap);
+            painter.setPen(pen);
+            painter.drawLine(a, b);
+        }
         painter.setFont(bold);
         const QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;
         const double h = style.labelPx * 1.6;

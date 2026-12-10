@@ -23,6 +23,7 @@
 #include "planview.h"
 #include "sheetview.h"
 #include "plan.h"
+#include "truss.h"
 #include "theme.h"
 #include "translator.h"
 #include "ziparchive.h"
@@ -672,6 +673,65 @@ private slots:
         f.plan.select(tape);
         f.plan.deleteSelection();
         QCOMPARE(f.plan.tapeCount(), 1);
+    }
+
+    void trussIsBuiltFromLengths() {
+        // ASD SZ 290: 3 m, 2 m, 1 m, 0.5 m… are sold; 8.5 m is 3 + 3 + 2 + 0.5.
+        const TrussModel *sz = TrussModel::find("asd-sz290");
+        QVERIFY(sz);
+        QCOMPARE(sz->width, 290.0);
+        QList<double> lengths;
+        for (const TrussModel::Section &s : sz->split(8500))
+            lengths.append(s.length);
+        QCOMPARE(lengths, (QList<double>{4000, 4000, 500}));
+        // A few millimetres off still builds; far off does not.
+        QCOMPARE(sz->split(8503).size(), 3);
+        double built = 0;
+        QVERIFY(sz->split(130, &built).isEmpty());
+        QCOMPARE(built, 0.0);
+        QCOMPARE(sz->chords().size(), 4);
+        QCOMPARE(TrussModel::find("asd-sx290")->chords().size(), 3);
+        QVERIFY(!TrussModel::find("nope"));
+        QVERIFY(TrussModel::catalogue().size() >= 18);
+
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-4250, 5000, 4250, 5000, 7000, "Front");
+        f.plan.select(pipe);
+        QCOMPARE(f.plan.selectionInfo().value("truss").toString(), QString());
+        f.plan.setSelected("truss", "asd-sz290");
+        QCOMPARE(f.plan.pipes().first().truss, QString("asd-sz290"));
+        const QVariantMap info = f.plan.selectionInfo();
+        QCOMPARE(info.value("truss").toString(), QString("asd-sz290"));
+        QCOMPARE(info.value("trussWeight").toDouble(), 19.8 * 2 + 3.6);
+        QVERIFY(info.value("trussParts").toString().contains("2"));
+        // Picked across its whole width.
+        f.plan.clearSelection();
+        QCOMPARE(f.plan.itemAt(0, 5000 + 140, 10), pipe);
+        QVERIFY(f.plan.pipeAt(0, 0).value("chords").toList().size() == 4);
+        QVERIFY(f.plan.pipeAt(0, 0).value("braces").toList().size() > 40);
+        QCOMPARE(sz->joints(8500), (QList<double>{0, 4000, 8000, 8500}));
+        // Unknown ids are refused.
+        f.plan.select(pipe);
+        f.plan.setSelected("truss", "nope");
+        QCOMPARE(f.plan.pipes().first().truss, QString());
+        f.plan.setSelected("truss", "asd-sz290");
+
+        // Saved, printed, and back from MVR with its series and trim.
+        const QString path = f.dir.path() + "/truss.rigplan";
+        QVERIFY(f.plan.save(path));
+        Plan other(&f.library);
+        QVERIFY(other.load(path));
+        QCOMPARE(other.pipes().first().truss, QString("asd-sz290"));
+        QVERIFY(f.plan.exportPdf(f.dir.path() + "/truss.pdf"));
+        const QString mvr = f.dir.path() + "/truss.mvr";
+        QVERIFY(f.plan.exportMvr(mvr));
+        QVERIFY(Zip::list(mvr).contains("asd-sz290_8500mm.glb"));
+        Plan back(&f.library);
+        QVERIFY(back.importMvr(mvr));
+        QCOMPARE(back.pipes().size(), 1);
+        QCOMPARE(back.pipes().first().truss, QString("asd-sz290"));
+        QCOMPARE(qRound(back.pipes().first().height), 7000);
+        QVERIFY(qAbs(back.pipes().first().length() - 8500) < 1);
     }
 
     void mvrRoundTrips() {

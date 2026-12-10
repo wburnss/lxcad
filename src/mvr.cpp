@@ -21,6 +21,7 @@
 
 #include "library.h"
 #include "plan.h"
+#include "truss.h"
 #include "ziparchive.h"
 
 namespace {
@@ -65,11 +66,14 @@ QString formatPlacement(const QVector3D &u, const QVector3D &v, const QVector3D 
 }
 
 // A plain square tube along X, in meters as glTF wants, for a pipe.
-QByteArray pipeGlb(double lengthMm) {
-    const float hx = float(lengthMm / 2000.0), h = 0.024f;
+// A box along x: a 48 mm pipe, or the outline of a truss, standing on its trim height.
+QByteArray pipeGlb(double lengthMm, double widthMm = 48, double heightMm = 0) {
+    const float hx = float(lengthMm / 2000.0), h = float(widthMm / 2000.0);
+    // glTF has y up: the height runs along y, the width along z.
+    const float z0 = heightMm > 0 ? 0.f : -h, z1 = heightMm > 0 ? float(heightMm / 1000.0) : h;
     const float corners[8][3] = {
-        {-hx, -h, -h}, {hx, -h, -h}, {hx, h, -h}, {-hx, h, -h},
-        {-hx, -h, h},  {hx, -h, h},  {hx, h, h},  {-hx, h, h},
+        {-hx, z0, -h}, {hx, z0, -h}, {hx, z1, -h}, {-hx, z1, -h},
+        {-hx, z0, h},  {hx, z0, h},  {hx, z1, h},  {-hx, z1, h},
     };
     const quint16 indices[36] = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
                                  2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7};
@@ -94,7 +98,7 @@ QByteArray pipeGlb(double lengthMm) {
         {QStringLiteral("accessors"), QJsonArray{
             QJsonObject{{QStringLiteral("bufferView"), 0}, {QStringLiteral("componentType"), 5126}, {QStringLiteral("count"), 8},
                         {QStringLiteral("type"), QStringLiteral("VEC3")},
-                        {QStringLiteral("min"), QJsonArray{-hx, -h, -h}}, {QStringLiteral("max"), QJsonArray{hx, h, h}}},
+                        {QStringLiteral("min"), QJsonArray{-hx, z0, -h}}, {QStringLiteral("max"), QJsonArray{hx, z1, h}}},
             QJsonObject{{QStringLiteral("bufferView"), 1}, {QStringLiteral("componentType"), 5123}, {QStringLiteral("count"), 36},
                         {QStringLiteral("type"), QStringLiteral("SCALAR")}}}},
     };
@@ -345,6 +349,15 @@ struct Reader {
         p.height = at.point(QVector3D((local.min.x() + local.max.x()) / 2, (local.min.y() + local.max.y()) / 2, local.max.z())).z();
         if (p.height < center.z())
             p.height = center.z();
+        // One of ours, "asd-sz290_8000mm.glb": the series, hung from the bottom of its box.
+        const QString model = e.firstChildElement(QStringLiteral("Geometries"))
+                                  .firstChildElement(QStringLiteral("Geometry3D"))
+                                  .attribute(QStringLiteral("fileName"));
+        if (TrussModel::find(model.section(QLatin1Char('_'), 0, 0))) {
+            p.truss = model.section(QLatin1Char('_'), 0, 0);
+            p.height = std::min(p.height, double(at.point(QVector3D((local.min.x() + local.max.x()) / 2,
+                                                                    (local.min.y() + local.max.y()) / 2, local.min.z())).z()));
+        }
         pipes.append(p);
     }
 
@@ -357,7 +370,7 @@ struct Reader {
                 for (int j = i + 1; j < pipes.size() && !merged; ++j) {
                     Pipe &a = pipes[i];
                     const Pipe &b = pipes[j];
-                    if (a.layer != b.layer || std::abs(a.height - b.height) > 100)
+                    if (a.layer != b.layer || a.truss != b.truss || std::abs(a.height - b.height) > 100)
                         continue;
                     const QLineF la(a.a, a.b), lb(b.a, b.b);
                     const double angle = std::fmod(std::abs(la.angleTo(lb)), 180.0);
@@ -407,17 +420,19 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
     xml += QStringLiteral("  <UserData/>\n  <Scene>\n    <AUXData/>\n    <Layers>\n");
 
     const auto escape = [](const QString &s) { return s.toHtmlEscaped(); };
-    QHash<int, QString> models;
+    QHash<QString, QString> models;
     for (const Layer &layer : plan.layerList()) {
         xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"%2\">\n        <ChildList>\n").arg(layer.uuid, escape(layer.name));
         for (const Pipe &p : plan.pipes()) {
             const int length = qRound(p.length());
             if (p.layer != layer.uuid || length <= 0)
                 continue;
-            if (!models.contains(length)) {
-                const QString name = QStringLiteral("pipe_%1mm.glb").arg(length);
-                models.insert(length, name);
-                files.append({name, pipeGlb(length)});
+            const TrussModel *truss = TrussModel::find(p.truss);
+            const QString key = QStringLiteral("%1_%2mm").arg(truss ? truss->id : QStringLiteral("pipe")).arg(length);
+            if (!models.contains(key)) {
+                const QString name = key + QStringLiteral(".glb");
+                models.insert(key, name);
+                files.append({name, truss ? pipeGlb(length, truss->width, truss->height) : pipeGlb(length)});
             }
             const QPointF d = (p.b - p.a) / p.length();
             const QPointF c = p.center();
@@ -427,7 +442,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                        .arg(p.uuid, escape(p.name),
                             formatPlacement({float(d.x()), float(d.y()), 0}, {float(-d.y()), float(d.x()), 0}, {0, 0, 1},
                                             {float(c.x()), float(c.y()), float(p.height)}),
-                            models.value(length));
+                            models.value(key));
         }
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)

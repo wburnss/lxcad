@@ -429,6 +429,46 @@ Rectangle {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Structure"); font.pixelSize: 11; color: win.muted }
+                    ComboBox {
+                        id: trussCombo
+                        objectName: "trussCombo"
+                        Layout.fillWidth: true
+                        implicitHeight: 40
+                        topInset: 0
+                        bottomInset: 0
+                        Material.roundedScale: theme.radius
+                        font.pixelSize: 12
+                        readonly property var models: [{ id: "", label: qsTr("Pipe ø 48"), detail: "" }].concat(plan.trussModels())
+                        model: models.map(m => m.detail ? m.label + "  ·  " + m.detail : m.label)
+                        currentIndex: inspector.info.truss === undefined ? -1
+                                      : models.findIndex(m => m.id === inspector.info.truss)
+                        displayText: currentIndex < 0 ? qsTr("Several") : models[currentIndex].label
+                        onActivated: (i) => plan.setSelected("truss", models[i].id)
+                    }
+                    // What it takes to build, from the maker's straight lengths.
+                    Label {
+                        Layout.fillWidth: true
+                        visible: (inspector.info.trussParts || "") !== "" || (inspector.info.trussMissing || 0) > 0
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                        color: win.muted
+                        text: {
+                            const lines = []
+                            if (inspector.info.trussParts)
+                                lines.push(inspector.info.trussParts)
+                            if (inspector.info.trussWeight > 0)
+                                lines.push(qsTr("%1 kg of truss").arg(Number(inspector.info.trussWeight).toLocaleString(Qt.locale(), "f", 1)))
+                            if (inspector.info.trussMissing > 0)
+                                lines.push(qsTr("No set of standard lengths makes this run: %1 m too long.")
+                                           .arg(Number(inspector.info.trussMissing / 1000).toLocaleString(Qt.locale(), "f", 3)))
+                            return lines.join("\n")
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
                     visible: inspector.info.pipes === 1
                     spacing: 10
                     InspectorField {
