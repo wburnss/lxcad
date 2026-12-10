@@ -504,6 +504,15 @@ private slots:
         f.plan.soloLayer(spots);
         QVERIFY(f.plan.layerList().at(0).visible);
 
+        // A fixture with no color of its own takes its layer's.
+        f.plan.setLayerColor(spots, "#46A758");
+        QCOMPARE(f.plan.colorOf(f.plan.fixtures().at(1)), QString("#46a758"));
+        QCOMPARE(f.plan.fixtureAt(1, 0).value("color").toString(), QString("#46a758"));
+        f.plan.select(b);
+        f.plan.setSelected("color", "#e5484d");
+        QCOMPARE(f.plan.colorOf(f.plan.fixtures().at(1)), QString("#e5484d"));
+        QCOMPARE(f.plan.colorOf(f.plan.fixtures().at(0)), QString());
+        QVERIFY(f.plan.exportPdf(f.dir.path() + "/layers.pdf"));
         f.plan.renameLayer(spots, "Spots");
         f.plan.moveLayer(spots, -1);
         QCOMPARE(f.plan.layerList().at(0).name, QString("Spots"));
@@ -520,7 +529,6 @@ private slots:
         QCOMPARE(f.plan.currentLayer(), first);
         f.plan.deleteLayer(first); // never the last one
         QCOMPARE(f.plan.layerList().size(), 1);
-        Q_UNUSED(b);
     }
 
     void mvrRoundTrips() {

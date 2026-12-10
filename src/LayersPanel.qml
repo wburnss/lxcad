@@ -102,6 +102,33 @@ ColumnLayout {
                     ToolTip.delay: 600
                 }
 
+                // The layer's color, for its fixtures that have none of their own.
+                Rectangle {
+                    id: layerColor
+                    Layout.preferredWidth: 14
+                    Layout.preferredHeight: 14
+                    radius: 7
+                    color: row.modelData.color !== "" ? row.modelData.color : "transparent"
+                    border.width: row.modelData.color !== "" ? 0 : 1
+                    border.color: win.muted
+                    HoverHandler { id: colorHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: colorPopup.open() }
+                    ToolTip.visible: colorHover.hovered && !colorPopup.opened
+                    ToolTip.text: qsTr("Layer color")
+                    ToolTip.delay: 600
+                    Popup {
+                        id: colorPopup
+                        y: parent.height + 6
+                        x: -10
+                        padding: 10
+                        ColorSwatches {
+                            width: 11 * 24
+                            current: row.modelData.color
+                            onPicked: (c) => { plan.setLayerColor(row.modelData.uuid, c); colorPopup.close() }
+                        }
+                    }
+                }
+
                 Label {
                     Layout.fillWidth: true
                     visible: !row.editingThis

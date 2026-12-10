@@ -255,5 +255,6 @@
   "Color": "Color",
   "Lighting": "Lighting",
   "Layer %1": "Layer %1",
-  "Layers: %1": "Layers: %1"
+  "Layer color": "Layer color",
+  "The layer's color": "The layer's color"
 }

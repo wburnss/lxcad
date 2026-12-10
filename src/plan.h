@@ -28,6 +28,7 @@ struct Layer {
     QString uuid;
     QString name;
     bool visible = true;
+    QString color; // "#rrggbb" for its fixtures that have none of their own, or empty
 };
 
 struct Fixture {
@@ -38,7 +39,7 @@ struct Fixture {
     QString pipe;      // the pipe it hangs on, if any
     QString layer;     // the layer it is in
     QString gel;
-    QString color;     // "#rrggbb" to pick it out on the plan, or empty
+    QString color;     // "#rrggbb" to pick it out, or empty for its layer's
     QString purpose;
     QPointF pos;
     double z = 6000;
@@ -98,6 +99,12 @@ public:
     const QList<Layer> &layerList() const { return m_layers; }
     // Whether a fixture's layer is shown.
     bool isVisible(const Fixture &f) const;
+    // The fixture's own color, or else its layer's; empty when neither has one.
+    QString colorOf(const Fixture &f) const;
+    const Layer *layer(const QString &uuid) const;
+    // How many fixtures a layer holds.
+    int layerCount(const QString &uuid) const;
+    Q_INVOKABLE void setLayerColor(const QString &uuid, const QString &color);
     Q_INVOKABLE QString addLayer(const QString &name = QString());
     Q_INVOKABLE void renameLayer(const QString &uuid, const QString &name);
     Q_INVOKABLE void setLayerVisible(const QString &uuid, bool visible);

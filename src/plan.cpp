@@ -164,7 +164,7 @@ QVariantMap Plan::fixtureAt(int index, int revision) const {
         {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
         {QStringLiteral("selected"), m_selection.contains(f.uuid)},
         {QStringLiteral("conflict"), m_conflicting.contains(f.uuid)},
-        {QStringLiteral("color"), f.color},
+        {QStringLiteral("color"), colorOf(f)},
         {QStringLiteral("visible"), isVisible(f)},
     };
 }
@@ -198,6 +198,36 @@ void Plan::ensureLayers() {
         m_currentLayer = m_layers.first().uuid;
 }
 
+const Layer *Plan::layer(const QString &uuid) const {
+    for (const Layer &l : m_layers)
+        if (l.uuid == uuid)
+            return &l;
+    return nullptr;
+}
+
+QString Plan::colorOf(const Fixture &f) const {
+    if (!f.color.isEmpty())
+        return f.color;
+    const Layer *l = layer(f.layer);
+    return l ? l->color : QString();
+}
+
+int Plan::layerCount(const QString &uuid) const {
+    return int(std::count_if(m_fixtures.cbegin(), m_fixtures.cend(), [&](const Fixture &f) { return f.layer == uuid; }));
+}
+
+void Plan::setLayerColor(const QString &uuid, const QString &color) {
+    const QColor c(color);
+    const QString name = c.isValid() ? c.name() : QString();
+    for (Layer &l : m_layers)
+        if (l.uuid == uuid && l.color != name) {
+            checkpoint();
+            l.color = name;
+            commit();
+            return;
+        }
+}
+
 bool Plan::isVisible(const Fixture &f) const {
     for (const Layer &l : m_layers)
         if (l.uuid == f.layer)
@@ -208,12 +238,10 @@ bool Plan::isVisible(const Fixture &f) const {
 QVariantList Plan::layers() const {
     QVariantList list;
     for (const Layer &l : m_layers) {
-        int count = 0;
-        for (const Fixture &f : m_fixtures)
-            count += f.layer == l.uuid;
         list.append(QVariantMap{
             {QStringLiteral("uuid"), l.uuid}, {QStringLiteral("name"), l.name},
-            {QStringLiteral("visible"), l.visible}, {QStringLiteral("count"), count},
+            {QStringLiteral("visible"), l.visible}, {QStringLiteral("count"), layerCount(l.uuid)},
+            {QStringLiteral("color"), l.color},
             {QStringLiteral("current"), l.uuid == m_currentLayer},
         });
     }
@@ -1048,7 +1076,7 @@ QJsonObject Plan::toJson() const {
     for (const Layer &l : m_layers)
         layers.append(QJsonObject{
             {QStringLiteral("uuid"), l.uuid}, {QStringLiteral("name"), l.name},
-            {QStringLiteral("visible"), l.visible},
+            {QStringLiteral("visible"), l.visible}, {QStringLiteral("color"), l.color},
         });
     return {
         {QStringLiteral("format"), QStringLiteral("rigplan")},
@@ -1079,6 +1107,8 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         l.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
         l.name = o.value(QStringLiteral("name")).toString();
         l.visible = o.value(QStringLiteral("visible")).toBool(true);
+        if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
+            l.color = c.name();
         m_layers.append(l);
     }
     m_currentLayer = json.value(QStringLiteral("currentLayer")).toString();

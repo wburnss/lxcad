@@ -80,14 +80,40 @@ bool Plan::exportPdf(const QString &path) {
             write(m_venue, 4.2, false);
         write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
         write(tr("Scale 1:%1 on A3").arg(scale), 3.2, false, Qt::darkGray);
-        // Hidden layers are left off the sheet, so it says which ones are on it.
-        QStringList shown;
-        for (const Layer &l : std::as_const(m_layers))
-            if (l.visible)
-                shown.append(l.name);
-        if (shown.size() < m_layers.size())
-            write(tr("Layers: %1").arg(shown.join(QStringLiteral(", "))), 3.2, false, Qt::darkGray);
         y += 4 * dpmm;
+
+        // The layers on the sheet (hidden ones are left off), each with its color.
+        const bool layersMatter = m_layers.size() > 1
+            || std::any_of(m_layers.cbegin(), m_layers.cend(), [](const Layer &l) { return !l.color.isEmpty(); });
+        if (layersMatter) {
+            write(tr("Layers"), 4.5, true);
+            const double line = 6 * dpmm;
+            for (const Layer &l : std::as_const(m_layers)) {
+                if (!l.visible)
+                    continue;
+                const double r = 2 * dpmm;
+                const QPointF dot(x + 7 * dpmm, y + line / 2);
+                const QColor color(l.color);
+                painter.setPen(QPen(color.isValid() ? color : QColor(Qt::black), (color.isValid() ? 0.5 : 0.18) * dpmm));
+                painter.setBrush(color.isValid() ? PlanRenderer::tint(color) : QColor(245, 245, 245));
+                painter.drawEllipse(dot, r, r);
+                QFont font = painter.font();
+                font.setPixelSize(int(3.2 * dpmm));
+                font.setBold(true);
+                painter.setFont(font);
+                painter.setPen(Qt::black);
+                const double tx = x + 17 * dpmm;
+                painter.drawText(QRectF(tx, y, w - 17 * dpmm, line), Qt::AlignLeft | Qt::AlignVCenter, l.name);
+                font.setBold(false);
+                font.setPixelSize(int(2.7 * dpmm));
+                painter.setFont(font);
+                painter.setPen(Qt::darkGray);
+                painter.drawText(QRectF(tx, y, w - 17 * dpmm, line), Qt::AlignRight | Qt::AlignVCenter,
+                                 tr("%Ln fixtures", "", layerCount(l.uuid)));
+                y += line;
+            }
+            y += 4 * dpmm;
+        }
 
         // Legend: one line per fixture type and mode.
         write(tr("Legend"), 4.5, true);

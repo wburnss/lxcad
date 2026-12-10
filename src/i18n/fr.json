@@ -271,5 +271,6 @@
   "Color": "Couleur",
   "Lighting": "Éclairage",
   "Layer %1": "Calque %1",
-  "Layers: %1": "Calques : %1"
+  "Layer color": "Couleur du calque",
+  "The layer's color": "La couleur du calque"
 }

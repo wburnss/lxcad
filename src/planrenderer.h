@@ -38,6 +38,10 @@ QTransform transform(const QRectF &viewport, const QPointF &center, double pxPer
 void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
            const PlanStyle &style);
 
+// The body color for a fixture outlined in `c`: the color mixed 60 % of the
+// way to white, so the outline stands out on it.
+QColor tint(const QColor &c);
+
 // One fixture type's symbol, centered on `at` in device pixels, for a
 // legend or a placement preview.
 void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, double pxPerMeter,
