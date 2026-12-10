@@ -273,6 +273,41 @@ Rectangle {
                     color: win.muted
                     text: inspector.info.pipeName ? qsTr("Hangs on %1").arg(inspector.info.pipeName) : qsTr("Not on a pipe")
                 }
+                Label { text: qsTr("Color on the plan"); font.pixelSize: 11; color: win.muted }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Repeater {
+                        // The first swatch takes the color away.
+                        model: ["", "#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594",
+                                "#0090ff", "#3e63dd", "#8e4ec6", "#d6409f", "#a18072"]
+                        Rectangle {
+                            id: swatch
+                            required property string modelData
+                            readonly property bool current: inspector.info.color === modelData
+                            width: 20
+                            height: 20
+                            radius: 10
+                            color: modelData === "" ? "transparent" : modelData
+                            border.width: current ? 3 : 1
+                            border.color: current ? theme.foreground : win.line
+                            Rectangle {
+                                visible: swatch.modelData === ""
+                                anchors.centerIn: parent
+                                width: parent.width - 6
+                                height: 1.5
+                                rotation: -45
+                                color: win.muted
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: plan.setSelected("color", swatch.modelData) }
+                            ToolTip.visible: hover.hovered
+                            ToolTip.text: swatch.modelData === "" ? qsTr("No color") : swatch.modelData
+                            ToolTip.delay: 600
+                            HoverHandler { id: hover }
+                        }
+                    }
+                }
                 InspectorField {
                     Layout.fillWidth: true
                     label: qsTr("Gel or color")

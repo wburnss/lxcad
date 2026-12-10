@@ -70,6 +70,13 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
 
 namespace {
 
+// The color mixed 60 % of the way to white, so the outline stands out on it.
+QColor tint(const QColor &c) {
+    constexpr double k = 0.6;
+    return QColor::fromRgbF(c.redF() + (1 - c.redF()) * k, c.greenF() + (1 - c.greenF()) * k,
+                            c.blueF() + (1 - c.blueF()) * k);
+}
+
 double niceStep(double pxPerMeter) {
     for (double step : {0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0})
         if (step * pxPerMeter >= 24)
@@ -144,9 +151,12 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
     for (const Fixture &f : plan.fixtures()) {
         const GdtfType *type = library ? library->visual(f.type) : nullptr;
         const bool selected = style.showSelection && plan.isSelected(f.uuid);
-        paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation,
-                    selected ? style.accent : style.symbolFill, selected ? style.accent : style.ink,
-                    style.lineWidth * (selected ? 2 : 1));
+        // A fixture given a color has it as its outline and a paler tint of it as its body.
+        const QColor color(f.color);
+        const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
+        const QColor fill = selected ? style.accent : color.isValid() ? tint(color) : style.symbolFill;
+        paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation, fill, ink,
+                    style.lineWidth * (selected || color.isValid() ? 2 : 1));
     }
 
     const QFontMetricsF metrics(bold);

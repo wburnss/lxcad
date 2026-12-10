@@ -239,5 +239,7 @@
   "beam %1°": "beam %1°",
   "copy": "copy",
   "secret-tool is missing, so the login can't be remembered (install libsecret)": "secret-tool is missing, so the login can't be remembered (install libsecret)",
-  "unsaved": "unsaved"
+  "unsaved": "unsaved",
+  "Color on the plan": "Color on the plan",
+  "No color": "No color"
 }

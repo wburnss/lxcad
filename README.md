@@ -9,6 +9,7 @@ Lighting plans from GDTF fixture types. Draw pipes, hang fixtures on them, numbe
 - **Fixture types** come from `.gdtf` files: added by hand, downloaded from [GDTF Share](https://gdtf-share.com) with your account, or taken from the MVR scenes you open. They live in `~/.local/share/rigplan/library`. Each type's modes, DMX footprints, weight, power and beam come from its description, and its plan symbol is drawn from the size of its parts, so even files with only `.3ds` models get one.
 - **MVR scenes** open as plans: fixtures with their patch, IDs and positions, and trusses rebuilt as pipes from their 3D models. Fixture types trimmed down by other software (Capture leaves out their dimensions) are drawn from a complete file of the same fixture when the library has one.
 - **The rig in 3D** shows each fixture with the glTF models from its GDTF file (boxes of the right size where it has only .3ds ones) and its beam down to the floor. Loading the models needs `assimp`.
+- **Colors** pick fixtures out on the plan and in the PDF: a fixture given one is outlined in it and filled with a paler tint of it.
 - **Plans** are saved as `.rigplan` files (JSON).
 
 Powered by GDTF.

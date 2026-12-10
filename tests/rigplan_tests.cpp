@@ -449,6 +449,11 @@ private slots:
         f.plan.addFixture("Acme@Probe@1.gdtf", "Pixels", 500, 4000);
         f.plan.setSelected("gel", "L201");
         f.plan.setSelected("rotation", 45);
+        f.plan.setSelected("color", "#E5484D");
+        QCOMPARE(f.plan.selectionInfo().value("color").toString(), QString("#e5484d"));
+        f.plan.setSelected("color", "not a color");
+        QCOMPARE(f.plan.selectionInfo().value("color").toString(), QString());
+        f.plan.setSelected("color", "#0090ff");
         const QString path = f.dir.path() + "/show.rigplan";
         QVERIFY(f.plan.save(path));
         QVERIFY(!f.plan.dirty());
@@ -456,6 +461,7 @@ private slots:
         Plan other(&f.library);
         QVERIFY(other.load(path));
         QCOMPARE(other.toJson(), f.plan.toJson());
+        QCOMPARE(other.fixtures().first().color, QString("#0090ff"));
         QCOMPARE(other.displayName(), QString("show"));
         QVERIFY(!other.dirty());
         // Undoing back to what was saved is clean again.

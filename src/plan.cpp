@@ -1,5 +1,7 @@
 #include "plan.h"
 
+#include <QColor>
+
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -383,6 +385,10 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         else if (key == QLatin1String("z")) f->z = value.toDouble();
         else if (key == QLatin1String("rotation")) f->rotation = std::fmod(value.toDouble() + 360, 360);
         else if (key == QLatin1String("gel")) f->gel = value.toString();
+        else if (key == QLatin1String("color")) {
+            const QColor c(value.toString());
+            f->color = c.isValid() ? c.name() : QString();
+        }
         else if (key == QLatin1String("purpose")) f->purpose = value.toString();
         else if (key == QLatin1String("x") && m_selection.size() == 1) { f->pos.setX(value.toDouble()); f->pipe.clear(); }
         else if (key == QLatin1String("y") && m_selection.size() == 1) { f->pos.setY(value.toDouble()); f->pipe.clear(); }
@@ -739,6 +745,7 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("z"), common([](const Fixture &f) { return QVariant(qRound(f.z)); }));
         info.insert(QStringLiteral("rotation"), common([](const Fixture &f) { return QVariant(qRound(f.rotation)); }));
         info.insert(QStringLiteral("gel"), common([](const Fixture &f) { return QVariant(f.gel); }));
+        info.insert(QStringLiteral("color"), common([](const Fixture &f) { return QVariant(f.color); }));
         info.insert(QStringLiteral("purpose"), common([](const Fixture &f) { return QVariant(f.purpose); }));
         info.insert(QStringLiteral("footprint"), common([this](const Fixture &f) { return QVariant(footprint(f)); }));
         const Fixture *f = fixtures.first();
@@ -861,7 +868,7 @@ QJsonObject Plan::toJson() const {
             {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
             {QStringLiteral("mode"), f.mode}, {QStringLiteral("name"), f.name},
             {QStringLiteral("pipe"), f.pipe}, {QStringLiteral("gel"), f.gel},
-            {QStringLiteral("purpose"), f.purpose},
+            {QStringLiteral("purpose"), f.purpose}, {QStringLiteral("color"), f.color},
             {QStringLiteral("x"), f.pos.x()}, {QStringLiteral("y"), f.pos.y()}, {QStringLiteral("z"), f.z},
             {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
             {QStringLiteral("unit"), f.unit}, {QStringLiteral("universe"), f.universe},
@@ -907,6 +914,8 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         f.pipe = o.value(QStringLiteral("pipe")).toString();
         f.gel = o.value(QStringLiteral("gel")).toString();
         f.purpose = o.value(QStringLiteral("purpose")).toString();
+        if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
+            f.color = c.name();
         f.pos = QPointF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble());
         f.z = o.value(QStringLiteral("z")).toDouble();
         f.rotation = o.value(QStringLiteral("rotation")).toDouble();

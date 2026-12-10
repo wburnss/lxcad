@@ -255,5 +255,7 @@
   "beam %1°": "faisceau %1°",
   "copy": "copie",
   "secret-tool is missing, so the login can't be remembered (install libsecret)": "secret-tool manque, la connexion ne peut pas être mémorisée (installe libsecret)",
-  "unsaved": "non enregistré"
+  "unsaved": "non enregistré",
+  "Color on the plan": "Couleur sur le plan",
+  "No color": "Aucune couleur"
 }

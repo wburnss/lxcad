@@ -30,6 +30,7 @@ struct Fixture {
     QString name;
     QString pipe;      // the pipe it hangs on, if any
     QString gel;
+    QString color;     // "#rrggbb" to pick it out on the plan, or empty
     QString purpose;
     QPointF pos;
     double z = 6000;
