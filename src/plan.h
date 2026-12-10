@@ -104,6 +104,8 @@ public:
     bool layerVisible(const QString &uuid) const;
     // The fixture's own color, or else its layer's; empty when neither has one.
     QString colorOf(const Fixture &f) const;
+    // A pipe's color is its layer's.
+    QString colorOf(const Pipe &p) const;
     const Layer *layer(const QString &uuid) const;
     // How many fixtures, and how many pipes, a layer holds.
     int layerCount(const QString &uuid) const;

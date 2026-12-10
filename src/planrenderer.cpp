@@ -132,14 +132,16 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             continue;
         const bool selected = style.showSelection && plan.isSelected(p.uuid);
         const QPointF a = t.map(p.a), b = t.map(p.b);
-        QPen pen(selected ? style.accent : style.ink, std::max(style.lineWidth * 3, 0.05 * pxPerMeter));
+        const QColor color(plan.colorOf(p));
+        const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
+        QPen pen(ink, std::max(style.lineWidth * 3, 0.05 * pxPerMeter));
         pen.setCapStyle(Qt::FlatCap);
         painter.setPen(pen);
         painter.drawLine(a, b);
         painter.setFont(bold);
         const QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;
         const double h = style.labelPx * 1.6;
-        painter.setPen(selected ? style.accent : style.ink);
+        painter.setPen(ink);
         painter.drawText(QRectF(left.x() - 400 - style.labelPx, left.y() - h / 2, 400, h),
                          Qt::AlignRight | Qt::AlignVCenter, p.name);
         painter.setFont(font);

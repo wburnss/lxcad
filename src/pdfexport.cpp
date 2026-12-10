@@ -109,9 +109,14 @@ bool Plan::exportPdf(const QString &path) {
                 painter.setFont(font);
                 painter.setPen(Qt::darkGray);
                 painter.drawText(QRectF(tx, y, w - 17 * dpmm, line), Qt::AlignRight | Qt::AlignVCenter,
-                                 layerPipeCount(l.uuid) > 0
-                                     ? tr("%Ln fixtures", "", layerCount(l.uuid)) + QStringLiteral(", ") + tr("%Ln pipes", "", layerPipeCount(l.uuid))
-                                     : tr("%Ln fixtures", "", layerCount(l.uuid)));
+                                 [&] {
+                                     QStringList parts;
+                                     if (layerCount(l.uuid) > 0 || layerPipeCount(l.uuid) == 0)
+                                         parts.append(tr("%Ln fixtures", "", layerCount(l.uuid)));
+                                     if (layerPipeCount(l.uuid) > 0)
+                                         parts.append(tr("%Ln pipes", "", layerPipeCount(l.uuid)));
+                                     return parts.join(QStringLiteral(", "));
+                                 }());
                 y += line;
             }
             y += 4 * dpmm;
@@ -119,7 +124,8 @@ bool Plan::exportPdf(const QString &path) {
 
         // Legend: one line per fixture type and mode.
         write(tr("Legend"), 4.5, true);
-        struct Entry { const GdtfType *type; QString label; QString mode; int footprint; int count; };
+        // Fixtures of one type in different colors get a line each, drawn in their color.
+        struct Entry { const GdtfType *type; QString label; QString mode; int footprint; int count; QColor color; };
         QMap<QString, Entry> legend;
         double weight = 0, power = 0;
         int shownFixtures = 0;
@@ -128,10 +134,11 @@ bool Plan::exportPdf(const QString &path) {
                 continue;
             ++shownFixtures;
             const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
-            const QString key = f.type + QLatin1Char('\n') + f.mode;
+            const QString color = colorOf(f);
+            const QString key = f.type + QLatin1Char('\n') + f.mode + QLatin1Char('\n') + color;
             auto it = legend.find(key);
             if (it == legend.end())
-                it = legend.insert(key, {t, t ? t->label() : f.type, f.mode, footprint(f), 0});
+                it = legend.insert(key, {t, t ? t->label() : f.type, f.mode, footprint(f), 0, QColor(color)});
             ++it->count;
             if (t) {
                 weight += t->weight;
@@ -145,7 +152,8 @@ bool Plan::exportPdf(const QString &path) {
             const double symbolPxPerMeter = e.type ? std::min(11 * dpmm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * dpmm)
                                                    : 30 * dpmm;
             PlanRenderer::paintSymbol(painter, e.type, QPointF(x + 7 * dpmm, y + 7 * dpmm), symbolPxPerMeter, 0,
-                                      QColor(245, 245, 245), Qt::black, 0.18 * dpmm);
+                                      e.color.isValid() ? PlanRenderer::tint(e.color) : QColor(245, 245, 245),
+                                      e.color.isValid() ? e.color : QColor(Qt::black), (e.color.isValid() ? 0.36 : 0.18) * dpmm);
             const double saveY = y;
             const double tx = x + 17 * dpmm;
             QFont font = painter.font();

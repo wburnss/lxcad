@@ -238,6 +238,7 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
         {QStringLiteral("z"), p.height}, {QStringLiteral("length"), p.length()},
         {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(p.b.y() - p.a.y(), p.b.x() - p.a.x()))},
         {QStringLiteral("visible"), isVisible(p)},
+        {QStringLiteral("color"), colorOf(p)},
         {QStringLiteral("selected"), m_selection.contains(p.uuid)},
     };
 }
@@ -271,6 +272,11 @@ QString Plan::colorOf(const Fixture &f) const {
     if (!f.color.isEmpty())
         return f.color;
     const Layer *l = layer(f.layer);
+    return l ? l->color : QString();
+}
+
+QString Plan::colorOf(const Pipe &p) const {
+    const Layer *l = layer(p.layer);
     return l ? l->color : QString();
 }
 

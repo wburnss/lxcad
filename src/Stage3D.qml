@@ -97,7 +97,7 @@ Item {
                     pickable: true
                     property string uuid: pipeNode.p.uuid
                     materials: PrincipledMaterial {
-                        baseColor: pipeNode.p.selected ? theme.accent : "#9a9a9a"
+                        baseColor: pipeNode.p.selected ? theme.accent : (pipeNode.p.color || "") !== "" ? pipeNode.p.color : "#9a9a9a"
                         metalness: 0.8
                         roughness: 0.35
                     }
