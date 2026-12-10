@@ -134,8 +134,13 @@ void paintRun(QPainter &painter, const QTransform &t, QPointF from, QPointF to, 
                     painter.setPen(below);
                     painter.drawLine(at(a, -y0), at(b, y0));
                     painter.setPen(brace);
-                    painter.drawLine(at(a, y0), at(b, 0));
-                    painter.drawLine(at(a, -y0), at(b, 0));
+                    if (k % 2 == 0) {
+                        painter.drawLine(at(a, -cy), at(b, 0));
+                        painter.drawLine(at(a, cy), at(b, 0));
+                    } else {
+                        painter.drawLine(at(a, 0), at(b, -cy));
+                        painter.drawLine(at(a, 0), at(b, cy));
+                    }
                     break;
                 case TrussModel::Ladder:
                     painter.setPen(brace);

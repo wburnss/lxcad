@@ -307,7 +307,7 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
     const Pipe &p = m_pipes[index];
     const QPointF c = p.center();
     return {
-        {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("x"), c.x()}, {QStringLiteral("y"), c.y()},
+        {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("truss"), p.truss}, {QStringLiteral("x"), c.x()}, {QStringLiteral("y"), c.y()},
         {QStringLiteral("z"), p.height}, {QStringLiteral("length"), p.length()},
         {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(p.b.y() - p.a.y(), p.b.x() - p.a.x()))},
         {QStringLiteral("visible"), isVisible(p)},
@@ -333,37 +333,31 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
              if (!truss)
                  return out;
              const QPointF mid = p.center();
-             auto leg = [&](QPointF from, QPointF to, const QList<double> &parts) {
+             auto leg = [&](QPointF from, QPointF to, const QList<double> &parts, bool startPlate) {
                  const double len = QLineF(from, to).length();
                  if (len <= 0)
                      return;
-                 QVariantList braces;
-                 for (const auto &[f, e] : truss->braces(len, parts)) {
-                     const QVector3D a(f.x() - float(len / 2), f.z(), f.y()), b(e.x() - float(len / 2), e.z(), e.y());
-                     const QVector3D d = b - a;
-                     braces.append(QVariantMap{
-                         {QStringLiteral("position"), QVariant::fromValue((a + b) / 20)},
-                         {QStringLiteral("length"), d.length()},
-                         {QStringLiteral("rotation"), QVariant::fromValue(QQuaternion::rotationTo(QVector3D(0, 1, 0), d.normalized()))},
-                     });
-                 }
+                 QVariantList pieces;
+                 for (double l : parts)
+                     pieces.append(l);
                  const QPointF c = (from + to) / 2 - mid;
                  out.append(QVariantMap{
                      {QStringLiteral("position"), QVariant::fromValue(QVector3D(float(c.x() / 10), 0, float(-c.y() / 10)))},
                      {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(to.y() - from.y(), to.x() - from.x()))},
                      {QStringLiteral("length"), len},
-                     {QStringLiteral("braces"), braces},
+                     {QStringLiteral("parts"), pieces},
+                     {QStringLiteral("startPlate"), startPlate},
                  });
              };
              if (!p.isCorner()) {
-                 leg(p.a, p.b, p.parts);
+                 leg(p.a, p.b, p.parts, true);
                  return out;
              }
              const double off = truss->hubOffset(p.corner, p.ways);
              for (const QPointF &end : p.legEnds()) {
                  const double l = QLineF(p.a, end).length();
                  if (l > off)
-                     leg(p.a + (end - p.a) / l * off, end, {l - off});
+                     leg(p.a + (end - p.a) / l * off, end, {l - off}, false);
              }
              return out;
          }()},
@@ -877,36 +871,71 @@ void Plan::redo() {
 
 // ---------------------------------------------------------------- editing
 
-QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe) const {
+QList<Plan::Rail> Plan::rails(const Pipe &p) {
+    if (p.isCorner())
+        return {};
+    const TrussModel *truss = TrussModel::find(p.truss);
+    if (!truss)
+        return {{p.a, p.b, p.height - 24 - kClampDrop}}; // a 48 mm pipe, centred on its trim
+    const double len = p.length();
+    if (len <= 0)
+        return {};
+    const QPointF n = QPointF(-(p.b.y() - p.a.y()), p.b.x() - p.a.x()) / len;
+    QList<Rail> out;
+    // The chords at the bottom: their underside is the trim height.
+    for (const auto &[y, z] : truss->chords())
+        if (z <= truss->chord / 2 + 1)
+            out.append({p.a + n * y, p.b + n * y, p.height - kClampDrop});
+    return out;
+}
+
+QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe, double *z) const {
     QString best;
     double bestDistance = tolerance;
     for (const Pipe &pipe : m_pipes) {
         // Nothing hangs on a pipe that can't be seen, nor on a corner block.
         if (!isVisible(pipe) || pipe.isCorner())
             continue;
-        QPointF c;
-        const double d = distanceToSegment(p, pipe.a, pipe.b, &c);
-        if (d <= bestDistance) {
-            bestDistance = d;
-            best = pipe.uuid;
-            if (onPipe)
-                *onPipe = c;
+        for (const Rail &rail : rails(pipe)) {
+            QPointF c;
+            const double d = distanceToSegment(p, rail.a, rail.b, &c);
+            if (d <= bestDistance) {
+                bestDistance = d;
+                best = pipe.uuid;
+                if (onPipe)
+                    *onPipe = c;
+                if (z)
+                    *z = rail.z;
+            }
         }
     }
     return best;
 }
 
+void Plan::rehang(Fixture &f, const Pipe &p) {
+    double best = 1e18;
+    for (const Rail &rail : rails(p)) {
+        QPointF c;
+        const double d = distanceToSegment(f.pos, rail.a, rail.b, &c);
+        if (d < best) {
+            best = d;
+            f.pos = c;
+            f.z = rail.z;
+        }
+    }
+}
+
 void Plan::attachToPipe(Fixture &f, double tolerance) {
     QPointF on;
-    const QString uuid = snapToPipe(f.pos, tolerance, &on);
+    double z = 0;
+    const QString uuid = snapToPipe(f.pos, tolerance, &on, &z);
     if (uuid.isEmpty()) {
         f.pipe.clear();
         return;
     }
-    const Pipe *p = pipe(uuid);
     f.pipe = uuid;
     f.pos = on;
-    f.z = p->height;
+    f.z = z;
 }
 
 QString Plan::addPipe(double x1, double y1, double x2, double y2, double height, const QString &name) {
@@ -1320,11 +1349,15 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             }
             p.truss = model ? value.toString() : QString();
             p.parts.clear();
+            // Onto the chords of the new section, or back onto the pipe.
+            for (Fixture &f : m_fixtures)
+                if (f.pipe == p.uuid)
+                    rehang(f, p);
         } else if (key == QLatin1String("height")) {
             p.height = value.toDouble();
             for (Fixture &f : m_fixtures)
                 if (f.pipe == p.uuid)
-                    f.z = p.height;
+                    rehang(f, p);
         } else if (key == QLatin1String("length") && value.toDouble() > 0 && !p.isCorner()) {
             // Keeps the pipe's center and direction.
             const QPointF c = p.center();
@@ -1368,10 +1401,14 @@ void Plan::distributeSelection() {
     std::sort(list.begin(), list.end(), [&](Fixture *x, Fixture *y) {
         return QPointF::dotProduct(x->pos - p->a, dir) < QPointF::dotProduct(y->pos - p->a, dir);
     });
-    // Equal gaps, with half a gap at each end of the pipe.
+    // Equal gaps, with half a gap at each end of the pipe, each on the chord it was on.
     const int n = int(list.size());
-    for (int i = 0; i < n; ++i)
-        list[i]->pos = p->a + dir * ((i + 0.5) / n);
+    const QPointF normal = len2 > 0 ? QPointF(-dir.y(), dir.x()) / std::sqrt(len2) : QPointF();
+    for (int i = 0; i < n; ++i) {
+        const double across = QPointF::dotProduct(list[i]->pos - p->a, normal);
+        list[i]->pos = p->a + dir * ((i + 0.5) / n) + normal * across;
+        rehang(*list[i], *p);
+    }
     Q_UNUSED(len2);
     commit();
 }

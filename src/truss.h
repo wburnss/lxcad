@@ -43,9 +43,14 @@ struct TrussModel {
     QList<Section> pieces(double length, const QList<double> &parts, double *built = nullptr) const;
     // Where the pieces of a run of `length` meet, ends included, mm along it.
     QList<double> joints(double length, const QList<double> &parts = {}) const;
-    // The diagonals of its side faces, for 3D: segments in mm, x along the
-    // run from its start, y across, z up from the trim.
-    QList<QPair<QVector3D, QVector3D>> braces(double length, const QList<double> &parts = {}) const;
+    // Every tube of a run in 3D, as the plan draws it: chords, the diagonals of
+    // its faces, a rung at each node, a frame and couplers at each joint. In mm,
+    // x along the run from its start, y across, z up from the trim.
+    struct Bar {
+        QVector3D a, b;
+        float diameter;
+    };
+    QList<Bar> bars(double length, const QList<double> &parts = {}, bool startPlate = true) const;
 
     const Corner *corner(double angle, int ways) const;
     // How far out from the node of a corner its legs start clear of each other, mm.

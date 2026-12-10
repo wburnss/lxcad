@@ -14,6 +14,7 @@
 #include "cli.h"
 #include "planview.h"
 #include "sheetview.h"
+#include "trussgeometry.h"
 #include "portalfilepicker.h"
 #include "thumbnails.h"
 #include "theme.h"
@@ -54,6 +55,7 @@ int main(int argc, char *argv[]) {
     backend.share()->start();
     qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
     qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
+    qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
     qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
 
     QQmlApplicationEngine engine;

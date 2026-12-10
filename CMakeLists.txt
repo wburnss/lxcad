@@ -11,7 +11,7 @@ endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LibArchive REQUIRED IMPORTED_TARGET libarchive)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Xml Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Quick3D QuickControls2 DBus Xml Test)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -20,7 +20,7 @@ list(REMOVE_ITEM rigplan_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
 add_library(rigplan_core STATIC ${rigplan_sources})
 target_include_directories(rigplan_core PUBLIC src)
 target_link_libraries(rigplan_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Xml
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::DBus Qt6::Xml
   PkgConfig::LibArchive)
 target_compile_options(rigplan_core PUBLIC -Wall -Wextra)
 

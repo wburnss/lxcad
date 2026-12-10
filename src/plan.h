@@ -264,8 +264,19 @@ public:
     bool fromJson(const QJsonObject &json, QString *error = nullptr);
 
     // Where a point lands on the nearest pipe within `tolerance` mm, for
-    // snapping; returns an empty uuid when no pipe is close enough.
-    QString snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe) const;
+    // snapping; returns an empty uuid when no pipe is close enough. On a truss
+    // it lands on one of its bottom chords; `z` is where its clamp hangs it.
+    QString snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe, double *z = nullptr) const;
+
+    // What a fixture can hang from: a pipe, or each bottom chord of a truss,
+    // with the height a clamp under it holds the fixture at.
+    struct Rail {
+        QPointF a, b;
+        double z;
+    };
+    static QList<Rail> rails(const Pipe &p);
+    // From the underside of the tube to where the fixture hangs: a hook clamp.
+    static constexpr double kClampDrop = 80;
 
     // MVR reading and writing live in mvr.cpp; they work on the plan directly.
     friend class Mvr;
@@ -289,6 +300,8 @@ private:
     QList<Fixture *> selectedFixtures();
     QList<Fixture *> fixturesInScope(); // selected ones, or all when none are
     void attachToPipe(Fixture &f, double tolerance);
+    // Onto the nearest rail of its own pipe again, after the pipe changed.
+    void rehang(Fixture &f, const Pipe &p);
     void fail(const QString &message);
     // At least one layer, every fixture in one of them, and a current one.
     void ensureLayers();

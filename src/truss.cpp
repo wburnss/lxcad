@@ -236,33 +236,81 @@ QList<double> TrussModel::joints(double length, const QList<double> &parts) cons
     return out;
 }
 
-QList<QPair<QVector3D, QVector3D>> TrussModel::braces(double length, const QList<double> &parts) const {
-    QList<QPair<QVector3D, QVector3D>> out;
-    if (shape == Tube || length <= 0)
+QList<TrussModel::Bar> TrussModel::bars(double length, const QList<double> &parts, bool startPlate) const {
+    QList<Bar> out;
+    if (length <= 0)
         return out;
-    const double y = std::max(0.0, width - chord) / 2, z0 = chord / 2, z1 = z0 + std::max(0.0, height - chord);
+    const float len = float(length);
+    const float y = float(std::max(0.0, width - chord) / 2), z0 = float(chord / 2);
+    const float z1 = shape == Tube || shape == Ladder ? z0 : float(z0 + std::max(0.0, height - chord));
+    const float brace = float(chord * 0.45), rung = float(chord * 0.4), frame = float(chord * 0.5);
+    const QList<QPair<double, double>> tubes = chords();
+    for (const auto &[cy, cz] : tubes)
+        out.append({{0, float(cy), float(cz)}, {len, float(cy), float(cz)}, float(chord)});
+
     const QList<double> at = joints(length, parts);
-    const double pitch = shape == Ladder ? std::max(250.0, width) : std::max(150.0, height);
-    for (int i = 0; i + 1 < at.size(); ++i) {
-        const int panels = std::max(1, int(std::lround((at[i + 1] - at[i]) / pitch)));
-        const double step = (at[i + 1] - at[i]) / panels;
-        for (int k = 0; k <= panels; ++k) {
-            const float a = float(at[i] + k * step), b = float(a + step);
-            if (shape == Ladder) {
-                out.append({{a, float(-y), float(z0)}, {a, float(y), float(z0)}});
-                continue;
-            }
-            if (k == panels)
-                break;
-            const bool up = k % 2 == 0;
-            // A zigzag up each side; a triangle's sides lean in to its top chord.
-            const float top = shape == Triangle ? 0.f : float(y);
-            for (float side : {float(-y), float(y)}) {
-                const QVector3D low(up ? a : b, side, float(z0));
-                const QVector3D high(up ? b : a, shape == Triangle ? top : side, float(z1));
-                out.append({low, high});
+    if (shape != Tube) {
+        const double pitch = shape == Ladder ? std::max(250.0, width) : width;
+        for (int i = 0; i + 1 < at.size(); ++i) {
+            const int panels = std::max(1, int(std::lround((at[i + 1] - at[i]) / pitch)));
+            const double step = (at[i + 1] - at[i]) / panels;
+            for (int k = 0; k < panels; ++k) {
+                const float a = float(at[i] + k * step), b = float(a + step);
+                const float y0 = k % 2 ? y : -y;
+                const bool even = k % 2 == 0;
+                if (k > 0) { // a rung across at each node
+                    out.append({{a, -y, z0}, {a, y, z0}, rung});
+                    if (shape == Square || shape == Rectangle)
+                        out.append({{a, -y, z1}, {a, y, z1}, rung});
+                }
+                switch (shape) {
+                case Ladder:
+                    out.append({{a, y0, z0}, {b, -y0, z0}, brace});
+                    break;
+                case Triangle:
+                    // Each sloping face zigzags to the top chord; the bottom one crosses below.
+                    out.append({{a, -y0, z0}, {b, y0, z0}, brace});
+                    for (float side : {-y, y}) {
+                        if (even)
+                            out.append({{a, side, z0}, {b, 0, z1}, brace});
+                        else
+                            out.append({{a, 0, z1}, {b, side, z0}, brace});
+                    }
+                    break;
+                default:
+                    out.append({{a, y0, z1}, {b, -y0, z1}, brace});  // top face
+                    out.append({{a, -y0, z0}, {b, y0, z0}, brace});  // bottom face
+                    for (float side : {-y, y}) {                       // the two sides
+                        if (even)
+                            out.append({{a, side, z0}, {b, side, z1}, brace});
+                        else
+                            out.append({{a, side, z1}, {b, side, z0}, brace});
+                    }
+                    break;
+                }
             }
         }
+    }
+    // At each joint: a frame across, and couplers on the chords.
+    const float cl = float(std::max(35.0, chord * 0.8));
+    for (int i = 0; i < at.size(); ++i) {
+        if (i == 0 && !startPlate)
+            continue;
+        const float s = float(at[i]);
+        if (shape != Tube) {
+            out.append({{s, -y, z0}, {s, y, z0}, frame});
+            if (shape == Square || shape == Rectangle) {
+                out.append({{s, -y, z1}, {s, y, z1}, frame});
+                out.append({{s, -y, z0}, {s, -y, z1}, frame});
+                out.append({{s, y, z0}, {s, y, z1}, frame});
+            } else if (shape == Triangle) {
+                out.append({{s, -y, z0}, {s, 0, z1}, frame});
+                out.append({{s, y, z0}, {s, 0, z1}, frame});
+            }
+        }
+        const float from = std::max(0.f, s - cl), to = std::min(len, s + cl);
+        for (const auto &[cy, cz] : tubes)
+            out.append({{from, float(cy), float(cz)}, {to, float(cy), float(cz)}, float(chord * 1.35)});
     }
     return out;
 }

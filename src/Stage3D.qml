@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick3D
 import QtQuick3D.AssetUtils
 import QtQuick3D.Helpers
+import Rigplan
 
 // The rig in 3D: the stage floor, the pipes, every fixture with its own
 // models (or boxes where its file has none), and the beams straight down.
@@ -103,37 +104,24 @@ Item {
                 // A truss: each straight run of it (one, or a corner's legs) with its chords
                 // at their real spacing up from the trim height, and the diagonals of its sides.
                 Repeater3D {
-                    model: pipeNode.p.legs || []
+                    // By count, so a change elsewhere on the plan keeps these meshes.
+                    model: (pipeNode.p.legs || []).length
                     delegate: Node {
                         id: legNode
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: pipeNode.p.legs[index] || ({})
                         position: modelData.position
                         eulerRotation.y: modelData.angle
-                        Repeater3D {
-                            model: pipeNode.p.chords || []
-                            delegate: Model {
-                                required property var modelData
-                                source: "#Cylinder"
-                                position: Qt.vector3d(0, modelData.z / 10, modelData.y / 10)
-                                eulerRotation.z: 90
-                                scale: Qt.vector3d(pipeNode.p.chord / 1000, legNode.modelData.length / 1000, pipeNode.p.chord / 1000)
-                                pickable: true
-                                property string uuid: pipeNode.p.uuid
-                                materials: trussMetal
+                        Model {
+                            geometry: TrussGeometry {
+                                truss: pipeNode.p.truss || ""
+                                length: legNode.modelData.length
+                                parts: legNode.modelData.parts
+                                startPlate: legNode.modelData.startPlate
                             }
-                        }
-                        Repeater3D {
-                            model: legNode.modelData.braces
-                            delegate: Model {
-                                required property var modelData
-                                source: "#Cylinder"
-                                position: modelData.position
-                                rotation: modelData.rotation
-                                scale: Qt.vector3d(pipeNode.p.chord / 2000, modelData.length / 1000, pipeNode.p.chord / 2000)
-                                pickable: true
-                                property string uuid: pipeNode.p.uuid
-                                materials: trussMetal
-                            }
+                            pickable: true
+                            property string uuid: pipeNode.p.uuid
+                            materials: trussMetal
                         }
                     }
                 }
@@ -150,9 +138,11 @@ Item {
                 }
                 PrincipledMaterial {
                     id: trussMetal
+                    cullMode: Material.NoCulling
                     baseColor: pipeNode.tubeColor
-                    metalness: 0.8
-                    roughness: 0.35
+                    // Brushed aluminium: with no sky to reflect, a full metal looks black.
+                    metalness: 0.35
+                    roughness: 0.45
                 }
             }
         }

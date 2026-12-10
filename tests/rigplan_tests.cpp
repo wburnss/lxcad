@@ -22,6 +22,7 @@
 #include "library.h"
 #include "planview.h"
 #include "sheetview.h"
+#include "trussgeometry.h"
 #include "plan.h"
 #include "truss.h"
 #include "theme.h"
@@ -345,7 +346,8 @@ private slots:
         const Fixture &fx = f.plan.fixtures().first();
         QCOMPARE(fx.pipe, pipe);
         QCOMPARE(fx.pos, QPointF(1234, 3000));
-        QCOMPARE(fx.z, 7000.0);
+        // Under the 48 mm pipe, on its clamp.
+        QCOMPARE(fx.z, 7000.0 - 24 - Plan::kClampDrop);
         QCOMPARE(fx.mode, QString("Basic"));
         QVERIFY(f.plan.dirty());
 
@@ -709,8 +711,28 @@ private slots:
         QCOMPARE(f.plan.itemAt(0, 5000 + 140, 10), pipe);
         QVERIFY(f.plan.pipeAt(0, 0).value("chords").toList().size() == 4);
         QCOMPARE(f.plan.pipeAt(0, 0).value("legs").toList().size(), 1);
-        QVERIFY(f.plan.pipeAt(0, 0).value("legs").toList().first().toMap().value("braces").toList().size() > 40);
+        QCOMPARE(f.plan.pipeAt(0, 0).value("legs").toList().first().toMap().value("length").toDouble(), 8500.0);
+        // In 3D: its 4 chords, crossed faces, rungs, frames and couplers.
+        QVERIFY(sz->bars(8500).size() > 200);
+        QCOMPARE(TrussModel::find("asd-ex50")->bars(3000).size(), 3); // a tube and its couplers at both ends
         QCOMPARE(sz->joints(8500), (QList<double>{0, 4000, 8000, 8500}));
+        // A fixture hangs from a bottom chord, the nearer one, under its clamp.
+        const QString hung = f.plan.addFixture("Acme@Probe@1.gdtf", "", 1000, 5000 - 200);
+        const Fixture &onChord = f.plan.fixtures().last();
+        QCOMPARE(onChord.pipe, pipe);
+        QCOMPARE(onChord.pos, QPointF(1000, 5000 - 120)); // 290 / 2 - 50 / 2 off the middle
+        QCOMPARE(onChord.z, 7000.0 - Plan::kClampDrop);
+        // Raised with the truss; back on the pipe's axis when the truss is a pipe again.
+        f.plan.select(pipe);
+        f.plan.setSelected("height", 8000);
+        QCOMPARE(f.plan.fixtures().last().z, 8000.0 - Plan::kClampDrop);
+        f.plan.setSelected("truss", "");
+        QCOMPARE(f.plan.fixtures().last().pos, QPointF(1000, 5000));
+        f.plan.setSelected("truss", "asd-sz290");
+        f.plan.setSelected("height", 7000);
+        f.plan.select(hung);
+        f.plan.deleteSelection();
+        f.plan.select(pipe);
         // Unknown ids are refused.
         f.plan.select(pipe);
         f.plan.setSelected("truss", "nope");
@@ -1170,6 +1192,7 @@ private slots:
         library->loadNow(writeGdtf(library->folder()));
         qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
         qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
         qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
 
         QQmlApplicationEngine engine;
