@@ -80,6 +80,13 @@ bool Plan::exportPdf(const QString &path) {
             write(m_venue, 4.2, false);
         write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
         write(tr("Scale 1:%1 on A3").arg(scale), 3.2, false, Qt::darkGray);
+        // Hidden layers are left off the sheet, so it says which ones are on it.
+        QStringList shown;
+        for (const Layer &l : std::as_const(m_layers))
+            if (l.visible)
+                shown.append(l.name);
+        if (shown.size() < m_layers.size())
+            write(tr("Layers: %1").arg(shown.join(QStringLiteral(", "))), 3.2, false, Qt::darkGray);
         y += 4 * dpmm;
 
         // Legend: one line per fixture type and mode.
@@ -87,7 +94,11 @@ bool Plan::exportPdf(const QString &path) {
         struct Entry { const GdtfType *type; QString label; QString mode; int footprint; int count; };
         QMap<QString, Entry> legend;
         double weight = 0, power = 0;
+        int shownFixtures = 0;
         for (const Fixture &f : m_fixtures) {
+            if (!isVisible(f))
+                continue;
+            ++shownFixtures;
             const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
             const QString key = f.type + QLatin1Char('\n') + f.mode;
             auto it = legend.find(key);
@@ -132,7 +143,7 @@ bool Plan::exportPdf(const QString &path) {
         y = block.bottom() - 34 * dpmm;
         painter.setPen(QPen(Qt::black, 0.25 * dpmm));
         painter.drawLine(QPointF(block.left(), y - 3 * dpmm), QPointF(block.right(), y - 3 * dpmm));
-        write(tr("%Ln fixtures", "", int(m_fixtures.size())), 3.6, true);
+        write(tr("%Ln fixtures", "", shownFixtures), 3.6, true);
         if (weight > 0)
             write(tr("Weight: %1 kg").arg(QLocale().toString(weight, 'f', 0)), 3.2, false);
         if (power > 0)

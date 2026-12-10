@@ -111,7 +111,9 @@ Item {
                 required property int index
                 readonly property var f: plan.fixtureAt(index, plan.revision)
                 readonly property var scene: backend.library.count >= 0 ? backend.library.scene3d(f.type) : ({})
-                readonly property color body: f.selected ? theme.accent : f.conflict ? win.danger : "#3a3a3f"
+                readonly property bool colored: (f.color || "") !== ""
+                readonly property color body: f.selected ? theme.accent : f.conflict ? win.danger : colored ? f.color : "#3a3a3f"
+                visible: f.visible !== false
                 position: stage.toScene(f.x, f.y, f.z)
                 eulerRotation.y: f.rotation
 
@@ -146,7 +148,8 @@ Item {
                             property string uuid: fixtureNode.f.uuid
                             materials: PrincipledMaterial {
                                 baseColor: fixtureNode.body
-                                opacity: part.hasModel ? (fixtureNode.f.selected ? 0.35 : 0) : 1
+                                // Over a loaded model: a tinted shell when selected or given a color.
+                                opacity: !part.hasModel ? 1 : fixtureNode.f.selected ? 0.4 : fixtureNode.colored ? 0.3 : 0
                                 alphaMode: part.hasModel ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
                                 roughness: 0.6
                             }
@@ -182,8 +185,11 @@ Item {
                             receivesShadows: false
                             materials: PrincipledMaterial {
                                 lighting: PrincipledMaterial.NoLighting
-                                baseColor: fixtureNode.f.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 1) : "#fff6d8"
-                                opacity: 0.09
+                                baseColor: fixtureNode.f.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 1)
+                                         : fixtureNode.colored ? fixtureNode.f.color : "#fff6d8"
+                                // Many-celled fixtures overlap their beams; together they stay as bright as one.
+                                opacity: (fixtureNode.colored || fixtureNode.f.selected ? 0.15 : 0.09)
+                                         / Math.sqrt(Math.max(1, (fixtureNode.scene.beams || []).length))
                                 alphaMode: PrincipledMaterial.Blend
                                 blendMode: PrincipledMaterial.Screen
                                 cullMode: Material.NoCulling

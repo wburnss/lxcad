@@ -186,5 +186,8 @@ Rectangle {
                 onClicked: pane.shareRequested()
             }
         }
+
+        Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; implicitHeight: 1; color: win.line }
+        LayersPanel { Layout.fillWidth: true }
     }
 }

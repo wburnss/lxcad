@@ -49,6 +49,7 @@ double Pipe::length() const {
 }
 
 Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(library) {
+    ensureLayers();
     m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
     updateRows();
     updateSelectionInfo();
@@ -163,6 +164,8 @@ QVariantMap Plan::fixtureAt(int index, int revision) const {
         {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
         {QStringLiteral("selected"), m_selection.contains(f.uuid)},
         {QStringLiteral("conflict"), m_conflicting.contains(f.uuid)},
+        {QStringLiteral("color"), f.color},
+        {QStringLiteral("visible"), isVisible(f)},
     };
 }
 
@@ -178,6 +181,164 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
         {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(p.b.y() - p.a.y(), p.b.x() - p.a.x()))},
         {QStringLiteral("selected"), m_selection.contains(p.uuid)},
     };
+}
+
+// ---------------------------------------------------------------- layers
+
+void Plan::ensureLayers() {
+    if (m_layers.isEmpty())
+        m_layers.append({newUuid(), tr("Lighting"), true});
+    QSet<QString> known;
+    for (const Layer &l : std::as_const(m_layers))
+        known.insert(l.uuid);
+    for (Fixture &f : m_fixtures)
+        if (!known.contains(f.layer))
+            f.layer = m_layers.first().uuid;
+    if (!known.contains(m_currentLayer))
+        m_currentLayer = m_layers.first().uuid;
+}
+
+bool Plan::isVisible(const Fixture &f) const {
+    for (const Layer &l : m_layers)
+        if (l.uuid == f.layer)
+            return l.visible;
+    return true;
+}
+
+QVariantList Plan::layers() const {
+    QVariantList list;
+    for (const Layer &l : m_layers) {
+        int count = 0;
+        for (const Fixture &f : m_fixtures)
+            count += f.layer == l.uuid;
+        list.append(QVariantMap{
+            {QStringLiteral("uuid"), l.uuid}, {QStringLiteral("name"), l.name},
+            {QStringLiteral("visible"), l.visible}, {QStringLiteral("count"), count},
+            {QStringLiteral("current"), l.uuid == m_currentLayer},
+        });
+    }
+    return list;
+}
+
+void Plan::setCurrentLayer(const QString &uuid) {
+    if (uuid == m_currentLayer)
+        return;
+    for (Layer &l : m_layers)
+        if (l.uuid == uuid) {
+            m_currentLayer = uuid;
+            // Hanging fixtures in a hidden layer would make them vanish.
+            if (!l.visible) {
+                checkpoint();
+                l.visible = true;
+            }
+            commit();
+            return;
+        }
+}
+
+QString Plan::addLayer(const QString &name) {
+    checkpoint();
+    QString n = name.trimmed();
+    for (int i = int(m_layers.size()) + 1; n.isEmpty(); ++i) {
+        const QString candidate = tr("Layer %1").arg(i);
+        if (std::none_of(m_layers.cbegin(), m_layers.cend(), [&](const Layer &l) { return l.name == candidate; }))
+            n = candidate;
+    }
+    const Layer l{newUuid(), n, true};
+    m_layers.append(l);
+    m_currentLayer = l.uuid;
+    commit();
+    return l.uuid;
+}
+
+void Plan::renameLayer(const QString &uuid, const QString &name) {
+    for (Layer &l : m_layers)
+        if (l.uuid == uuid && !name.trimmed().isEmpty() && l.name != name.trimmed()) {
+            checkpoint();
+            l.name = name.trimmed();
+            commit();
+            return;
+        }
+}
+
+void Plan::dropHiddenFromSelection() {
+    QStringList kept;
+    for (const QString &uuid : std::as_const(m_selection)) {
+        const Fixture *f = nullptr;
+        for (const Fixture &x : std::as_const(m_fixtures))
+            if (x.uuid == uuid)
+                f = &x;
+        if (!f || isVisible(*f))
+            kept.append(uuid);
+    }
+    if (kept != m_selection) {
+        m_selection = kept;
+        emit selectionChanged();
+    }
+}
+
+void Plan::setLayerVisible(const QString &uuid, bool visible) {
+    for (Layer &l : m_layers)
+        if (l.uuid == uuid && l.visible != visible) {
+            checkpoint();
+            l.visible = visible;
+            dropHiddenFromSelection();
+            commit();
+            return;
+        }
+}
+
+void Plan::soloLayer(const QString &uuid) {
+    const bool alreadySolo = std::all_of(m_layers.cbegin(), m_layers.cend(),
+                                         [&](const Layer &l) { return l.visible == (l.uuid == uuid); });
+    checkpoint();
+    for (Layer &l : m_layers)
+        l.visible = alreadySolo || l.uuid == uuid;
+    dropHiddenFromSelection();
+    commit();
+}
+
+void Plan::deleteLayer(const QString &uuid) {
+    if (m_layers.size() < 2)
+        return;
+    const auto it = std::find_if(m_layers.begin(), m_layers.end(), [&](const Layer &l) { return l.uuid == uuid; });
+    if (it == m_layers.end())
+        return;
+    checkpoint();
+    const qsizetype i = it - m_layers.begin();
+    const QString heir = m_layers.at(i > 0 ? i - 1 : 1).uuid;
+    for (Fixture &f : m_fixtures)
+        if (f.layer == uuid)
+            f.layer = heir;
+    m_layers.removeAt(i);
+    if (m_currentLayer == uuid)
+        m_currentLayer = heir;
+    commit();
+}
+
+void Plan::moveLayer(const QString &uuid, int by) {
+    for (qsizetype i = 0; i < m_layers.size(); ++i)
+        if (m_layers[i].uuid == uuid) {
+            const qsizetype to = std::clamp<qsizetype>(i + by, 0, m_layers.size() - 1);
+            if (to == i)
+                return;
+            checkpoint();
+            m_layers.move(i, to);
+            commit();
+            return;
+        }
+}
+
+void Plan::selectLayer(const QString &uuid) {
+    QStringList next;
+    for (const Fixture &f : std::as_const(m_fixtures))
+        if (f.layer == uuid && isVisible(f))
+            next.append(f.uuid);
+    m_selection = next;
+    emit selectionChanged();
+    updateSelectionInfo();
+    ++m_revision;
+    emit changed();
 }
 
 // ---------------------------------------------------------------- undo
@@ -283,6 +444,7 @@ QString Plan::addFixture(const QString &type, const QString &mode, double x, dou
     f.mode = t->modeIndex(mode) >= 0 ? mode : (t->modes.isEmpty() ? QString() : t->modes.first().name);
     f.name = t->shortName.isEmpty() ? t->name : t->shortName;
     f.pos = QPointF(x, y);
+    f.layer = m_currentLayer;
     attachToPipe(f, kSnap);
     if (f.pipe.isEmpty())
         f.z = 0;
@@ -385,6 +547,10 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         else if (key == QLatin1String("z")) f->z = value.toDouble();
         else if (key == QLatin1String("rotation")) f->rotation = std::fmod(value.toDouble() + 360, 360);
         else if (key == QLatin1String("gel")) f->gel = value.toString();
+        else if (key == QLatin1String("layer")) {
+            if (std::any_of(m_layers.cbegin(), m_layers.cend(), [&](const Layer &l) { return l.uuid == value.toString(); }))
+                f->layer = value.toString();
+        }
         else if (key == QLatin1String("color")) {
             const QColor c(value.toString());
             f->color = c.isValid() ? c.name() : QString();
@@ -617,6 +783,8 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     QString best;
     double bestDistance = 1e12;
     for (const Fixture &f : m_fixtures) {
+        if (!isVisible(f))
+            continue;
         const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
         const QRectF b = t ? t->bounds() : QRectF(-0.15, -0.15, 0.3, 0.3);
         const double radius = std::max(b.width(), b.height()) * 500 + tolerance;
@@ -659,7 +827,7 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
     const QRectF r = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
     QStringList next = additive ? m_selection : QStringList();
     for (const Fixture &f : m_fixtures)
-        if (r.contains(f.pos) && !next.contains(f.uuid))
+        if (isVisible(f) && r.contains(f.pos) && !next.contains(f.uuid))
             next.append(f.uuid);
     for (const Pipe &p : m_pipes)
         if (r.contains(p.a) && r.contains(p.b) && !next.contains(p.uuid))
@@ -676,7 +844,8 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
 void Plan::selectAll() {
     QStringList next;
     for (const Fixture &f : m_fixtures)
-        next.append(f.uuid);
+        if (isVisible(f))
+            next.append(f.uuid);
     for (const Pipe &p : m_pipes)
         next.append(p.uuid);
     m_selection = next;
@@ -698,7 +867,7 @@ void Plan::selectSameType() {
         return;
     QStringList next;
     for (const Fixture &f : m_fixtures)
-        if (types.contains(f.type))
+        if (types.contains(f.type) && isVisible(f))
             next.append(f.uuid);
     m_selection = next;
     emit selectionChanged();
@@ -746,6 +915,7 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("rotation"), common([](const Fixture &f) { return QVariant(qRound(f.rotation)); }));
         info.insert(QStringLiteral("gel"), common([](const Fixture &f) { return QVariant(f.gel); }));
         info.insert(QStringLiteral("color"), common([](const Fixture &f) { return QVariant(f.color); }));
+        info.insert(QStringLiteral("layer"), common([](const Fixture &f) { return QVariant(f.layer); }));
         info.insert(QStringLiteral("purpose"), common([](const Fixture &f) { return QVariant(f.purpose); }));
         info.insert(QStringLiteral("footprint"), common([this](const Fixture &f) { return QVariant(footprint(f)); }));
         const Fixture *f = fixtures.first();
@@ -867,18 +1037,26 @@ QJsonObject Plan::toJson() const {
         fixtures.append(QJsonObject{
             {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
             {QStringLiteral("mode"), f.mode}, {QStringLiteral("name"), f.name},
-            {QStringLiteral("pipe"), f.pipe}, {QStringLiteral("gel"), f.gel},
+            {QStringLiteral("pipe"), f.pipe}, {QStringLiteral("layer"), f.layer}, {QStringLiteral("gel"), f.gel},
             {QStringLiteral("purpose"), f.purpose}, {QStringLiteral("color"), f.color},
             {QStringLiteral("x"), f.pos.x()}, {QStringLiteral("y"), f.pos.y()}, {QStringLiteral("z"), f.z},
             {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
             {QStringLiteral("unit"), f.unit}, {QStringLiteral("universe"), f.universe},
             {QStringLiteral("address"), f.address},
         });
+    QJsonArray layers;
+    for (const Layer &l : m_layers)
+        layers.append(QJsonObject{
+            {QStringLiteral("uuid"), l.uuid}, {QStringLiteral("name"), l.name},
+            {QStringLiteral("visible"), l.visible},
+        });
     return {
         {QStringLiteral("format"), QStringLiteral("rigplan")},
         {QStringLiteral("version"), 1},
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
+        {QStringLiteral("layers"), layers},
+        {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
     };
@@ -894,6 +1072,16 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_venue = json.value(QStringLiteral("venue")).toString();
     m_pipes.clear();
     m_fixtures.clear();
+    m_layers.clear();
+    for (const QJsonValue &v : json.value(QStringLiteral("layers")).toArray()) {
+        const QJsonObject o = v.toObject();
+        Layer l;
+        l.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+        l.name = o.value(QStringLiteral("name")).toString();
+        l.visible = o.value(QStringLiteral("visible")).toBool(true);
+        m_layers.append(l);
+    }
+    m_currentLayer = json.value(QStringLiteral("currentLayer")).toString();
     for (const QJsonValue &v : json.value(QStringLiteral("pipes")).toArray()) {
         const QJsonObject o = v.toObject();
         Pipe p;
@@ -912,6 +1100,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         f.mode = o.value(QStringLiteral("mode")).toString();
         f.name = o.value(QStringLiteral("name")).toString();
         f.pipe = o.value(QStringLiteral("pipe")).toString();
+        f.layer = o.value(QStringLiteral("layer")).toString();
         f.gel = o.value(QStringLiteral("gel")).toString();
         f.purpose = o.value(QStringLiteral("purpose")).toString();
         if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
@@ -925,6 +1114,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         f.address = o.value(QStringLiteral("address")).toInt();
         m_fixtures.append(f);
     }
+    ensureLayers();
     return true;
 }
 
@@ -933,6 +1123,8 @@ void Plan::clear() {
     m_venue.clear();
     m_pipes.clear();
     m_fixtures.clear();
+    m_layers.clear();
+    ensureLayers();
     m_selection.clear();
     m_undo.clear();
     m_redo.clear();

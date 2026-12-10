@@ -1,0 +1,170 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+// The plan's layers: new fixtures go in the current one, a hidden one is
+// left off the plan, the 3D view and the PDF.
+ColumnLayout {
+    id: panel
+    spacing: 4
+
+    // The layer whose name is being edited, if any.
+    property string editing: ""
+
+    RowLayout {
+        Layout.fillWidth: true
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Layers")
+            font.bold: true
+            font.pixelSize: 14
+        }
+        ToolButton {
+            id: addButton
+            objectName: "addLayer"
+            text: "+"
+            font.pixelSize: 18
+            implicitWidth: 32
+            implicitHeight: 32
+            focusPolicy: Qt.NoFocus
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("New layer")
+            ToolTip.delay: 600
+            onClicked: panel.editing = plan.addLayer()
+        }
+    }
+
+    ListView {
+        id: layerList
+        objectName: "layerList"
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(count, 5) * 34
+        clip: true
+        interactive: count > 5
+        model: plan.layers
+        ScrollBar.vertical: ScrollBar {}
+
+        delegate: Rectangle {
+            id: row
+            required property var modelData
+            required property int index
+            readonly property bool editingThis: panel.editing === modelData.uuid
+            width: ListView.view.width
+            height: 34
+            radius: Math.min(4, theme.radius)
+            color: modelData.current ? theme.colors.selection || Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.25)
+                 : rowHover.hovered ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.05) : "transparent"
+
+            HoverHandler { id: rowHover }
+            TapHandler {
+                acceptedButtons: Qt.LeftButton
+                onTapped: plan.currentLayer = row.modelData.uuid
+                onDoubleTapped: panel.editing = row.modelData.uuid
+            }
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: layerMenu.popup()
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                anchors.rightMargin: 2
+                spacing: 8
+
+                // Shown or hidden; Alt shows this one alone.
+                Rectangle {
+                    id: eye
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    radius: 4
+                    color: row.modelData.visible ? theme.accent : "transparent"
+                    border.width: row.modelData.visible ? 0 : 1.5
+                    border.color: win.muted
+                    Rectangle {
+                        visible: row.modelData.visible
+                        anchors.centerIn: parent
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: theme.accentForeground
+                    }
+                    HoverHandler { id: eyeHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler {
+                        onTapped: (point) => {
+                            if (point.modifiers & Qt.AltModifier) plan.soloLayer(row.modelData.uuid)
+                            else plan.setLayerVisible(row.modelData.uuid, !row.modelData.visible)
+                        }
+                    }
+                    ToolTip.visible: eyeHover.hovered
+                    ToolTip.text: qsTr("Show or hide. Alt-click shows only this one.")
+                    ToolTip.delay: 600
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: !row.editingThis
+                    text: row.modelData.name
+                    elide: Text.ElideRight
+                    font.pixelSize: 13
+                    font.bold: row.modelData.current
+                    opacity: row.modelData.visible ? 1 : 0.5
+                }
+                TextField {
+                    id: nameField
+                    Layout.fillWidth: true
+                    visible: row.editingThis
+                    text: row.modelData.name
+                    font.pixelSize: 13
+                    topPadding: 2
+                    bottomPadding: 2
+                    implicitHeight: 28
+                    onVisibleChanged: if (visible) { forceActiveFocus(); selectAll() }
+                    onAccepted: { plan.renameLayer(row.modelData.uuid, text); panel.editing = "" }
+                    Keys.onEscapePressed: panel.editing = ""
+                    onActiveFocusChanged: if (!activeFocus && row.editingThis) { plan.renameLayer(row.modelData.uuid, text); panel.editing = "" }
+                }
+                Label {
+                    visible: !row.editingThis
+                    text: row.modelData.count
+                    font.pixelSize: 11
+                    color: win.muted
+                }
+                ToolButton {
+                    text: "⋯"
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    focusPolicy: Qt.NoFocus
+                    visible: !row.editingThis
+                    onClicked: layerMenu.popup()
+                }
+            }
+
+            Menu {
+                id: layerMenu
+                MenuItem { text: qsTr("Rename"); onTriggered: panel.editing = row.modelData.uuid }
+                MenuItem {
+                    text: qsTr("Select its fixtures")
+                    enabled: row.modelData.count > 0 && row.modelData.visible
+                    onTriggered: plan.selectLayer(row.modelData.uuid)
+                }
+                MenuItem {
+                    text: qsTr("Move the selection here")
+                    enabled: (plan.selectionInfo.fixtures || 0) > 0
+                    onTriggered: plan.setSelected("layer", row.modelData.uuid)
+                }
+                MenuItem { text: qsTr("Show only this one"); onTriggered: plan.soloLayer(row.modelData.uuid) }
+                MenuSeparator {}
+                MenuItem { text: qsTr("Move up"); enabled: row.index > 0; onTriggered: plan.moveLayer(row.modelData.uuid, -1) }
+                MenuItem { text: qsTr("Move down"); enabled: row.index < layerList.count - 1; onTriggered: plan.moveLayer(row.modelData.uuid, 1) }
+                MenuSeparator {}
+                MenuItem {
+                    text: qsTr("Delete, keeping its fixtures")
+                    enabled: layerList.count > 1
+                    onTriggered: plan.deleteLayer(row.modelData.uuid)
+                }
+            }
+        }
+    }
+}

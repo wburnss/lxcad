@@ -240,6 +240,20 @@
   "copy": "copy",
   "secret-tool is missing, so the login can't be remembered (install libsecret)": "secret-tool is missing, so the login can't be remembered (install libsecret)",
   "unsaved": "unsaved",
-  "Color on the plan": "Color on the plan",
-  "No color": "No color"
+  "No color": "No color",
+  "Layers": "Layers",
+  "New layer": "New layer",
+  "Show or hide. Alt-click shows only this one.": "Show or hide. Alt-click shows only this one.",
+  "Rename": "Rename",
+  "Select its fixtures": "Select its fixtures",
+  "Move the selection here": "Move the selection here",
+  "Show only this one": "Show only this one",
+  "Move up": "Move up",
+  "Move down": "Move down",
+  "Delete, keeping its fixtures": "Delete, keeping its fixtures",
+  "Layer": "Layer",
+  "Color": "Color",
+  "Lighting": "Lighting",
+  "Layer %1": "Layer %1",
+  "Layers: %1": "Layers: %1"
 }

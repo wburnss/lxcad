@@ -149,6 +149,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 
     // Fixtures, then their labels on top.
     for (const Fixture &f : plan.fixtures()) {
+        if (!plan.isVisible(f))
+            continue;
         const GdtfType *type = library ? library->visual(f.type) : nullptr;
         const bool selected = style.showSelection && plan.isSelected(f.uuid);
         // A fixture given a color has it as its outline and a paler tint of it as its body.
@@ -161,6 +163,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 
     const QFontMetricsF metrics(bold);
     for (const Fixture &f : plan.fixtures()) {
+        if (!plan.isVisible(f))
+            continue;
         const GdtfType *type = library ? library->visual(f.type) : nullptr;
         const QRectF b = type ? type->bounds() : QRectF(-0.15, -0.15, 0.3, 0.3);
         const double reach = std::max(b.width(), b.height()) / 2 * pxPerMeter;

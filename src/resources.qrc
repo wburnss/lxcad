@@ -8,6 +8,7 @@
         <file alias="PatchTable.qml">PatchTable.qml</file>
         <file alias="ShareDialog.qml">ShareDialog.qml</file>
         <file alias="Stage3D.qml">Stage3D.qml</file>
+        <file alias="LayersPanel.qml">LayersPanel.qml</file>
         <file alias="rigplan.svg">../share/rigplan.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/fr.json">i18n/fr.json</file>

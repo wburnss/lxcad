@@ -207,6 +207,7 @@ struct Reader {
     QHash<QString, Box> boxes; // geometry file -> box
     QList<Pipe> pipes;
     QList<Fixture> fixtures;
+    QString layer; // the uuid of the layer being read
     int skipped = 0;
     QStringList missingTypes;
 
@@ -268,6 +269,7 @@ struct Reader {
     void readFixture(const QDomElement &e, const Placement &at) {
         Fixture f;
         f.uuid = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+        f.layer = layer;
         f.name = e.attribute(QStringLiteral("name"));
         QString spec = text(e, "GDTFSpec");
         if (!spec.isEmpty() && !spec.endsWith(QLatin1String(".gdtf"), Qt::CaseInsensitive))
@@ -430,28 +432,32 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         xml += QStringLiteral("        </ChildList>\n      </Layer>\n");
     }
 
-    xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"Lighting\">\n        <ChildList>\n")
-               .arg(QUuid::createUuidV5(QUuid(), QStringLiteral("rigplan-lighting")).toString(QUuid::WithoutBraces));
-    for (const Fixture &f : plan.fixtures()) {
-        const double r = qDegreesToRadians(f.rotation);
-        const float c = float(std::cos(r)), s = float(std::sin(r));
-        xml += QStringLiteral("          <Fixture uuid=\"%1\" name=\"%2\">\n").arg(f.uuid, escape(f.name));
-        xml += QStringLiteral("            <Matrix>%1</Matrix>\n")
-                   .arg(formatPlacement({c, s, 0}, {-s, c, 0}, {0, 0, 1}, {float(f.pos.x()), float(f.pos.y()), float(f.z)}));
-        xml += QStringLiteral("            <GDTFSpec>%1</GDTFSpec>\n            <GDTFMode>%2</GDTFMode>\n")
-                   .arg(escape(f.type), escape(f.mode));
-        xml += QStringLiteral("            <FixtureID>%1</FixtureID>\n            <FixtureIDNumeric>%1</FixtureIDNumeric>\n")
-                   .arg(f.fixtureId);
-        xml += QStringLiteral("            <UnitNumber>%1</UnitNumber>\n").arg(f.unit);
-        xml += QStringLiteral("            <Addresses>\n");
-        if (f.address > 0)
-            xml += QStringLiteral("              <Address break=\"0\">%1</Address>\n").arg((f.universe - 1) * 512 + f.address);
-        xml += QStringLiteral("            </Addresses>\n");
-        xml += QStringLiteral("          </Fixture>\n");
-        if (!specs.contains(f.type))
-            specs.append(f.type);
+    for (const Layer &layer : plan.layerList()) {
+        xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"%2\">\n        <ChildList>\n").arg(layer.uuid, escape(layer.name));
+        for (const Fixture &f : plan.fixtures()) {
+            if (f.layer != layer.uuid)
+                continue;
+            const double r = qDegreesToRadians(f.rotation);
+            const float c = float(std::cos(r)), s = float(std::sin(r));
+            xml += QStringLiteral("          <Fixture uuid=\"%1\" name=\"%2\">\n").arg(f.uuid, escape(f.name));
+            xml += QStringLiteral("            <Matrix>%1</Matrix>\n")
+                       .arg(formatPlacement({c, s, 0}, {-s, c, 0}, {0, 0, 1}, {float(f.pos.x()), float(f.pos.y()), float(f.z)}));
+            xml += QStringLiteral("            <GDTFSpec>%1</GDTFSpec>\n            <GDTFMode>%2</GDTFMode>\n")
+                       .arg(escape(f.type), escape(f.mode));
+            xml += QStringLiteral("            <FixtureID>%1</FixtureID>\n            <FixtureIDNumeric>%1</FixtureIDNumeric>\n")
+                       .arg(f.fixtureId);
+            xml += QStringLiteral("            <UnitNumber>%1</UnitNumber>\n").arg(f.unit);
+            xml += QStringLiteral("            <Addresses>\n");
+            if (f.address > 0)
+                xml += QStringLiteral("              <Address break=\"0\">%1</Address>\n").arg((f.universe - 1) * 512 + f.address);
+            xml += QStringLiteral("            </Addresses>\n");
+            xml += QStringLiteral("          </Fixture>\n");
+            if (!specs.contains(f.type))
+                specs.append(f.type);
+        }
+        xml += QStringLiteral("        </ChildList>\n      </Layer>\n");
     }
-    xml += QStringLiteral("        </ChildList>\n      </Layer>\n    </Layers>\n  </Scene>\n</GeneralSceneDescription>\n");
+    xml += QStringLiteral("    </Layers>\n  </Scene>\n</GeneralSceneDescription>\n");
 
     for (const QString &spec : specs) {
         const GdtfType *t = library ? library->type(spec) : nullptr;
@@ -484,14 +490,25 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
             *error = Plan::tr("The file has no scene");
         return false;
     }
-    Reader reader{plan, path, {}, {}, {}, {}, 0, {}};
+    Reader reader{plan, path, {}, {}, {}, {}, {}, 0, {}};
+    QList<Layer> planLayers;
     const QDomElement aux = scene.firstChildElement(QStringLiteral("AUXData"));
     for (QDomElement s = aux.firstChildElement(QStringLiteral("Symdef")); !s.isNull(); s = s.nextSiblingElement(QStringLiteral("Symdef")))
         reader.symdefs.insert(s.attribute(QStringLiteral("uuid")), s);
     const QDomElement layers = scene.firstChildElement(QStringLiteral("Layers"));
     for (QDomElement layer = layers.firstChildElement(QStringLiteral("Layer")); !layer.isNull();
-         layer = layer.nextSiblingElement(QStringLiteral("Layer")))
+         layer = layer.nextSiblingElement(QStringLiteral("Layer"))) {
+        // Layers holding fixtures become the plan's layers; trusses need none.
+        reader.layer = layer.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+        const qsizetype before = reader.fixtures.size();
         reader.visit(layer.firstChildElement(QStringLiteral("ChildList")), parsePlacement(text(layer, "Matrix")));
+        if (reader.fixtures.size() > before) {
+            QString name = layer.attribute(QStringLiteral("name")).trimmed();
+            if (name.isEmpty())
+                name = Plan::tr("Layer %1").arg(planLayers.size() + 1);
+            planLayers.append({reader.layer, name, true});
+        }
+    }
     reader.mergePipes();
 
     // Each fixture hangs on the pipe right above it, keeping its own height.
@@ -512,6 +529,8 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
     Plan scratch(nullptr);
     scratch.m_pipes = reader.pipes;
     scratch.m_fixtures = reader.fixtures;
+    scratch.m_layers = planLayers;
+    scratch.ensureLayers();
     QJsonObject json = scratch.toJson();
     json.insert(QStringLiteral("title"), QFileInfo(path).completeBaseName());
 

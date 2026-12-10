@@ -256,6 +256,20 @@
   "copy": "copie",
   "secret-tool is missing, so the login can't be remembered (install libsecret)": "secret-tool manque, la connexion ne peut pas être mémorisée (installe libsecret)",
   "unsaved": "non enregistré",
-  "Color on the plan": "Couleur sur le plan",
-  "No color": "Aucune couleur"
+  "No color": "Aucune couleur",
+  "Layers": "Calques",
+  "New layer": "Nouveau calque",
+  "Show or hide. Alt-click shows only this one.": "Afficher ou masquer. Alt-clic n'affiche que celui-ci.",
+  "Rename": "Renommer",
+  "Select its fixtures": "Sélectionner ses projecteurs",
+  "Move the selection here": "Y déplacer la sélection",
+  "Show only this one": "N'afficher que celui-ci",
+  "Move up": "Monter",
+  "Move down": "Descendre",
+  "Delete, keeping its fixtures": "Supprimer, en gardant ses projecteurs",
+  "Layer": "Calque",
+  "Color": "Couleur",
+  "Lighting": "Éclairage",
+  "Layer %1": "Calque %1",
+  "Layers: %1": "Calques : %1"
 }

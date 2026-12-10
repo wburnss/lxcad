@@ -273,7 +273,23 @@ Rectangle {
                     color: win.muted
                     text: inspector.info.pipeName ? qsTr("Hangs on %1").arg(inspector.info.pipeName) : qsTr("Not on a pipe")
                 }
-                Label { text: qsTr("Color on the plan"); font.pixelSize: 11; color: win.muted }
+                Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
+                ComboBox {
+                    id: layerCombo
+                    objectName: "layerCombo"
+                    Layout.fillWidth: true
+                    implicitHeight: 40
+                    topInset: 0
+                    bottomInset: 0
+                    Material.roundedScale: theme.radius
+                    font.pixelSize: 12
+                    readonly property var layers: plan.layers
+                    model: layers.map(l => l.name)
+                    currentIndex: layers.findIndex(l => l.uuid === inspector.info.layer)
+                    displayText: currentIndex < 0 ? "—" : currentText
+                    onActivated: (i) => plan.setSelected("layer", layers[i].uuid)
+                }
+                Label { text: qsTr("Color"); font.pixelSize: 11; color: win.muted }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 4

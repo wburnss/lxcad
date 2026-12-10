@@ -475,12 +475,62 @@ private slots:
         QCOMPARE(failed.count(), 1);
     }
 
+    void layersHoldFixtures() {
+        Fixture_ f;
+        QCOMPARE(f.plan.layerList().size(), 1);
+        const QString first = f.plan.currentLayer();
+        const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        const QString spots = f.plan.addLayer();
+        QCOMPARE(f.plan.layerList().at(1).name, QString("Layer 2"));
+        QCOMPARE(f.plan.currentLayer(), spots);
+        const QString b = f.plan.addFixture("Acme@Probe@1.gdtf", "", 2000, 0);
+        QCOMPARE(f.plan.fixtures().at(0).layer, first);
+        QCOMPARE(f.plan.fixtures().at(1).layer, spots);
+
+        // A hidden layer can't be clicked, boxed or selected, and drops out of the selection.
+        f.plan.selectAll();
+        f.plan.setLayerVisible(spots, false);
+        QCOMPARE(f.plan.selection(), QStringList{a});
+        QVERIFY(f.plan.itemAt(2000, 0, 100).isEmpty());
+        f.plan.selectIn(-5000, -5000, 5000, 5000);
+        QCOMPARE(f.plan.selection(), QStringList{a});
+        QCOMPARE(f.plan.fixtureAt(1, 0).value("visible").toBool(), false);
+        f.plan.undo();
+        QVERIFY(f.plan.layerList().at(1).visible);
+
+        // Alone, then everything again.
+        f.plan.soloLayer(spots);
+        QVERIFY(!f.plan.layerList().at(0).visible);
+        f.plan.soloLayer(spots);
+        QVERIFY(f.plan.layerList().at(0).visible);
+
+        f.plan.renameLayer(spots, "Spots");
+        f.plan.moveLayer(spots, -1);
+        QCOMPARE(f.plan.layerList().at(0).name, QString("Spots"));
+        const QString path = f.dir.path() + "/layers.rigplan";
+        QVERIFY(f.plan.save(path));
+        Plan other(&f.library);
+        QVERIFY(other.load(path));
+        QCOMPARE(other.toJson(), f.plan.toJson());
+
+        // Deleting a layer keeps its fixtures in the next one.
+        f.plan.deleteLayer(spots);
+        QCOMPARE(f.plan.layerList().size(), 1);
+        QCOMPARE(f.plan.fixtures().at(1).layer, first);
+        QCOMPARE(f.plan.currentLayer(), first);
+        f.plan.deleteLayer(first); // never the last one
+        QCOMPARE(f.plan.layerList().size(), 1);
+        Q_UNUSED(b);
+    }
+
     void mvrRoundTrips() {
         Fixture_ f;
         f.plan.addPipe(-4000, 5000, 4000, 5000, 7200, "LX3");
         f.plan.addFixture("Acme@Probe@1.gdtf", "Pixels", -1000, 5000);
         f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 5000);
         f.plan.setSelected("rotation", 90);
+        const QString washes = f.plan.addLayer("Washes");
+        f.plan.setSelected("layer", washes);
         f.plan.clearSelection();
         f.plan.autoNumber(201);
         f.plan.autoPatch(3, 101);
@@ -510,6 +560,11 @@ private slots:
         QCOMPARE(byId.value(202).address, 115);
         QVERIFY(qAbs(byId.value(202).rotation - 90) < 0.01);
         QCOMPARE(byId.value(202).pipe, plan.pipes().first().uuid);
+        // Each layer holding fixtures comes back as a layer; the rigging one does not.
+        QCOMPARE(plan.layerList().size(), 2);
+        QCOMPARE(plan.layerList().at(1).name, QString("Washes"));
+        QCOMPARE(byId.value(202).layer, plan.layerList().at(1).uuid);
+        QCOMPARE(byId.value(201).layer, plan.layerList().at(0).uuid);
         QVERIFY(plan.dirty()); // an imported scene isn't saved as a plan yet
     }
 

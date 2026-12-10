@@ -23,12 +23,20 @@ struct Pipe {
     double length() const;
 };
 
+// A layer fixtures are put in, to show, hide or print them together.
+struct Layer {
+    QString uuid;
+    QString name;
+    bool visible = true;
+};
+
 struct Fixture {
     QString uuid;
     QString type;      // the .gdtf file name in the library
     QString mode;
     QString name;
     QString pipe;      // the pipe it hangs on, if any
+    QString layer;     // the layer it is in
     QString gel;
     QString color;     // "#rrggbb" to pick it out on the plan, or empty
     QString purpose;
@@ -59,6 +67,8 @@ class Plan : public QObject {
     Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
     Q_PROPERTY(QStringList selection READ selection NOTIFY selectionChanged)
     Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY selectionInfoChanged)
+    Q_PROPERTY(QVariantList layers READ layers NOTIFY changed)
+    Q_PROPERTY(QString currentLayer READ currentLayer WRITE setCurrentLayer NOTIFY changed)
 
 public:
     explicit Plan(Library *library, QObject *parent = nullptr);
@@ -79,6 +89,24 @@ public:
     QVariantList rows() const { return m_rows; }
     QStringList selection() const { return m_selection; }
     QVariantMap selectionInfo() const { return m_selectionInfo; }
+
+    // Layers, in order: uuid, name, visible, count and whether new
+    // fixtures go in it.
+    QVariantList layers() const;
+    QString currentLayer() const { return m_currentLayer; }
+    void setCurrentLayer(const QString &uuid);
+    const QList<Layer> &layerList() const { return m_layers; }
+    // Whether a fixture's layer is shown.
+    bool isVisible(const Fixture &f) const;
+    Q_INVOKABLE QString addLayer(const QString &name = QString());
+    Q_INVOKABLE void renameLayer(const QString &uuid, const QString &name);
+    Q_INVOKABLE void setLayerVisible(const QString &uuid, bool visible);
+    // Shows only this layer, or every layer again when it already is the only one.
+    Q_INVOKABLE void soloLayer(const QString &uuid);
+    // Its fixtures move to the layer above it (or below, for the first).
+    Q_INVOKABLE void deleteLayer(const QString &uuid);
+    Q_INVOKABLE void moveLayer(const QString &uuid, int by);
+    Q_INVOKABLE void selectLayer(const QString &uuid);
 
     const QList<Pipe> &pipes() const { return m_pipes; }
     const QList<Fixture> &fixtures() const { return m_fixtures; }
@@ -169,6 +197,9 @@ private:
     QList<Fixture *> fixturesInScope(); // selected ones, or all when none are
     void attachToPipe(Fixture &f, double tolerance);
     void fail(const QString &message);
+    // At least one layer, every fixture in one of them, and a current one.
+    void ensureLayers();
+    void dropHiddenFromSelection();
 
     Library *m_library;
     QString m_title;
@@ -176,6 +207,8 @@ private:
     QString m_filePath;
     QList<Pipe> m_pipes;
     QList<Fixture> m_fixtures;
+    QList<Layer> m_layers;
+    QString m_currentLayer;
     QStringList m_selection;
     QVariantMap m_selectionInfo;
     QVariantList m_rows;
