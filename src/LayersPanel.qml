@@ -154,7 +154,7 @@ ColumnLayout {
                 }
                 Label {
                     visible: !row.editingThis
-                    text: row.modelData.count
+                    text: row.modelData.count + row.modelData.pipes
                     font.pixelSize: 11
                     color: win.muted
                 }
@@ -172,13 +172,13 @@ ColumnLayout {
                 id: layerMenu
                 MenuItem { text: qsTr("Rename"); onTriggered: panel.editing = row.modelData.uuid }
                 MenuItem {
-                    text: qsTr("Select its fixtures")
-                    enabled: row.modelData.count > 0 && row.modelData.visible
+                    text: qsTr("Select what it holds")
+                    enabled: row.modelData.count + row.modelData.pipes > 0 && row.modelData.visible
                     onTriggered: plan.selectLayer(row.modelData.uuid)
                 }
                 MenuItem {
                     text: qsTr("Move the selection here")
-                    enabled: (plan.selectionInfo.fixtures || 0) > 0
+                    enabled: (plan.selectionInfo.fixtures || 0) + (plan.selectionInfo.pipes || 0) > 0
                     onTriggered: plan.setSelected("layer", row.modelData.uuid)
                 }
                 MenuItem { text: qsTr("Show only this one"); onTriggered: plan.soloLayer(row.modelData.uuid) }
@@ -187,7 +187,7 @@ ColumnLayout {
                 MenuItem { text: qsTr("Move down"); enabled: row.index < layerList.count - 1; onTriggered: plan.moveLayer(row.modelData.uuid, 1) }
                 MenuSeparator {}
                 MenuItem {
-                    text: qsTr("Delete, keeping its fixtures")
+                    text: qsTr("Delete, keeping what it holds")
                     enabled: layerList.count > 1
                     onTriggered: plan.deleteLayer(row.modelData.uuid)
                 }

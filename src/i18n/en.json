@@ -245,12 +245,10 @@
   "New layer": "New layer",
   "Show or hide. Alt-click shows only this one.": "Show or hide. Alt-click shows only this one.",
   "Rename": "Rename",
-  "Select its fixtures": "Select its fixtures",
   "Move the selection here": "Move the selection here",
   "Show only this one": "Show only this one",
   "Move up": "Move up",
   "Move down": "Move down",
-  "Delete, keeping its fixtures": "Delete, keeping its fixtures",
   "Layer": "Layer",
   "Color": "Color",
   "Lighting": "Lighting",
@@ -259,5 +257,7 @@
   "The layer's color": "The layer's color",
   "Copy, cut": "Copy, cut",
   "Paste under the pointer, in the current layer": "Paste under the pointer, in the current layer",
-  "Left out, not in the library: %1": "Left out, not in the library: %1"
+  "Left out, not in the library: %1": "Left out, not in the library: %1",
+  "Select what it holds": "Select what it holds",
+  "Delete, keeping what it holds": "Delete, keeping what it holds"
 }

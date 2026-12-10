@@ -18,6 +18,7 @@ struct Pipe {
     QString name;
     QPointF a, b;
     double height = 6000;
+    QString layer;  // the layer it is in
 
     QPointF center() const { return (a + b) / 2; }
     double length() const;
@@ -98,19 +99,22 @@ public:
     void setCurrentLayer(const QString &uuid);
     const QList<Layer> &layerList() const { return m_layers; }
     // Whether a fixture's layer is shown.
-    bool isVisible(const Fixture &f) const;
+    bool isVisible(const Fixture &f) const { return layerVisible(f.layer); }
+    bool isVisible(const Pipe &p) const { return layerVisible(p.layer); }
+    bool layerVisible(const QString &uuid) const;
     // The fixture's own color, or else its layer's; empty when neither has one.
     QString colorOf(const Fixture &f) const;
     const Layer *layer(const QString &uuid) const;
-    // How many fixtures a layer holds.
+    // How many fixtures, and how many pipes, a layer holds.
     int layerCount(const QString &uuid) const;
+    int layerPipeCount(const QString &uuid) const;
     Q_INVOKABLE void setLayerColor(const QString &uuid, const QString &color);
     Q_INVOKABLE QString addLayer(const QString &name = QString());
     Q_INVOKABLE void renameLayer(const QString &uuid, const QString &name);
     Q_INVOKABLE void setLayerVisible(const QString &uuid, bool visible);
     // Shows only this layer, or every layer again when it already is the only one.
     Q_INVOKABLE void soloLayer(const QString &uuid);
-    // Its fixtures move to the layer above it (or below, for the first).
+    // Its fixtures and pipes move to the layer above it (or below, for the first).
     Q_INVOKABLE void deleteLayer(const QString &uuid);
     Q_INVOKABLE void moveLayer(const QString &uuid, int by);
     Q_INVOKABLE void selectLayer(const QString &uuid);
@@ -135,7 +139,7 @@ public:
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void duplicateSelection();
     // The clipboard: the selected pipes and fixtures (and the fixtures on
-    // those pipes). Pasted copies go in the current layer, unnumbered and
+    // those pipes). Pasted copies go in the current layer, fixtures unnumbered and
     // unpatched, centered on `at` when given, else beside the originals.
     Q_INVOKABLE bool copySelection();
     Q_INVOKABLE bool cutSelection();

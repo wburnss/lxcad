@@ -29,6 +29,20 @@ Rectangle {
     }
     function asText(v) { return v === undefined || v === null ? "" : String(v) }
 
+    // The layer of what is selected; "—" when it spans several.
+    component LayerPicker: ComboBox {
+        implicitHeight: 40
+        topInset: 0
+        bottomInset: 0
+        Material.roundedScale: theme.radius
+        font.pixelSize: 12
+        readonly property var layers: plan.layers
+        model: layers.map(l => l.name)
+        currentIndex: layers.findIndex(l => l.uuid === inspector.info.layer)
+        displayText: currentIndex < 0 ? "—" : currentText
+        onActivated: (i) => plan.setSelected("layer", layers[i].uuid)
+    }
+
     Flickable {
         anchors.fill: parent
         contentHeight: column.implicitHeight + 24
@@ -274,21 +288,7 @@ Rectangle {
                     text: inspector.info.pipeName ? qsTr("Hangs on %1").arg(inspector.info.pipeName) : qsTr("Not on a pipe")
                 }
                 Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
-                ComboBox {
-                    id: layerCombo
-                    objectName: "layerCombo"
-                    Layout.fillWidth: true
-                    implicitHeight: 40
-                    topInset: 0
-                    bottomInset: 0
-                    Material.roundedScale: theme.radius
-                    font.pixelSize: 12
-                    readonly property var layers: plan.layers
-                    model: layers.map(l => l.name)
-                    currentIndex: layers.findIndex(l => l.uuid === inspector.info.layer)
-                    displayText: currentIndex < 0 ? "—" : currentText
-                    onActivated: (i) => plan.setSelected("layer", layers[i].uuid)
-                }
+                LayerPicker { objectName: "layerCombo"; Layout.fillWidth: true }
                 Label { text: qsTr("Color"); font.pixelSize: 11; color: win.muted }
                 ColorSwatches {
                     Layout.fillWidth: true
@@ -339,6 +339,12 @@ Rectangle {
                     text: inspector.info.pipes > 1 ? qsTr("%Ln pipes", "", inspector.info.pipes) : qsTr("Pipe")
                     font.bold: true
                     font.pixelSize: 14
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
+                    LayerPicker { objectName: "pipeLayerCombo"; Layout.fillWidth: true }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true

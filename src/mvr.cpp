@@ -337,6 +337,7 @@ struct Reader {
         dir.normalize();
         Pipe p;
         p.uuid = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+        p.layer = layer;
         p.name = e.attribute(QStringLiteral("name"));
         const QVector3D half = dir * float(best / 2);
         p.a = QPointF(center.x() - half.x(), center.y() - half.y());
@@ -356,7 +357,7 @@ struct Reader {
                 for (int j = i + 1; j < pipes.size() && !merged; ++j) {
                     Pipe &a = pipes[i];
                     const Pipe &b = pipes[j];
-                    if (std::abs(a.height - b.height) > 100)
+                    if (a.layer != b.layer || std::abs(a.height - b.height) > 100)
                         continue;
                     const QLineF la(a.a, a.b), lb(b.a, b.b);
                     const double angle = std::fmod(std::abs(la.angleTo(lb)), 180.0);
@@ -406,13 +407,12 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
     xml += QStringLiteral("  <UserData/>\n  <Scene>\n    <AUXData/>\n    <Layers>\n");
 
     const auto escape = [](const QString &s) { return s.toHtmlEscaped(); };
-    if (!plan.pipes().isEmpty()) {
-        xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"Rigging\">\n        <ChildList>\n")
-                   .arg(QUuid::createUuidV5(QUuid(), QStringLiteral("rigplan-rigging")).toString(QUuid::WithoutBraces));
-        QHash<int, QString> models;
+    QHash<int, QString> models;
+    for (const Layer &layer : plan.layerList()) {
+        xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"%2\">\n        <ChildList>\n").arg(layer.uuid, escape(layer.name));
         for (const Pipe &p : plan.pipes()) {
             const int length = qRound(p.length());
-            if (length <= 0)
+            if (p.layer != layer.uuid || length <= 0)
                 continue;
             if (!models.contains(length)) {
                 const QString name = QStringLiteral("pipe_%1mm.glb").arg(length);
@@ -429,11 +429,6 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                                             {float(c.x()), float(c.y()), float(p.height)}),
                             models.value(length));
         }
-        xml += QStringLiteral("        </ChildList>\n      </Layer>\n");
-    }
-
-    for (const Layer &layer : plan.layerList()) {
-        xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"%2\">\n        <ChildList>\n").arg(layer.uuid, escape(layer.name));
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)
                 continue;
@@ -498,11 +493,11 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
     const QDomElement layers = scene.firstChildElement(QStringLiteral("Layers"));
     for (QDomElement layer = layers.firstChildElement(QStringLiteral("Layer")); !layer.isNull();
          layer = layer.nextSiblingElement(QStringLiteral("Layer"))) {
-        // Layers holding fixtures become the plan's layers; trusses need none.
+        // Layers holding fixtures or trusses become the plan's layers.
         reader.layer = layer.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
-        const qsizetype before = reader.fixtures.size();
+        const qsizetype before = reader.fixtures.size() + reader.pipes.size();
         reader.visit(layer.firstChildElement(QStringLiteral("ChildList")), parsePlacement(text(layer, "Matrix")));
-        if (reader.fixtures.size() > before) {
+        if (reader.fixtures.size() + reader.pipes.size() > before) {
             QString name = layer.attribute(QStringLiteral("name")).trimmed();
             if (name.isEmpty())
                 name = Plan::tr("Layer %1").arg(planLayers.size() + 1);

@@ -51,7 +51,7 @@ QJsonObject pipeToJson(const Pipe &p) {
         {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("name"), p.name},
         {QStringLiteral("x1"), p.a.x()}, {QStringLiteral("y1"), p.a.y()},
         {QStringLiteral("x2"), p.b.x()}, {QStringLiteral("y2"), p.b.y()},
-        {QStringLiteral("height"), p.height},
+        {QStringLiteral("height"), p.height}, {QStringLiteral("layer"), p.layer},
     };
 }
 
@@ -75,6 +75,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.a = QPointF(o.value(QStringLiteral("x1")).toDouble(), o.value(QStringLiteral("y1")).toDouble());
     p.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
     p.height = o.value(QStringLiteral("height")).toDouble(6000);
+    p.layer = o.value(QStringLiteral("layer")).toString();
     return p;
 }
 
@@ -236,6 +237,7 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
         {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("x"), c.x()}, {QStringLiteral("y"), c.y()},
         {QStringLiteral("z"), p.height}, {QStringLiteral("length"), p.length()},
         {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(p.b.y() - p.a.y(), p.b.x() - p.a.x()))},
+        {QStringLiteral("visible"), isVisible(p)},
         {QStringLiteral("selected"), m_selection.contains(p.uuid)},
     };
 }
@@ -251,6 +253,9 @@ void Plan::ensureLayers() {
     for (Fixture &f : m_fixtures)
         if (!known.contains(f.layer))
             f.layer = m_layers.first().uuid;
+    for (Pipe &p : m_pipes)
+        if (!known.contains(p.layer))
+            p.layer = m_layers.first().uuid;
     if (!known.contains(m_currentLayer))
         m_currentLayer = m_layers.first().uuid;
 }
@@ -285,11 +290,13 @@ void Plan::setLayerColor(const QString &uuid, const QString &color) {
         }
 }
 
-bool Plan::isVisible(const Fixture &f) const {
-    for (const Layer &l : m_layers)
-        if (l.uuid == f.layer)
-            return l.visible;
-    return true;
+bool Plan::layerVisible(const QString &uuid) const {
+    const Layer *l = layer(uuid);
+    return !l || l->visible;
+}
+
+int Plan::layerPipeCount(const QString &uuid) const {
+    return int(std::count_if(m_pipes.cbegin(), m_pipes.cend(), [&](const Pipe &p) { return p.layer == uuid; }));
 }
 
 QVariantList Plan::layers() const {
@@ -298,6 +305,7 @@ QVariantList Plan::layers() const {
         list.append(QVariantMap{
             {QStringLiteral("uuid"), l.uuid}, {QStringLiteral("name"), l.name},
             {QStringLiteral("visible"), l.visible}, {QStringLiteral("count"), layerCount(l.uuid)},
+            {QStringLiteral("pipes"), layerPipeCount(l.uuid)},
             {QStringLiteral("color"), l.color},
             {QStringLiteral("current"), l.uuid == m_currentLayer},
         });
@@ -353,7 +361,8 @@ void Plan::dropHiddenFromSelection() {
         for (const Fixture &x : std::as_const(m_fixtures))
             if (x.uuid == uuid)
                 f = &x;
-        if (!f || isVisible(*f))
+        const Pipe *p = pipe(uuid);
+        if ((!f || isVisible(*f)) && (!p || isVisible(*p)))
             kept.append(uuid);
     }
     if (kept != m_selection) {
@@ -395,6 +404,9 @@ void Plan::deleteLayer(const QString &uuid) {
     for (Fixture &f : m_fixtures)
         if (f.layer == uuid)
             f.layer = heir;
+    for (Pipe &p : m_pipes)
+        if (p.layer == uuid)
+            p.layer = heir;
     m_layers.removeAt(i);
     if (m_currentLayer == uuid)
         m_currentLayer = heir;
@@ -419,6 +431,9 @@ void Plan::selectLayer(const QString &uuid) {
     for (const Fixture &f : std::as_const(m_fixtures))
         if (f.layer == uuid && isVisible(f))
             next.append(f.uuid);
+    for (const Pipe &p : std::as_const(m_pipes))
+        if (p.layer == uuid && isVisible(p))
+            next.append(p.uuid);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -476,6 +491,9 @@ QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe) co
     QString best;
     double bestDistance = tolerance;
     for (const Pipe &pipe : m_pipes) {
+        // Nothing hangs on a pipe that can't be seen.
+        if (!isVisible(pipe))
+            continue;
         QPointF c;
         const double d = distanceToSegment(p, pipe.a, pipe.b, &c);
         if (d <= bestDistance) {
@@ -509,6 +527,7 @@ QString Plan::addPipe(double x1, double y1, double x2, double y2, double height,
     p.b = QPointF(x2, y2);
     p.height = height > 0 ? height : 6000;
     p.name = name.isEmpty() ? tr("LX %1").arg(m_pipes.size() + 1) : name;
+    p.layer = m_currentLayer;
     m_pipes.append(p);
     m_selection = {p.uuid};
     emit selectionChanged();
@@ -689,6 +708,7 @@ bool Plan::paste(const QVariant &at) {
         p.uuid = newUuid();
         p.a += offset;
         p.b += offset;
+        p.layer = m_currentLayer;
         pipeCopies.insert(old, p.uuid);
         m_pipes.append(p);
         copies.append(p.uuid);
@@ -775,6 +795,9 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             continue;
         if (key == QLatin1String("name")) {
             p.name = value.toString();
+        } else if (key == QLatin1String("layer")) {
+            if (layer(value.toString()))
+                p.layer = value.toString();
         } else if (key == QLatin1String("height")) {
             p.height = value.toDouble();
             for (Fixture &f : m_fixtures)
@@ -1000,6 +1023,8 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     if (!best.isEmpty())
         return best;
     for (const Pipe &pipe : m_pipes) {
+        if (!isVisible(pipe))
+            continue;
         const double d = distanceToSegment(p, pipe.a, pipe.b, nullptr);
         if (d <= tolerance && d < bestDistance) {
             bestDistance = d;
@@ -1033,7 +1058,7 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
         if (isVisible(f) && r.contains(f.pos) && !next.contains(f.uuid))
             next.append(f.uuid);
     for (const Pipe &p : m_pipes)
-        if (r.contains(p.a) && r.contains(p.b) && !next.contains(p.uuid))
+        if (isVisible(p) && r.contains(p.a) && r.contains(p.b) && !next.contains(p.uuid))
             next.append(p.uuid);
     if (next == m_selection)
         return;
@@ -1050,7 +1075,8 @@ void Plan::selectAll() {
         if (isVisible(f))
             next.append(f.uuid);
     for (const Pipe &p : m_pipes)
-        next.append(p.uuid);
+        if (isVisible(p))
+            next.append(p.uuid);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -1096,6 +1122,19 @@ void Plan::updateSelectionInfo() {
                                          : fixtures.isEmpty() ? QStringLiteral("pipe")
                                                               : QStringLiteral("mixed"));
 
+    // The layer, shared by fixtures and pipes alike.
+    {
+        QStringList layers;
+        for (const Fixture *f : std::as_const(fixtures))
+            if (!layers.contains(f->layer))
+                layers.append(f->layer);
+        for (const Pipe *p : std::as_const(pipes))
+            if (!layers.contains(p->layer))
+                layers.append(p->layer);
+        if (layers.size() == 1)
+            info.insert(QStringLiteral("layer"), layers.first());
+    }
+
     // A value shown for several items is the common one, or empty when they differ.
     auto common = [&](auto get) -> QVariant {
         if (fixtures.isEmpty())
@@ -1118,7 +1157,6 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("rotation"), common([](const Fixture &f) { return QVariant(qRound(f.rotation)); }));
         info.insert(QStringLiteral("gel"), common([](const Fixture &f) { return QVariant(f.gel); }));
         info.insert(QStringLiteral("color"), common([](const Fixture &f) { return QVariant(f.color); }));
-        info.insert(QStringLiteral("layer"), common([](const Fixture &f) { return QVariant(f.layer); }));
         info.insert(QStringLiteral("purpose"), common([](const Fixture &f) { return QVariant(f.purpose); }));
         info.insert(QStringLiteral("footprint"), common([this](const Fixture &f) { return QVariant(footprint(f)); }));
         const Fixture *f = fixtures.first();

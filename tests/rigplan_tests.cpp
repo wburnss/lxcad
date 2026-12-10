@@ -488,10 +488,28 @@ private slots:
         QCOMPARE(f.plan.fixtures().at(0).layer, first);
         QCOMPARE(f.plan.fixtures().at(1).layer, spots);
 
+        // Pipes go in layers too: the current one when drawn, any other when chosen.
+        const QString truss = f.plan.addPipe(-3000, 6000, 3000, 6000, 7000, "Truss");
+        QCOMPARE(f.plan.pipes().first().layer, spots);
+        f.plan.setSelected("layer", first);
+        QCOMPARE(f.plan.pipes().first().layer, first);
+        QCOMPARE(f.plan.selectionInfo().value("layer").toString(), first);
+        f.plan.setLayerVisible(first, false);
+        QVERIFY(f.plan.selection().isEmpty());
+        QVERIFY(f.plan.itemAt(0, 6000, 100).isEmpty());
+        QVERIFY(!f.plan.pipeAt(0, 0).value("visible").toBool());
+        QVERIFY(f.plan.snapToPipe(QPointF(0, 6100), 600, nullptr).isEmpty()); // nothing hangs on it hidden
+        f.plan.setLayerVisible(first, true);
+        f.plan.selectLayer(first);
+        QCOMPARE(f.plan.selection(), (QStringList{a, truss}));
+        f.plan.setSelected("layer", spots);
+        f.plan.setSelected("layer", first);
+        f.plan.clearSelection();
+
         // A hidden layer can't be clicked, boxed or selected, and drops out of the selection.
         f.plan.selectAll();
         f.plan.setLayerVisible(spots, false);
-        QCOMPARE(f.plan.selection(), QStringList{a});
+        QCOMPARE(f.plan.selection(), (QStringList{a, truss}));
         QVERIFY(f.plan.itemAt(2000, 0, 100).isEmpty());
         f.plan.selectIn(-5000, -5000, 5000, 5000);
         QCOMPARE(f.plan.selection(), QStringList{a});
@@ -527,6 +545,7 @@ private slots:
         f.plan.deleteLayer(spots);
         QCOMPARE(f.plan.layerList().size(), 1);
         QCOMPARE(f.plan.fixtures().at(1).layer, first);
+        QCOMPARE(f.plan.pipes().first().layer, first);
         QCOMPARE(f.plan.currentLayer(), first);
         f.plan.deleteLayer(first); // never the last one
         QCOMPARE(f.plan.layerList().size(), 1);
@@ -582,6 +601,7 @@ private slots:
         f.plan.setSelected("rotation", 90);
         const QString washes = f.plan.addLayer("Washes");
         f.plan.setSelected("layer", washes);
+        f.plan.addPipe(-4000, 8000, 4000, 8000, 7200, "LX4");
         f.plan.clearSelection();
         f.plan.autoNumber(201);
         f.plan.autoPatch(3, 101);
@@ -599,7 +619,8 @@ private slots:
         QVERIFY(plan.importMvr(path));
         QCOMPARE(library.count(), 1);
         QCOMPARE(plan.fixtureCount(), 2);
-        QCOMPARE(plan.pipeCount(), 1);
+        QCOMPARE(plan.pipeCount(), 2); // in different layers, so never merged
+        QCOMPARE(plan.pipes().at(1).name, QString("LX4"));
         QVERIFY(qAbs(plan.pipes().first().length() - 8000) < 1);
         QVERIFY(qAbs(plan.pipes().first().height - 7224) < 30); // the top of the 48 mm tube
         QMap<int, Fixture> byId;
@@ -611,8 +632,10 @@ private slots:
         QCOMPARE(byId.value(202).address, 115);
         QVERIFY(qAbs(byId.value(202).rotation - 90) < 0.01);
         QCOMPARE(byId.value(202).pipe, plan.pipes().first().uuid);
-        // Each layer holding fixtures comes back as a layer; the rigging one does not.
+        // Each layer comes back with its own fixtures and pipes.
         QCOMPARE(plan.layerList().size(), 2);
+        QCOMPARE(plan.pipes().at(1).layer, plan.layerList().at(1).uuid);
+        QCOMPARE(plan.pipes().at(0).layer, plan.layerList().at(0).uuid);
         QCOMPARE(plan.layerList().at(1).name, QString("Washes"));
         QCOMPARE(byId.value(202).layer, plan.layerList().at(1).uuid);
         QCOMPARE(byId.value(201).layer, plan.layerList().at(0).uuid);

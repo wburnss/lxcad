@@ -128,6 +128,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 
     // Pipes: a thick line with the name at the start and the trim height at the end.
     for (const Pipe &p : plan.pipes()) {
+        if (!plan.isVisible(p))
+            continue;
         const bool selected = style.showSelection && plan.isSelected(p.uuid);
         const QPointF a = t.map(p.a), b = t.map(p.b);
         QPen pen(selected ? style.accent : style.ink, std::max(style.lineWidth * 3, 0.05 * pxPerMeter));

@@ -109,7 +109,9 @@ bool Plan::exportPdf(const QString &path) {
                 painter.setFont(font);
                 painter.setPen(Qt::darkGray);
                 painter.drawText(QRectF(tx, y, w - 17 * dpmm, line), Qt::AlignRight | Qt::AlignVCenter,
-                                 tr("%Ln fixtures", "", layerCount(l.uuid)));
+                                 layerPipeCount(l.uuid) > 0
+                                     ? tr("%Ln fixtures", "", layerCount(l.uuid)) + QStringLiteral(", ") + tr("%Ln pipes", "", layerPipeCount(l.uuid))
+                                     : tr("%Ln fixtures", "", layerCount(l.uuid)));
                 y += line;
             }
             y += 4 * dpmm;

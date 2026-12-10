@@ -86,6 +86,7 @@ Item {
                 id: pipeNode
                 required property int index
                 readonly property var p: plan.pipeAt(index, plan.revision)
+                visible: p.visible !== false
                 position: stage.toScene(p.x, p.y, p.z)
                 eulerRotation.y: p.angle
                 Model {
