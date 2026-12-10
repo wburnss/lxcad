@@ -24,6 +24,9 @@ struct Pipe {
     double height = 6000;
     QString layer;  // the layer it is in
     QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
+    QString group;  // the group it moves and is picked with, if any
+    bool labelHidden = false; // its name and trim left off the plan
+    QPointF labelOffset;      // its name and trim moved from where they go, mm
     QList<double> parts; // the truss lengths it was laid from, in order from a; empty: worked out
     // A truss corner block instead of a run: `a` is its node, `b` the end of
     // its first leg, and its `ways` legs are `corner` degrees apart, turning
@@ -48,6 +51,7 @@ struct Tape {
     QPointF a, b;
     QString layer;
     bool centered = false; // reads from 0 in its middle, out to both ends
+    QString group;
     QString kind;          // empty for a tape; "line", "arrow", "rect", "ellipse", "box", "drape"
     double rotation = 0;   // rect, ellipse and box, degrees counter-clockwise
     bool filled = false;   // rect and ellipse: a tint of its color inside
@@ -104,6 +108,9 @@ struct Fixture {
     int unit = 0;
     int universe = 1;
     int address = 0;     // 0 is unpatched
+    QString group;
+    // Its Fixture ID bubble and its patch, moved from where they go, mm.
+    QPointF idOffset, patchOffset;
 };
 
 // The lighting plan being edited: pipes, fixtures, their numbers and their
@@ -264,6 +271,21 @@ public:
     Q_INVOKABLE void autoPatch(int universe, int address);
     Q_INVOKABLE void unpatchSelection();
 
+    // Groups: the selection becomes one, picked and moved together; or comes apart.
+    Q_INVOKABLE bool groupSelection();
+    Q_INVOKABLE bool ungroupSelection();
+    // Everything in the same group as `uuid`, itself included.
+    QStringList groupOf(const QString &uuid) const;
+    QString groupId(const QString &uuid) const; // empty when it is in none
+
+    // Labels moved by hand: `part` is "name" (a pipe's), "id" or "patch" (a
+    // fixture's). Begin once, move by the total offset since then, end once.
+    Q_INVOKABLE void beginLabelMove(const QString &uuid, const QString &part);
+    Q_INVOKABLE void moveLabelBy(double dx, double dy);
+    Q_INVOKABLE void endLabelMove();
+    // The selection's labels back where they go.
+    Q_INVOKABLE void resetLabels();
+
     // Dragging: begin once, move by the total offset since then, end once.
     Q_INVOKABLE void beginMove();
     Q_INVOKABLE void moveSelectionBy(double dx, double dy);
@@ -277,7 +299,8 @@ public:
 
     // Selection.
     Q_INVOKABLE QString itemAt(double x, double y, double tolerance) const;
-    Q_INVOKABLE void select(const QString &uuid, bool additive = false);
+    // Picks `uuid` and the rest of its group, or it alone when `alone` is set.
+    Q_INVOKABLE void select(const QString &uuid, bool additive = false, bool alone = false);
     Q_INVOKABLE void selectIn(double x1, double y1, double x2, double y2, bool additive = false);
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE void clearSelection();
@@ -371,6 +394,8 @@ private:
     QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
     bool m_moving = false;
     QHash<QString, double> m_moveZ;
+    QString m_labelUuid, m_labelPart;
+    QPointF m_labelStart;
     bool m_lifted = false;
     // The pipes, fixtures and tapes as they were when a turn began.
     bool m_turning = false;

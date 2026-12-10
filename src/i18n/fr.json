@@ -371,5 +371,16 @@
   "Shape": "Forme",
   "Standing at": "Posée à",
   "The wedge on its symbol is its front, the side GDTF draws facing you; turn it with R.": "Le petit triangle sur son symbole marque sa face avant, celle que le GDTF dessine face à toi ; tourne-le avec R.",
-  "Width": "Largeur"
+  "Width": "Largeur",
+  "A group: picked and moved together. Alt+click picks one of it.": "Un groupe : sélectionné et déplacé d'un bloc. Alt+clic en prend un seul élément.",
+  "Drag a label": "Glisser une étiquette",
+  "Group": "Grouper",
+  "Group them to pick and move them together.": "Groupe-les pour les sélectionner et les déplacer d'un bloc.",
+  "Group the selection; Ctrl+Shift+G takes it apart": "Grouper la sélection ; Ctrl+Maj+G la dégroupe",
+  "Move a pipe's name, a fixture's ID or its patch off its place": "Déplacer le nom d'une perche, le FID ou le patch d'un projecteur",
+  "Name and height on the plan": "Nom et hauteur sur le plan",
+  "Part of it is grouped.": "Une partie est groupée.",
+  "Pick one thing out of its group": "Prendre un seul élément de son groupe",
+  "Put the labels back": "Remettre les étiquettes en place",
+  "Ungroup": "Dégrouper"
 }

@@ -56,6 +56,41 @@ Rectangle {
             width: parent.width - 28
             spacing: 10
 
+            // Grouping, for any selection of more than one thing or of a group.
+            RowLayout {
+                objectName: "groupRow"
+                visible: inspector.info.canGroup === true || inspector.info.inGroup === true
+                Layout.fillWidth: true
+                spacing: 6
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 12
+                    color: win.muted
+                    text: inspector.info.grouped === true ? qsTr("A group: picked and moved together. Alt+click picks one of it.")
+                          : inspector.info.inGroup === true ? qsTr("Part of it is grouped.")
+                          : qsTr("Group them to pick and move them together.")
+                }
+                Button {
+                    visible: inspector.info.canGroup === true
+                    text: qsTr("Group")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    Material.roundedScale: theme.radius
+                    onClicked: plan.groupSelection()
+                }
+                Button {
+                    visible: inspector.info.inGroup === true
+                    text: qsTr("Ungroup")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    Material.roundedScale: theme.radius
+                    onClicked: plan.ungroupSelection()
+                }
+            }
+
             // Nothing selected: the plan itself.
             ColumnLayout {
                 visible: inspector.info.kind === "none"
@@ -345,6 +380,17 @@ Rectangle {
                     color: win.muted
                     text: qsTr("The wedge on its symbol is its front, the side GDTF draws facing you; turn it with R.")
                 }
+                // Its ID and patch dragged off their place on the plan.
+                Button {
+                    objectName: "fixtureLabelsBack"
+                    visible: inspector.info.labelsMoved === true
+                    text: qsTr("Put the labels back")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    Material.roundedScale: theme.radius
+                    onClicked: plan.resetLabels()
+                }
             }
 
             // A measuring tape.
@@ -561,6 +607,23 @@ Rectangle {
                     spacing: 2
                     Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
                     LayerPicker { objectName: "pipeLayerCombo"; Layout.fillWidth: true }
+                }
+                // Its name and trim on the plan: shown or not; dragged anywhere.
+                CheckBox {
+                    objectName: "pipeLabelShown"
+                    text: qsTr("Name and height on the plan")
+                    checked: inspector.info.labelHidden !== true
+                    tristate: false
+                    onToggled: plan.setSelected("labelHidden", !checked)
+                }
+                Button {
+                    visible: inspector.info.labelsMoved === true
+                    text: qsTr("Put the labels back")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    Material.roundedScale: theme.radius
+                    onClicked: plan.resetLabels()
                 }
                 ColumnLayout {
                     Layout.fillWidth: true

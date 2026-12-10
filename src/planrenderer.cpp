@@ -435,7 +435,27 @@ void paintGrid(QPainter &painter, const QTransform &t, const QRectF &viewport, c
 
 } // namespace
 
-void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style) {
+void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style,
+           QList<LabelBox> *labels) {
+    auto record = [labels](const QString &uuid, const char *part, const QRectF &rect) {
+        if (labels)
+            labels->append({uuid, QString::fromLatin1(part), rect});
+    };
+    // A label moved off its place in plan millimetres, in device pixels.
+    auto shift = [&t](const QPointF &mm) { return mm.isNull() ? QPointF() : t.map(mm) - t.map(QPointF()); };
+    // A thin line back to what a moved label belongs to.
+    auto leader = [&painter, &style](const QPointF &from, const QRectF &to) {
+        const QPointF c = to.center();
+        if (QLineF(from, c).length() < style.labelPx * 2.5)
+            return;
+        // To the label's edge, not its middle.
+        const QPointF d = from - c;
+        const double sx = d.x() != 0 ? to.width() / 2 / std::abs(d.x()) : 1e9, sy = d.y() != 0 ? to.height() / 2 / std::abs(d.y()) : 1e9;
+        painter.save();
+        painter.setPen(QPen(style.muted, style.lineWidth * 0.8, Qt::DotLine));
+        painter.drawLine(from, c + d * std::min({sx, sy, 1.0}));
+        painter.restore();
+    };
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::TextAntialiasing);
@@ -478,9 +498,11 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             for (const QPointF &end : p.legEnds())
                 painter.drawLine(a, t.map(end));
         }
-        // A corner carries no name or trim of its own on the plan.
-        if (p.isCorner())
+        // A corner carries no name or trim of its own on the plan, and any
+        // pipe can have them hidden.
+        if (p.isCorner() || p.labelHidden)
             continue;
+        const QPointF moved = shift(p.labelOffset);
         // A truss has its name and trim beside its middle, clear of the corners at its ends.
         if (truss && truss->shape != TrussModel::Tube) {
             const QPointF mid = (a + b) / 2;
@@ -503,6 +525,10 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
                 box.moveCenter(QPointF(at.x(), at.y() - h / 2 + (normal.y() > 0 ? h : 0)));
             else
                 box.moveTopRight(QPointF(at.x(), at.y() - h / 2));
+            box.translate(moved);
+            if (!moved.isNull())
+                leader(mid, box);
+            record(p.uuid, "name", box);
             painter.setFont(bold);
             painter.setPen(ink);
             painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, p.name);
@@ -514,13 +540,27 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         painter.setFont(bold);
         const QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;
         const double h = style.labelPx * 1.6;
+        const QString height = QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2);
+        const double nameW = QFontMetricsF(bold).horizontalAdvance(p.name), heightW = QFontMetricsF(font).horizontalAdvance(height);
+        QRectF nameBox(left.x() - nameW - style.labelPx, left.y() - h / 2, nameW, h);
+        QRectF heightBox(right.x() + style.labelPx, right.y() - h / 2, heightW, h);
+        if (!moved.isNull()) {
+            // Moved, the name and the trim go together, the name first.
+            const double gap = style.labelPx * 0.6;
+            QRectF both(0, 0, nameW + gap + heightW, h);
+            both.moveCenter(nameBox.center() + moved);
+            nameBox.moveTopLeft(both.topLeft());
+            heightBox.moveTopRight(both.topRight());
+            leader((a + b) / 2, both);
+        }
         painter.setPen(ink);
-        painter.drawText(QRectF(left.x() - 400 - style.labelPx, left.y() - h / 2, 400, h),
-                         Qt::AlignRight | Qt::AlignVCenter, p.name);
+        painter.drawText(nameBox.adjusted(-2, 0, 2, 0), Qt::AlignRight | Qt::AlignVCenter, p.name);
         painter.setFont(font);
         painter.setPen(style.muted);
-        painter.drawText(QRectF(right.x() + style.labelPx, right.y() - h / 2, 400, h), Qt::AlignLeft | Qt::AlignVCenter,
-                         QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2));
+        painter.drawText(heightBox.adjusted(-2, 0, 2, 0), Qt::AlignLeft | Qt::AlignVCenter, height);
+        if (!p.name.isEmpty())
+            record(p.uuid, "name", nameBox);
+        record(p.uuid, "name", heightBox);
     }
 
     // Measuring tapes, between the pipes and the fixtures.
@@ -556,11 +596,15 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QPointF at = t.map(f.pos);
         const bool conflict = plan.hasConflict(f.uuid);
 
-        // The Fixture ID in a bubble just downstage of the symbol.
+        // The Fixture ID in a bubble just downstage of the symbol, unless moved.
         if (f.fixtureId > 0) {
             const QString id = QString::number(f.fixtureId);
             const double d = std::max(metrics.horizontalAdvance(id) + style.labelPx * 0.7, style.labelPx * 1.7);
-            const QRectF bubble(at.x() - d / 2, at.y() + reach + style.labelPx * 0.3, d, style.labelPx * 1.7);
+            const QRectF bubble = QRectF(at.x() - d / 2, at.y() + reach + style.labelPx * 0.3, d, style.labelPx * 1.7)
+                                      .translated(shift(f.idOffset));
+            if (!f.idOffset.isNull())
+                leader(at, bubble);
+            record(f.uuid, "id", bubble);
             painter.setPen(QPen(conflict ? style.conflict : style.ink, style.lineWidth));
             painter.setBrush(conflict ? style.conflict : style.background);
             painter.drawRoundedRect(bubble, bubble.height() / 2, bubble.height() / 2);
@@ -573,9 +617,15 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             painter.setFont(font);
             painter.setPen(conflict ? style.conflict : style.muted);
             const double h = style.labelPx * 1.4;
-            painter.drawText(QRectF(at.x() - 100, at.y() - reach - h - style.labelPx * 0.2, 200, h),
-                             Qt::AlignHCenter | Qt::AlignBottom,
-                             QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0')));
+            const QString patch = QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0'));
+            const double w = QFontMetricsF(font).horizontalAdvance(patch) + 4;
+            const QRectF box = QRectF(at.x() - w / 2, at.y() - reach - h - style.labelPx * 0.2, w, h).translated(shift(f.patchOffset));
+            if (!f.patchOffset.isNull()) {
+                leader(at, box);
+                painter.setPen(conflict ? style.conflict : style.muted);
+            }
+            painter.drawText(box, Qt::AlignHCenter | Qt::AlignBottom, patch);
+            record(f.uuid, "patch", box);
         }
     }
     painter.restore();

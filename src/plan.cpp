@@ -51,7 +51,29 @@ QPointF rotated(const QPointF &p, const QPointF &around, double degrees) {
     return around + QPointF(d.x() * std::cos(r) - d.y() * std::sin(r), d.x() * std::sin(r) + d.y() * std::cos(r));
 }
 
+void putPoint(QJsonObject &o, const char *key, const QPointF &p) {
+    if (!p.isNull())
+        o.insert(QLatin1String(key), QJsonArray{p.x(), p.y()});
+}
+
+QPointF getPoint(const QJsonObject &o, const char *key) {
+    const QJsonArray a = o.value(QLatin1String(key)).toArray();
+    return a.size() == 2 ? QPointF(a[0].toDouble(), a[1].toDouble()) : QPointF();
+}
+
+QJsonObject pipeJson(const Pipe &p);
+
 QJsonObject pipeToJson(const Pipe &p) {
+    QJsonObject o = pipeJson(p);
+    if (!p.group.isEmpty())
+        o.insert(QStringLiteral("group"), p.group);
+    if (p.labelHidden)
+        o.insert(QStringLiteral("labelHidden"), true);
+    putPoint(o, "labelOffset", p.labelOffset);
+    return o;
+}
+
+QJsonObject pipeJson(const Pipe &p) {
     return QJsonObject{
         {QStringLiteral("uuid"), p.uuid}, {QStringLiteral("name"), p.name},
         {QStringLiteral("x1"), p.a.x()}, {QStringLiteral("y1"), p.a.y()},
@@ -69,7 +91,18 @@ QJsonObject pipeToJson(const Pipe &p) {
     };
 }
 
+QJsonObject fixtureJson(const Fixture &f);
+
 QJsonObject fixtureToJson(const Fixture &f) {
+    QJsonObject o = fixtureJson(f);
+    if (!f.group.isEmpty())
+        o.insert(QStringLiteral("group"), f.group);
+    putPoint(o, "idOffset", f.idOffset);
+    putPoint(o, "patchOffset", f.patchOffset);
+    return o;
+}
+
+QJsonObject fixtureJson(const Fixture &f) {
     return QJsonObject{
         {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
         {QStringLiteral("mode"), f.mode}, {QStringLiteral("name"), f.name},
@@ -89,6 +122,8 @@ QJsonObject tapeToJson(const Tape &t) {
         {QStringLiteral("x2"), t.b.x()}, {QStringLiteral("y2"), t.b.y()},
         {QStringLiteral("layer"), t.layer}, {QStringLiteral("centered"), t.centered},
     };
+    if (!t.group.isEmpty())
+        o.insert(QStringLiteral("group"), t.group);
     if (!t.isTape()) {
         o.insert(QStringLiteral("kind"), t.kind);
         if (t.rotation != 0)
@@ -117,6 +152,7 @@ Tape tapeFromJson(const QJsonObject &o) {
     t.tall = o.value(QStringLiteral("tall")).toDouble(1000);
     t.rotation = o.value(QStringLiteral("rotation")).toDouble();
     t.filled = o.value(QStringLiteral("filled")).toBool();
+    t.group = o.value(QStringLiteral("group")).toString();
     return t;
 }
 
@@ -128,6 +164,9 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
     p.height = o.value(QStringLiteral("height")).toDouble(6000);
     p.layer = o.value(QStringLiteral("layer")).toString();
+    p.group = o.value(QStringLiteral("group")).toString();
+    p.labelHidden = o.value(QStringLiteral("labelHidden")).toBool();
+    p.labelOffset = getPoint(o, "labelOffset");
     if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
         p.truss = o.value(QStringLiteral("truss")).toString();
         for (const QJsonValue &v : o.value(QStringLiteral("parts")).toArray())
@@ -158,6 +197,9 @@ Fixture fixtureFromJson(const QJsonObject &o) {
     f.unit = o.value(QStringLiteral("unit")).toInt();
     f.universe = o.value(QStringLiteral("universe")).toInt(1);
     f.address = o.value(QStringLiteral("address")).toInt();
+    f.group = o.value(QStringLiteral("group")).toString();
+    f.idOffset = getPoint(o, "idOffset");
+    f.patchOffset = getPoint(o, "patchOffset");
     return f;
 }
 } // namespace
@@ -1114,6 +1156,15 @@ void Plan::duplicateSelection() {
     const QPointF offset(500, -500);
     QStringList copies;
     QHash<QString, QString> pipeCopies;
+    // Copies of a group make a group of their own.
+    QHash<QString, QString> groups;
+    auto regroup = [&groups](const QString &g) {
+        if (g.isEmpty())
+            return QString();
+        if (!groups.contains(g))
+            groups.insert(g, newUuid());
+        return groups.value(g);
+    };
     for (const Pipe &p : QList<Pipe>(m_pipes)) {
         if (!m_selection.contains(p.uuid))
             continue;
@@ -1122,6 +1173,7 @@ void Plan::duplicateSelection() {
         c.a += offset;
         c.b += offset;
         c.name = p.name + QStringLiteral(" ") + tr("copy");
+        c.group = regroup(p.group);
         pipeCopies.insert(p.uuid, c.uuid);
         m_pipes.append(c);
         copies.append(c.uuid);
@@ -1136,6 +1188,7 @@ void Plan::duplicateSelection() {
         c.address = 0;
         c.fixtureId = 0;
         c.pipe = pipeCopies.value(f.pipe);
+        c.group = regroup(f.group);
         if (c.pipe.isEmpty())
             attachToPipe(c, kSnap);
         m_fixtures.append(c);
@@ -1148,6 +1201,7 @@ void Plan::duplicateSelection() {
         c.uuid = newUuid();
         c.a += offset;
         c.b += offset;
+        c.group = regroup(t.group);
         m_tapes.append(c);
         copies.append(c.uuid);
     }
@@ -1253,6 +1307,14 @@ bool Plan::paste(const QVariant &at) {
 
     checkpoint();
     QHash<QString, QString> pipeCopies;
+    QHash<QString, QString> groups;
+    auto regroup = [&groups](const QString &g) {
+        if (g.isEmpty())
+            return QString();
+        if (!groups.contains(g))
+            groups.insert(g, newUuid());
+        return groups.value(g);
+    };
     QStringList copies;
     for (Pipe p : std::as_const(pipes)) {
         const QString old = p.uuid;
@@ -1260,6 +1322,7 @@ bool Plan::paste(const QVariant &at) {
         p.a += offset;
         p.b += offset;
         p.layer = m_currentLayer;
+        p.group = regroup(p.group);
         // A copy beside its original is told apart by its name.
         if (std::any_of(m_pipes.cbegin(), m_pipes.cend(), [&](const Pipe &x) { return x.name == p.name; }))
             p.name += QStringLiteral(" ") + tr("copy");
@@ -1274,6 +1337,7 @@ bool Plan::paste(const QVariant &at) {
         f.fixtureId = 0;
         f.address = 0;
         f.pipe = pipeCopies.value(f.pipe);
+        f.group = regroup(f.group);
         if (f.pipe.isEmpty())
             attachToPipe(f, kSnap);
         m_fixtures.append(f);
@@ -1284,6 +1348,7 @@ bool Plan::paste(const QVariant &at) {
         t.a += offset;
         t.b += offset;
         t.layer = m_currentLayer;
+        t.group = regroup(t.group);
         m_tapes.append(t);
         copies.append(t.uuid);
     }
@@ -1451,6 +1516,8 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             continue;
         if (key == QLatin1String("name")) {
             p.name = value.toString();
+        } else if (key == QLatin1String("labelHidden")) {
+            p.labelHidden = value.toBool();
         } else if (key == QLatin1String("layer")) {
             if (layer(value.toString()))
                 p.layer = value.toString();
@@ -1782,13 +1849,131 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     return best;
 }
 
-void Plan::select(const QString &uuid, bool additive) {
+QString Plan::groupId(const QString &uuid) const {
+    for (const Fixture &f : m_fixtures)
+        if (f.uuid == uuid) return f.group;
+    for (const Pipe &p : m_pipes)
+        if (p.uuid == uuid) return p.group;
+    for (const Tape &t : m_tapes)
+        if (t.uuid == uuid) return t.group;
+    return QString();
+}
+
+QStringList Plan::groupOf(const QString &uuid) const {
+    const QString group = groupId(uuid);
+    if (group.isEmpty())
+        return {uuid};
+    // Only what is shown: a hidden layer's part of the group stays put.
+    QStringList out;
+    for (const Fixture &f : m_fixtures)
+        if (f.group == group && (isVisible(f) || f.uuid == uuid)) out.append(f.uuid);
+    for (const Pipe &p : m_pipes)
+        if (p.group == group && (isVisible(p) || p.uuid == uuid)) out.append(p.uuid);
+    for (const Tape &t : m_tapes)
+        if (t.group == group && (isVisible(t) || t.uuid == uuid)) out.append(t.uuid);
+    return out;
+}
+
+bool Plan::groupSelection() {
+    if (m_selection.size() < 2)
+        return false;
+    checkpoint();
+    const QString group = newUuid();
+    for (Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid)) f.group = group;
+    for (Pipe &p : m_pipes)
+        if (m_selection.contains(p.uuid)) p.group = group;
+    for (Tape &t : m_tapes)
+        if (m_selection.contains(t.uuid)) t.group = group;
+    commit();
+    updateSelectionInfo();
+    return true;
+}
+
+bool Plan::ungroupSelection() {
+    if (std::none_of(m_selection.cbegin(), m_selection.cend(), [&](const QString &u) { return !groupId(u).isEmpty(); }))
+        return false;
+    checkpoint();
+    for (Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid)) f.group.clear();
+    for (Pipe &p : m_pipes)
+        if (m_selection.contains(p.uuid)) p.group.clear();
+    for (Tape &t : m_tapes)
+        if (m_selection.contains(t.uuid)) t.group.clear();
+    commit();
+    updateSelectionInfo();
+    return true;
+}
+
+void Plan::beginLabelMove(const QString &uuid, const QString &part) {
+    m_labelUuid.clear();
+    for (const Fixture &f : m_fixtures)
+        if (f.uuid == uuid && (part == QLatin1String("id") || part == QLatin1String("patch")))
+            m_labelStart = part == QLatin1String("id") ? f.idOffset : f.patchOffset, m_labelUuid = uuid;
+    for (const Pipe &p : m_pipes)
+        if (p.uuid == uuid && part == QLatin1String("name"))
+            m_labelStart = p.labelOffset, m_labelUuid = uuid;
+    if (m_labelUuid.isEmpty())
+        return;
+    m_labelPart = part;
+    checkpoint();
+}
+
+void Plan::moveLabelBy(double dx, double dy) {
+    if (m_labelUuid.isEmpty())
+        return;
+    const QPointF to = m_labelStart + QPointF(dx, dy);
+    for (Fixture &f : m_fixtures)
+        if (f.uuid == m_labelUuid)
+            (m_labelPart == QLatin1String("id") ? f.idOffset : f.patchOffset) = to;
+    for (Pipe &p : m_pipes)
+        if (p.uuid == m_labelUuid)
+            p.labelOffset = to;
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::endLabelMove() {
+    if (m_labelUuid.isEmpty())
+        return;
+    m_labelUuid.clear();
+    if (QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == m_undo.last()) {
+        m_undo.removeLast();
+        return;
+    }
+    commit();
+}
+
+void Plan::resetLabels() {
+    const auto moved = [&] {
+        for (const Fixture &f : m_fixtures)
+            if (m_selection.contains(f.uuid) && (!f.idOffset.isNull() || !f.patchOffset.isNull())) return true;
+        for (const Pipe &p : m_pipes)
+            if (m_selection.contains(p.uuid) && !p.labelOffset.isNull()) return true;
+        return false;
+    };
+    if (!moved())
+        return;
+    checkpoint();
+    for (Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid)) f.idOffset = f.patchOffset = QPointF();
+    for (Pipe &p : m_pipes)
+        if (m_selection.contains(p.uuid)) p.labelOffset = QPointF();
+    commit();
+}
+
+void Plan::select(const QString &uuid, bool additive, bool alone) {
     QStringList next = additive ? m_selection : QStringList();
     if (!uuid.isEmpty()) {
-        if (additive && next.contains(uuid))
-            next.removeAll(uuid);
-        else if (!next.contains(uuid))
-            next.append(uuid);
+        const QStringList picked = alone ? QStringList{uuid} : groupOf(uuid);
+        if (additive && next.contains(uuid)) {
+            for (const QString &u : picked)
+                next.removeAll(u);
+        } else {
+            for (const QString &u : picked)
+                if (!next.contains(u))
+                    next.append(u);
+        }
     }
     if (next == m_selection)
         return;
@@ -1811,6 +1996,11 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
     for (const Tape &t : m_tapes)
         if (isVisible(t) && r.contains(t.outline().boundingRect().normalized()) && !next.contains(t.uuid))
             next.append(t.uuid);
+    // A group comes in whole with any part of it.
+    for (const QString &uuid : QStringList(next))
+        for (const QString &u : groupOf(uuid))
+            if (!next.contains(u))
+                next.append(u);
     if (next == m_selection)
         return;
     m_selection = next;
@@ -1898,6 +2088,30 @@ void Plan::updateSelectionInfo() {
                 layers.append(t->layer);
         if (layers.size() == 1)
             info.insert(QStringLiteral("layer"), layers.first());
+    }
+    // Groups: whether it is all one, and whether any of it is in one.
+    {
+        QSet<QString> groups;
+        bool loose = false;
+        for (const QString &uuid : std::as_const(m_selection)) {
+            const QString g = groupId(uuid);
+            if (g.isEmpty()) loose = true;
+            else groups.insert(g);
+        }
+        info.insert(QStringLiteral("grouped"), !loose && groups.size() == 1 && m_selection.size() > 1);
+        info.insert(QStringLiteral("inGroup"), !groups.isEmpty());
+        info.insert(QStringLiteral("canGroup"), m_selection.size() > 1 && (loose || groups.size() > 1));
+        bool moved = false;
+        for (const Fixture *f : std::as_const(fixtures))
+            moved = moved || !f->idOffset.isNull() || !f->patchOffset.isNull();
+        for (const Pipe *p : std::as_const(pipes))
+            moved = moved || !p->labelOffset.isNull();
+        info.insert(QStringLiteral("labelsMoved"), moved);
+    }
+    if (!pipes.isEmpty()) {
+        const bool hidden = pipes.first()->labelHidden;
+        if (std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return p->labelHidden == hidden; }))
+            info.insert(QStringLiteral("labelHidden"), hidden);
     }
     // The structure, when the pipes share one.
     if (!pipes.isEmpty()) {

@@ -5,6 +5,7 @@
 #include <QQuickPaintedItem>
 
 #include "plan.h"
+#include "planrenderer.h"
 
 // The plan on screen. It draws through PlanRenderer, as the PDF does, and
 // converts between window pixels and plan millimetres for the QML that
@@ -59,6 +60,9 @@ public:
     Q_INVOKABLE void fit();
     // A plan point snapped to `step` millimetres.
     Q_INVOKABLE QPointF snapped(double x, double y, double step) const;
+    // The label under (x, y) in view pixels: { uuid, part } ("name", "id",
+    // "patch"), or empty.
+    Q_INVOKABLE QVariantMap labelAt(double x, double y) const;
 
     void paint(QPainter *painter) override;
 
@@ -70,6 +74,7 @@ signals:
 
 private:
     QTransform transform() const;
+    PlanStyle style() const;
 
     QPointer<Plan> m_plan;
     double m_pxPerMeter = 40;

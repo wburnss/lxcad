@@ -110,6 +110,8 @@ ApplicationWindow {
         onActivated: plan.paste(win.mode === 0 && planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : undefined)
     }
     Shortcut { sequence: "Ctrl+A"; enabled: !win.typing; onActivated: plan.selectAll() }
+    Shortcut { sequence: "Ctrl+G"; enabled: !win.typing; onActivated: plan.groupSelection() }
+    Shortcut { sequence: "Ctrl+Shift+G"; enabled: !win.typing; onActivated: plan.ungroupSelection() }
     Shortcut { sequence: "T"; enabled: !win.typing; onActivated: plan.selectSameType() }
     // R alone turns a quarter; held down, the wheel or trackpad turns freely (see planArea).
     Connections {
@@ -302,6 +304,8 @@ ApplicationWindow {
                             property bool pipeStarted: false
                             property point pipeFrom
                             property bool dragging: false
+                            // A label being dragged off its place: a pipe's name, a fixture's ID or patch.
+                            property bool labelDragging: false
                             property bool banding: false
                             property bool panning: false
                             property point pressAt
@@ -394,11 +398,21 @@ ApplicationWindow {
                                     return
                                 }
                                 const tolerance = 8 * 1000 / planView.pxPerMeter
-                                const hit = plan.itemAt(pressPlan.x, pressPlan.y, tolerance)
                                 const additive = mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
+                                // Alt picks one thing out of its group.
+                                const alone = (mouse.modifiers & Qt.AltModifier) !== 0
+                                // Labels are picked up first: they are drawn over the rest.
+                                const label = additive ? ({}) : planView.labelAt(mouse.x, mouse.y)
+                                if (label.uuid !== undefined) {
+                                    if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
+                                    plan.beginLabelMove(label.uuid, label.part)
+                                    labelDragging = true
+                                    return
+                                }
+                                const hit = plan.itemAt(pressPlan.x, pressPlan.y, tolerance)
                                 if (hit !== "") {
-                                    if (additive) plan.select(hit, true)
-                                    else if (plan.selection.indexOf(hit) < 0) plan.select(hit, false)
+                                    if (additive) plan.select(hit, true, alone)
+                                    else if (alone || plan.selection.indexOf(hit) < 0) plan.select(hit, false, alone)
                                     dragging = plan.selection.indexOf(hit) >= 0
                                 } else {
                                     banding = true
@@ -421,6 +435,13 @@ ApplicationWindow {
                                 }
                                 if (!(mouse.buttons & Qt.LeftButton)) return
                                 if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
+                                if (labelDragging) {
+                                    moved = true
+                                    const lp = planView.toPlan(mouse.x, mouse.y)
+                                    const ld = planView.snapped(lp.x - pressPlan.x, lp.y - pressPlan.y, (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50)
+                                    plan.moveLabelBy(ld.x, ld.y)
+                                    return
+                                }
                                 if (dragging) {
                                     if (!moved) plan.beginMove()
                                     moved = true
@@ -444,6 +465,8 @@ ApplicationWindow {
                                     planMenu.popup()
                                 }
                                 if (dragging && moved) plan.endMove()
+                                if (labelDragging) plan.endLabelMove()
+                                labelDragging = false
                                 if (banding && moved) {
                                     const p = planView.toPlan(mouse.x, mouse.y)
                                     plan.selectIn(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
@@ -501,6 +524,10 @@ ApplicationWindow {
                             MenuItem { text: qsTr("Cut"); enabled: planMenu.any; onTriggered: plan.cutSelection() }
                             MenuItem { text: qsTr("Paste here"); onTriggered: plan.paste(planMenu.at) }
                             MenuItem { text: qsTr("Duplicate"); enabled: planMenu.any; onTriggered: plan.duplicateSelection() }
+                            MenuSeparator {}
+                            MenuItem { objectName: "groupItem"; text: qsTr("Group"); enabled: plan.selectionInfo.canGroup === true; onTriggered: plan.groupSelection() }
+                            MenuItem { text: qsTr("Ungroup"); enabled: plan.selectionInfo.inGroup === true; onTriggered: plan.ungroupSelection() }
+                            MenuItem { text: qsTr("Put the labels back"); enabled: plan.selectionInfo.labelsMoved === true; onTriggered: plan.resetLabels() }
                             MenuSeparator {}
                             MenuItem { text: qsTr("Delete"); enabled: planMenu.any; onTriggered: plan.deleteSelection() }
                         }
@@ -1055,6 +1082,9 @@ ApplicationWindow {
                     { keys: "P", action: qsTr("With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops") },
                     { keys: "M", action: qsTr("Lay a measuring tape") },
                     { keys: "S", action: qsTr("Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes") },
+                    { keys: "Ctrl+G", action: qsTr("Group the selection; Ctrl+Shift+G takes it apart") },
+                    { keys: "Alt+click", action: qsTr("Pick one thing out of its group") },
+                    { keys: qsTr("Drag a label"), action: qsTr("Move a pipe's name, a fixture's ID or its patch off its place") },
                     { keys: "Esc", action: qsTr("Back to selecting") },
                     { keys: "Del", action: qsTr("Delete") },
                     { keys: "Ctrl+D", action: qsTr("Duplicate") },

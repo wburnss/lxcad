@@ -1,5 +1,6 @@
 #include "planview.h"
 
+#include <QImage>
 #include <QPainter>
 
 #include <algorithm>
@@ -92,9 +93,7 @@ QPointF PlanView::snapped(double x, double y, double step) const {
     return {std::round(x / step) * step, std::round(y / step) * step};
 }
 
-void PlanView::paint(QPainter *painter) {
-    if (!m_plan)
-        return;
+PlanStyle PlanView::style() const {
     PlanStyle style;
     style.background = m_background;
     style.ink = m_foreground;
@@ -109,6 +108,28 @@ void PlanView::paint(QPainter *painter) {
     style.symbolFill = fill;
     style.labelPx = std::clamp(m_pxPerMeter * 0.22, 10.0, 15.0);
     style.showPatch = m_showPatch;
+    return style;
+}
+
+QVariantMap PlanView::labelAt(double x, double y) const {
+    if (!m_plan)
+        return {};
+    // Drawn again where nothing shows, to see where the labels went.
+    QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&scratch);
+    QList<PlanRenderer::LabelBox> labels;
+    PlanRenderer::paint(painter, *m_plan, transform(), QRectF(0, 0, width(), height()), style(), &labels);
+    // The last drawn is on top.
+    for (int i = int(labels.size()) - 1; i >= 0; --i)
+        if (labels[i].rect.adjusted(-3, -3, 3, 3).contains(QPointF(x, y)))
+            return {{QStringLiteral("uuid"), labels[i].uuid}, {QStringLiteral("part"), labels[i].part}};
+    return {};
+}
+
+void PlanView::paint(QPainter *painter) {
+    if (!m_plan)
+        return;
+    const PlanStyle style = this->style();
     const QRectF viewport(0, 0, width(), height());
     const QTransform t = transform();
     PlanRenderer::paint(*painter, *m_plan, t, viewport, style);

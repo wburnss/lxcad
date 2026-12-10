@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QList>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
@@ -49,8 +50,17 @@ void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const
 // down the screen.
 QTransform transform(const QRectF &viewport, const QPointF &center, double pxPerMeter);
 
+// Where a label was drawn, in device pixels: a pipe's "name" (with its
+// trim), a fixture's "id" bubble or its "patch".
+struct LabelBox {
+    QString uuid;
+    QString part;
+    QRectF rect;
+};
+
+// Draws the plan; `labels`, when given, collects where its labels went.
 void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
-           const PlanStyle &style);
+           const PlanStyle &style, QList<LabelBox> *labels = nullptr);
 
 // The body color for a fixture outlined in `c`: the color mixed 60 % of the
 // way to white, so the outline stands out on it.

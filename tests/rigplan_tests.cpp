@@ -21,6 +21,9 @@
 #include "backend.h"
 #include "filepicker.h"
 #include "gdtf.h"
+#include "planrenderer.h"
+#include <QPainter>
+#include <QImage>
 #include "gdtfshare.h"
 #include "library.h"
 #include "planview.h"
@@ -937,6 +940,111 @@ private slots:
                  QStringList({"Power in: PowerconTRUE1", "DMX In: XLR5"}));
     }
 
+    void groupsArePickedAndMovedTogether() {
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -5000, 3000);
+        const QString b = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -4000, 3000);
+        const QString box = f.plan.addShape("box", -6000, 2000, -3000, 4000);
+        f.plan.select(a);
+        f.plan.select(b, true);
+        f.plan.select(box, true);
+        QVERIFY(f.plan.selectionInfo().value("canGroup").toBool());
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.selectionInfo().value("grouped").toBool());
+        // One click picks it all; Alt picks one; a band touching one takes the lot.
+        f.plan.clearSelection();
+        f.plan.select(b);
+        QCOMPARE(f.plan.selection().size(), 3);
+        f.plan.select(b, false, true);
+        QCOMPARE(f.plan.selection(), QStringList{b});
+        f.plan.selectIn(-4200, 2800, -3800, 3200);
+        QCOMPARE(f.plan.selection().size(), 3);
+        f.plan.select(pipe);
+        QCOMPARE(f.plan.selection(), QStringList{pipe});
+        // Moved together.
+        f.plan.select(a);
+        f.plan.beginMove();
+        f.plan.moveSelectionBy(1000, 0);
+        f.plan.endMove();
+        QCOMPARE(f.plan.fixtures()[1].pos, QPointF(-3000, 3000));
+        // A duplicate is a group of its own; saved and read back.
+        f.plan.duplicateSelection();
+        QCOMPARE(f.plan.selection().size(), 3);
+        const QString copyGroup = f.plan.groupId(f.plan.selection().first());
+        QVERIFY(!copyGroup.isEmpty() && copyGroup != f.plan.groupId(a));
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        again.select(a);
+        QCOMPARE(again.selection().size(), 3);
+        // Taken apart, a click picks one again.
+        f.plan.select(a);
+        QVERIFY(f.plan.ungroupSelection());
+        f.plan.select(a);
+        QCOMPARE(f.plan.selection(), QStringList{a});
+        QVERIFY(!f.plan.ungroupSelection());
+    }
+
+    void labelsAreMovedAndHidden() {
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        const QString uuid = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        f.plan.select(uuid);
+        f.plan.setSelected("fixtureId", 7);
+        f.plan.setSelected("address", 1);
+        // Where each label is drawn, found by what the view would pick.
+        auto boxes = [&] {
+            QImage img(800, 600, QImage::Format_ARGB32_Premultiplied);
+            QPainter painter(&img);
+            QList<PlanRenderer::LabelBox> out;
+            PlanStyle style;
+            PlanRenderer::paint(painter, f.plan, PlanRenderer::transform(QRectF(0, 0, 800, 600), QPointF(), 60), QRectF(0, 0, 800, 600),
+                                style, &out);
+            QHash<QString, QRectF> by;
+            for (const auto &l : out)
+                by.insert(l.uuid + "/" + l.part, l.rect);
+            return by;
+        };
+        const auto before = boxes();
+        QVERIFY(before.contains(uuid + "/id"));
+        QVERIFY(before.contains(uuid + "/patch"));
+        QVERIFY(before.contains(pipe + "/name"));
+        // 1 m right is 60 px right; 1 m upstage is 60 px up.
+        f.plan.beginLabelMove(uuid, "id");
+        f.plan.moveLabelBy(1000, 1000);
+        f.plan.endLabelMove();
+        QCOMPARE(f.plan.fixtures().first().idOffset, QPointF(1000, 1000));
+        const auto after = boxes();
+        QCOMPARE(after.value(uuid + "/id").center() - before.value(uuid + "/id").center(), QPointF(60, -60));
+        QCOMPARE(after.value(uuid + "/patch"), before.value(uuid + "/patch"));
+        // It goes with the fixture; undo, reset.
+        f.plan.beginMove();
+        f.plan.moveSelectionBy(0, 0);
+        f.plan.endMove();
+        QVERIFY(f.plan.selectionInfo().value("labelsMoved").toBool());
+        f.plan.resetLabels();
+        QVERIFY(f.plan.fixtures().first().idOffset.isNull());
+        f.plan.undo();
+        QCOMPARE(f.plan.fixtures().first().idOffset, QPointF(1000, 1000));
+        // A pipe's name: moved, saved, hidden.
+        f.plan.select(pipe);
+        f.plan.beginLabelMove(pipe, "name");
+        f.plan.moveLabelBy(0, -500);
+        f.plan.endLabelMove();
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.pipes().first().labelOffset, QPointF(0, -500));
+        QCOMPARE(again.fixtures().first().idOffset, QPointF(1000, 1000));
+        f.plan.setSelected("labelHidden", true);
+        QVERIFY(!boxes().contains(pipe + "/name"));
+        QVERIFY(f.plan.selectionInfo().value("labelHidden").toBool());
+        // Nothing moves a label that is not one.
+        f.plan.beginLabelMove(pipe, "id");
+        f.plan.moveLabelBy(100, 100);
+        f.plan.endLabelMove();
+        QCOMPARE(f.plan.fixtures().first().idOffset, QPointF(1000, 1000));
+    }
+
     void libraryTakesNewerRevisions() {
         Fixture_ f;
         // Revision 2 of the probe next to revision 1, as a download would leave them.
@@ -1557,6 +1665,32 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QCOMPARE(window->property("tool").toString(), QString("select"));
         QVERIFY(!view->property("pipePreview").toBool());
+
+        // A fixture's ID bubble is picked up and dragged off its place.
+        {
+            Plan *plan = backend.plan();
+            const Fixture fx = plan->fixtures().first();
+            plan->select(fx.uuid);
+            plan->setSelected("fixtureId", 42);
+            auto *pv = qobject_cast<PlanView *>(view);
+            QVERIFY(pv);
+            const QPointF at0 = pv->toView(fx.pos.x(), fx.pos.y());
+            QPointF grab;
+            for (int dy = 0; dy < 120 && grab.isNull(); dy += 2)
+                if (pv->labelAt(at0.x(), at0.y() + dy).value("part").toString() == "id")
+                    grab = QPointF(at0.x(), at0.y() + dy + 3);
+            QVERIFY(!grab.isNull());
+            const QPoint from = view->mapToScene(grab).toPoint();
+            QTest::mousePress(window, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 6; ++i)
+                QTest::mouseMove(window, from + QPoint(i * 10, i * 10));
+            QTest::mouseRelease(window, Qt::LeftButton, {}, from + QPoint(60, 60));
+            const Fixture after = plan->fixtures().first();
+            QVERIFY(after.idOffset.x() > 0 && after.idOffset.y() < 0);
+            QCOMPARE(after.pos, fx.pos);
+            plan->undo();
+            QVERIFY(plan->fixtures().first().idOffset.isNull());
+        }
 
         // S draws shapes, one after another, two clicks each, until Esc.
         QTest::keyClick(window, Qt::Key_S);
