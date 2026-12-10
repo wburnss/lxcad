@@ -156,6 +156,15 @@ Item {
                 readonly property var scene: backend.library.count >= 0 ? backend.library.scene3d(f.type) : ({})
                 readonly property bool colored: (f.color || "") !== ""
                 readonly property color body: f.selected ? theme.accent : f.conflict ? win.danger : colored ? f.color : "#3a3a3f"
+                // Its models take the color on their own surfaces when it is selected, in
+                // conflict or given a color; otherwise they keep the file's materials.
+                readonly property bool painted: f.selected || f.conflict || colored
+                PrincipledMaterial {
+                    id: paint
+                    baseColor: fixtureNode.body
+                    roughness: 0.55
+                    metalness: 0.1
+                }
                 visible: f.visible !== false
                 position: stage.toScene(f.x, f.y, f.z)
                 eulerRotation.y: f.rotation
@@ -179,6 +188,35 @@ Item {
                         position: modelData.position
                         rotation: modelData.rotation
                         readonly property bool hasModel: modelData.model.toString() !== "" && loader.status === RuntimeLoader.Success
+                        // The loaded models' own materials, to give back when the paint comes off.
+                        property var originals: []
+                        function repaint() {
+                            if (!hasModel) return
+                            if (originals.length === 0) {
+                                const found = []
+                                const walk = (node) => {
+                                    const kids = node.children || []
+                                    for (let i = 0; i < kids.length; ++i) {
+                                        const k = kids[i]
+                                        if (k.materials !== undefined && k.geometry !== undefined) {
+                                            const own = []
+                                            for (let j = 0; j < k.materials.length; ++j) own.push(k.materials[j])
+                                            found.push({ model: k, materials: own })
+                                        }
+                                        walk(k)
+                                    }
+                                }
+                                walk(loader)
+                                originals = found
+                            }
+                            for (const o of originals)
+                                o.model.materials = fixtureNode.painted ? [paint] : o.materials
+                        }
+                        onHasModelChanged: repaint()
+                        Connections {
+                            target: fixtureNode
+                            function onPaintedChanged() { part.repaint() }
+                        }
 
                         // The box stands in until (or unless) the model loads,
                         // and it is what a click hits either way.
@@ -191,8 +229,8 @@ Item {
                             property string uuid: fixtureNode.f.uuid
                             materials: PrincipledMaterial {
                                 baseColor: fixtureNode.body
-                                // Over a loaded model: a tinted shell when selected or given a color.
-                                opacity: !part.hasModel ? 1 : fixtureNode.f.selected ? 0.4 : fixtureNode.colored ? 0.3 : 0
+                                // Hidden under a loaded model, which wears the color itself.
+                                opacity: part.hasModel ? 0 : 1
                                 alphaMode: part.hasModel ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
                                 roughness: 0.6
                             }
