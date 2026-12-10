@@ -605,37 +605,9 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor color(plan.colorOf(f));
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
         const QColor fill = selected ? style.accent : color.isValid() ? tint(color) : style.symbolFill;
-        if (!Plan::isTipped(f)) {
-            paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation, fill, ink,
-                        style.lineWidth * (selected || color.isValid() ? 2 : 1));
-            continue;
-        }
-        // Tipped (tilted, or on a truss turned so): as it is seen from above,
-        // with the way its beam goes.
-        QLineF beam;
-        double spread = 0;
-        const QList<QPolygonF> parts = plan.fixtureOutline(f, QStringLiteral("top"), &beam, &spread);
-        if (!beam.isNull() && beam.length() > 1) {
-            const QLineF b(t.map(beam.p1()), t.map(beam.p2()));
-            const QPointF d = (b.p2() - b.p1()) / std::max(1e-6, b.length());
-            const QPointF n(-d.y(), d.x());
-            // How wide the cone shows: all of it seen side on, a sliver end on.
-            const double w = spread * pxPerMeter / 1000 * std::min(1.0, beam.length() / 1500);
-            QColor glow = ink;
-            glow.setAlphaF(0.12);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(glow);
-            painter.drawPolygon(QPolygonF{b.p1(), b.p2() + n * w, b.p2() - n * w});
-            QColor axis = ink;
-            axis.setAlphaF(0.5);
-            painter.setPen(QPen(axis, style.lineWidth, Qt::DashLine));
-            painter.drawLine(b);
-        }
-        QPen pen(ink, style.lineWidth * (selected || color.isValid() ? 2 : 1));
-        painter.setPen(pen);
-        painter.setBrush(fill);
-        for (const QPolygonF &poly : parts)
-            painter.drawPolygon(t.map(poly));
+        // Flat on the plan, however it is tipped: the front and side views show that.
+        paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation, fill, ink,
+                    style.lineWidth * (selected || color.isValid() ? 2 : 1));
     }
 
     const QFontMetricsF metrics(bold);
@@ -644,18 +616,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             continue;
         const GdtfType *type = library ? library->visual(f.type) : nullptr;
         const QRectF b = type ? type->bounds() : QRectF(-0.15, -0.15, 0.3, 0.3);
-        double reach = std::max(b.width(), b.height()) / 2 * pxPerMeter;
-        QPointF at = t.map(f.pos);
-        // A tipped one's labels go by where its body shows from above.
-        if (Plan::isTipped(f)) {
-            QRectF seen;
-            for (const QPolygonF &poly : plan.fixtureOutline(f, QStringLiteral("top")))
-                seen = seen.isNull() ? t.map(poly).boundingRect() : seen.united(t.map(poly).boundingRect());
-            if (!seen.isNull()) {
-                at = seen.center();
-                reach = seen.height() / 2;
-            }
-        }
+        const double reach = std::max(b.width(), b.height()) / 2 * pxPerMeter;
+        const QPointF at = t.map(f.pos);
         const bool conflict = plan.hasConflict(f.uuid);
 
         // The Fixture ID in a bubble just downstage of the symbol, unless moved.
