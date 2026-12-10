@@ -602,6 +602,17 @@ private slots:
         QVERIFY(!f.plan.paste());
     }
 
+    void groupsTypesByBrand() {
+        QCOMPARE(Library::brand("Robe Lighting"), QString("Robe"));
+        QCOMPARE(Library::brand("Robe"), QString("Robe"));
+        QCOMPARE(Library::brand("Chauvet Professional"), QString("Chauvet"));
+        QCOMPARE(Library::brand("Martin Professional"), QString("Martin"));
+        QCOMPARE(Library::brand("robe"), QString("Robe"));
+        QCOMPARE(Library::brand("Ayrton"), QString("Ayrton"));
+        QCOMPARE(Library::brand("Lighting"), QString("Lighting")); // never down to nothing
+        QVERIFY(!Library::brand("").isEmpty());
+    }
+
     void tapesMeasure() {
         Fixture_ f;
         const QString tape = f.plan.addTape(-4000, 0, 4000, 0);

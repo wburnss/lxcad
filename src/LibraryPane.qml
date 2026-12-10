@@ -15,6 +15,14 @@ Rectangle {
     readonly property var currentModes: currentInfo.modes || []
     readonly property string currentMode: modeBox.currentIndex >= 0 && modeBox.currentIndex < currentModes.length
                                           ? currentModes[modeBox.currentIndex].name : ""
+    // Brands folded away by a click on their heading; a search shows everything.
+    property var folded: ({})
+    function isFolded(brand) { return backend.libraryFilter.query.trim() === "" && folded[brand] === true }
+    function toggleFolded(brand) {
+        const next = Object.assign({}, folded)
+        next[brand] = !next[brand]
+        folded = next
+    }
     signal placeRequested()
     signal shareRequested()
 
@@ -62,6 +70,47 @@ Rectangle {
             highlightMoveDuration: 0
             ScrollBar.vertical: ScrollBar {}
 
+            // A heading for each maker, staying at the top while its fixtures scroll by.
+            section.property: "brand"
+            section.criteria: ViewSection.FullString
+            section.labelPositioning: ViewSection.InlineLabels | ViewSection.CurrentLabelAtStart
+            section.delegate: Rectangle {
+                id: heading
+                required property string section
+                readonly property bool isFolded: pane.isFolded(section)
+                width: ListView.view.width
+                height: 30
+                color: win.panel
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: pane.toggleFolded(heading.section) }
+                Label {
+                    id: chevron
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: heading.isFolded ? "▸" : "▾"
+                    color: win.muted
+                }
+                Label {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: parent.section
+                    font.bold: true
+                    font.pixelSize: 12
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.6
+                    color: win.muted
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: win.line
+                }
+            }
+
             delegate: Rectangle {
                 id: row
                 required property int index
@@ -72,8 +121,11 @@ Rectangle {
                 required property var modes
                 required property bool moving
                 required property bool hasThumbnail
+                required property string brand
+                readonly property bool isFolded: pane.isFolded(brand)
                 width: ListView.view.width
-                height: 52
+                height: isFolded ? 0 : 52
+                visible: !isFolded
                 radius: Math.min(4, theme.radius)
                 color: ListView.isCurrentItem ? theme.colors.selection || Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.25)
                      : hover.hovered ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.05) : "transparent"
@@ -111,7 +163,8 @@ Rectangle {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: row.manufacturer + " · " + qsTr("%Ln modes", "", row.modes.length)
+                            // The maker is in the heading; a different spelling of it shows here.
+                            text: (row.manufacturer !== row.brand ? row.manufacturer + " · " : "") + qsTr("%Ln modes", "", row.modes.length)
                             elide: Text.ElideRight
                             font.pixelSize: 11
                             color: win.muted

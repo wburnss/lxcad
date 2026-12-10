@@ -286,5 +286,6 @@
   "Alt + scroll": "Alt + scroll",
   "Turn freely, with the trackpad too; Shift for 15° steps": "Turn freely, with the trackpad too; Shift for 15° steps",
   "R + wheel": "R + wheel",
-  "Hold R and turn the mouse wheel: the same": "Hold R and turn the mouse wheel: the same"
+  "Hold R and turn the mouse wheel: the same": "Hold R and turn the mouse wheel: the same",
+  "Other": "Other"
 }

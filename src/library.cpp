@@ -53,6 +53,7 @@ QVariant Library::data(const QModelIndex &index, int role) const {
     case BeamAngleRole: return t.beamAngle;
     case HasThumbnailRole: return !t.thumbnail.isEmpty();
     case SearchRole: return t.label() + QLatin1Char(' ') + t.shortName + QLatin1Char(' ') + t.longName;
+    case BrandRole: return brand(t.manufacturer);
     }
     return {};
 }
@@ -62,7 +63,34 @@ QHash<int, QByteArray> Library::roleNames() const {
         {FileNameRole, "fileName"}, {ManufacturerRole, "manufacturer"}, {NameRole, "name"},
         {LabelRole, "label"}, {ModesRole, "modes"}, {MovingRole, "moving"}, {WeightRole, "weight"},
         {PowerRole, "power"}, {BeamAngleRole, "beamAngle"}, {HasThumbnailRole, "hasThumbnail"},
+        {BrandRole, "brand"},
     };
+}
+
+QString Library::brand(const QString &manufacturer) {
+    QString b = manufacturer.simplified();
+    // Company words that only some files carry.
+    static const QStringList tails = {
+        QStringLiteral("Lighting Technology"), QStringLiteral("Lighting"), QStringLiteral("Professional"),
+        QStringLiteral("Pro"), QStringLiteral("GmbH"), QStringLiteral("Ltd"), QStringLiteral("Ltd."),
+        QStringLiteral("Inc"), QStringLiteral("Inc."), QStringLiteral("S.A."), QStringLiteral("SAS"),
+        QStringLiteral("s.r.o."), QStringLiteral("a.s."),
+    };
+    for (bool again = true; again;) {
+        again = false;
+        for (const QString &tail : tails)
+            if (b.size() > tail.size() + 1 && b.endsWith(QLatin1Char(' ') + tail, Qt::CaseInsensitive)) {
+                b.chop(tail.size() + 1);
+                b = b.trimmed();
+                if (b.endsWith(QLatin1Char(',')))
+                    b.chop(1);
+                again = true;
+            }
+    }
+    if (b.isEmpty())
+        return tr("Other");
+    // The first letter up, so "robe" and "Robe" meet.
+    return b.left(1).toUpper() + b.mid(1);
 }
 
 void Library::setError(const QString &message) {
@@ -328,6 +356,20 @@ QByteArray Library::thumbnail(const QString &fileName, QString *format) const {
 
 LibraryFilter::LibraryFilter(Library *library, QObject *parent) : QSortFilterProxyModel(parent) {
     setSourceModel(library);
+    setDynamicSortFilter(true);
+    sort(0);
+}
+
+bool LibraryFilter::lessThan(const QModelIndex &left, const QModelIndex &right) const {
+    const int byBrand = QString::localeAwareCompare(left.data(Library::BrandRole).toString().toLower(),
+                                                    right.data(Library::BrandRole).toString().toLower());
+    if (byBrand != 0)
+        return byBrand < 0;
+    const int byName = QString::localeAwareCompare(left.data(Library::NameRole).toString().toLower(),
+                                                   right.data(Library::NameRole).toString().toLower());
+    if (byName != 0)
+        return byName < 0;
+    return left.data(Library::FileNameRole).toString() < right.data(Library::FileNameRole).toString();
 }
 
 void LibraryFilter::setQuery(const QString &query) {

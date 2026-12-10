@@ -30,7 +30,12 @@ public:
         BeamAngleRole,
         HasThumbnailRole,
         SearchRole,
+        BrandRole,      // the manufacturer as the list groups it
     };
+
+    // One name per maker: "Robe Lighting" and "Robe", "Chauvet Professional"
+    // and "Chauvet" are the same brand to whoever looks for them.
+    static QString brand(const QString &manufacturer);
 
     // `folder` defaults to ~/.local/share/rigplan/library.
     explicit Library(const QString &folder = QString(), QObject *parent = nullptr);
@@ -107,6 +112,8 @@ signals:
 
 protected:
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
+    // By brand, then by name.
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;
 
 private:
     QString m_query;
