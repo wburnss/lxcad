@@ -384,5 +384,9 @@
   "Select two fixtures or more to spread them": "Select two fixtures or more to spread them",
   "Spread between two points…": "Spread between two points…",
   "Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view": "Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view",
-  "Up and down stage (Y)": "Up and down stage (Y)"
+  "Up and down stage (Y)": "Up and down stage (Y)",
+  "Front": "Front",
+  "Side": "Side",
+  "¾": "¾",
+  "In 3D: from above in perspective, from the front, from the side, three quarters, in turn": "In 3D: from above in perspective, from the front, from the side, three quarters, in turn"
 }

@@ -405,5 +405,9 @@
   "Select two fixtures or more to spread them": "Sélectionne au moins deux projecteurs pour les disperser",
   "Spread between two points…": "Disperser entre deux points…",
   "Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view": "Disperser régulièrement les projecteurs sélectionnés entre deux clics, sur le plan ou en vue de face ou de côté",
-  "Up and down stage (Y)": "En profondeur (Y)"
+  "Up and down stage (Y)": "En profondeur (Y)",
+  "Front": "Face",
+  "Side": "Côté",
+  "¾": "¾",
+  "In 3D: from above in perspective, from the front, from the side, three quarters, in turn": "En 3D : dessus en perspective, face, côté, trois quarts, tour à tour"
 }

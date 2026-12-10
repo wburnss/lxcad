@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material as Style
 import QtQuick3D
 import QtQuick3D.AssetUtils
 import QtQuick3D.Helpers
@@ -21,10 +23,37 @@ Item {
         return view.rayPick(a, b.minus(a).normalized())
     }
     // Back to the view from the audience, framing the whole rig.
-    function home() {
-        orbit.position = Qt.vector3d((extent.x + extent.width / 2) / 10, 300, -(extent.y + extent.height / 2) / 10)
-        orbit.eulerRotation = Qt.vector3d(-24, -20, 0)
-        camera.position = Qt.vector3d(0, 0, Math.max(450, Math.max(extent.width, extent.height) / 10 * 1.9))
+    function home() { look("home") }
+    // The viewpoint last asked for: "home" (three quarters from the audience),
+    // "top" (straight down, upstage at the top as on the plan), "front", "side" (from stage left).
+    property string viewpoint: "home"
+    property bool looking: false
+    function look(where) {
+        looking = true
+        viewpoint = where
+        const cx = (extent.x + extent.width / 2) / 10, cy = -(extent.y + extent.height / 2) / 10
+        const w = Math.max(400, extent.width / 10), d = Math.max(400, extent.height / 10)
+        const aspect = Math.max(0.2, view.width / Math.max(1, view.height))
+        // Far enough back for `across` by `up` (cm) to fill the view, with a margin.
+        const fit = (across, up) => Math.max(up, across / aspect) / (2 * Math.tan(camera.fieldOfView * Math.PI / 360)) * 1.12
+        if (where === "top") {
+            orbit.position = Qt.vector3d(cx, 0, cy)
+            orbit.eulerRotation = Qt.vector3d(-90, 0, 0)
+            camera.position = Qt.vector3d(0, 0, Math.max(500, fit(w, d) + 800))
+        } else if (where === "front") {
+            orbit.position = Qt.vector3d(cx, 400, cy)
+            orbit.eulerRotation = Qt.vector3d(0, 0, 0)
+            camera.position = Qt.vector3d(0, 0, Math.max(500, fit(w, 1000) + d / 2))
+        } else if (where === "side") {
+            orbit.position = Qt.vector3d(cx, 400, cy)
+            orbit.eulerRotation = Qt.vector3d(0, 90, 0)
+            camera.position = Qt.vector3d(0, 0, Math.max(500, fit(d, 1000) + w / 2))
+        } else {
+            orbit.position = Qt.vector3d(cx, 300, cy)
+            orbit.eulerRotation = Qt.vector3d(-24, -20, 0)
+            camera.position = Qt.vector3d(0, 0, Math.max(450, Math.max(extent.width, extent.height) / 10 * 1.9))
+        }
+        looking = false
     }
     Component.onCompleted: home()
 
@@ -43,6 +72,8 @@ Item {
 
         Node {
             id: orbit
+            // Turned by hand: no longer one of the viewpoints.
+            onEulerRotationChanged: if (!stage.looking) stage.viewpoint = ""
             PerspectiveCamera {
                 id: camera
                 clipNear: 10
@@ -407,6 +438,39 @@ Item {
             const additive = point.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
             if (uuid !== "") plan.select(uuid, additive)
             else if (!additive) plan.clearSelection()
+        }
+    }
+
+    // Viewpoints, at the top in the middle: from above in perspective, from the
+    // front, from the side, and the three-quarter view.
+    Row {
+        objectName: "viewpoints"
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 8
+        spacing: 2
+        Repeater {
+            model: [
+                { where: "top", text: qsTr("Top") },
+                { where: "front", text: qsTr("Front") },
+                { where: "side", text: qsTr("Side") },
+                { where: "home", text: qsTr("¾") }
+            ]
+            delegate: Button {
+                required property var modelData
+                objectName: "viewpoint_" + modelData.where
+                text: modelData.text
+                flat: stage.viewpoint !== modelData.where
+                highlighted: stage.viewpoint === modelData.where
+                focusPolicy: Qt.NoFocus
+                font.pixelSize: 12
+                implicitHeight: 32
+                topInset: 0
+                bottomInset: 0
+                Style.Material.roundedScale: theme.radius
+                Style.Material.foreground: stage.viewpoint === modelData.where ? theme.accentForeground : theme.foreground
+                onClicked: stage.look(modelData.where)
+            }
         }
     }
 }

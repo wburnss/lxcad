@@ -177,6 +177,16 @@ ApplicationWindow {
     }
     Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
     Shortcut { sequence: "4"; enabled: !win.typing; onActivated: win.mode = win.mode === 4 ? 0 : 4 }
+    // C goes round the 3D camera's viewpoints: from above, the front, the side, three quarters.
+    Shortcut {
+        sequence: "C"; enabled: !win.typing && (win.mode === 2 || win.mode === 4)
+        onActivated: {
+            const stage = win.mode === 2 ? stageLoader.item : quadStage.item
+            if (!stage) return
+            const order = ["top", "front", "side", "home"]
+            stage.look(order[(order.indexOf(stage.viewpoint) + 1) % order.length])
+        }
+    }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: win.showBeams = !win.showBeams }
     Shortcut { sequences: ["+", "="]; enabled: !win.typing; onActivated: planView.zoomAt(1.25, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
@@ -1203,6 +1213,7 @@ ApplicationWindow {
                     { keys: "Shift+D", action: qsTr("Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view") },
                     { keys: "X · Y · Z", action: qsTr("Line the selection up across, up and down stage, or in height") },
                     { keys: "Ctrl+G", action: qsTr("Group the selection; Ctrl+Shift+G takes it apart") },
+                    { keys: "C", action: qsTr("In 3D: from above in perspective, from the front, from the side, three quarters, in turn") },
                     { keys: "4", action: qsTr("Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up") },
                     { keys: "R", action: qsTr("Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle") },
                     { keys: "Alt+click", action: qsTr("Pick one thing out of its group") },
