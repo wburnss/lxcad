@@ -88,49 +88,65 @@ Item {
                 readonly property var p: plan.pipeAt(index, plan.revision)
                 visible: p.visible !== false
                 position: stage.toScene(p.x, p.y, p.z)
-                eulerRotation.y: p.angle
                 readonly property color tubeColor: p.selected ? theme.accent : (p.color || "") !== "" ? p.color : "#9a9a9a"
                 Model {
                     visible: (pipeNode.p.chords || []).length === 0
                     source: "#Cylinder"
+                    eulerRotation.y: pipeNode.p.angle
                     eulerRotation.z: 90
                     // A 48 mm tube.
                     scale: Qt.vector3d(0.048, pipeNode.p.length / 1000, 0.048)
                     pickable: true
                     property string uuid: pipeNode.p.uuid
-                    materials: PrincipledMaterial {
-                        baseColor: pipeNode.tubeColor
-                        metalness: 0.8
-                        roughness: 0.35
-                    }
+                    materials: trussMetal
                 }
-                // A truss: its chords, at their real spacing, up from the trim height.
+                // A truss: each straight run of it (one, or a corner's legs) with its chords
+                // at their real spacing up from the trim height, and the diagonals of its sides.
                 Repeater3D {
-                    model: pipeNode.p.chords || []
-                    delegate: Model {
+                    model: pipeNode.p.legs || []
+                    delegate: Node {
+                        id: legNode
                         required property var modelData
-                        source: "#Cylinder"
-                        position: Qt.vector3d(0, modelData.z / 10, modelData.y / 10)
-                        eulerRotation.z: 90
-                        scale: Qt.vector3d(pipeNode.p.chord / 1000, pipeNode.p.length / 1000, pipeNode.p.chord / 1000)
-                        pickable: true
-                        property string uuid: pipeNode.p.uuid
-                        materials: trussMetal
-                    }
-                }
-                // And the diagonals of its sides, thinner.
-                Repeater3D {
-                    model: pipeNode.p.braces || []
-                    delegate: Model {
-                        required property var modelData
-                        source: "#Cylinder"
                         position: modelData.position
-                        rotation: modelData.rotation
-                        scale: Qt.vector3d(pipeNode.p.chord / 2000, modelData.length / 1000, pipeNode.p.chord / 2000)
-                        pickable: true
-                        property string uuid: pipeNode.p.uuid
-                        materials: trussMetal
+                        eulerRotation.y: modelData.angle
+                        Repeater3D {
+                            model: pipeNode.p.chords || []
+                            delegate: Model {
+                                required property var modelData
+                                source: "#Cylinder"
+                                position: Qt.vector3d(0, modelData.z / 10, modelData.y / 10)
+                                eulerRotation.z: 90
+                                scale: Qt.vector3d(pipeNode.p.chord / 1000, legNode.modelData.length / 1000, pipeNode.p.chord / 1000)
+                                pickable: true
+                                property string uuid: pipeNode.p.uuid
+                                materials: trussMetal
+                            }
+                        }
+                        Repeater3D {
+                            model: legNode.modelData.braces
+                            delegate: Model {
+                                required property var modelData
+                                source: "#Cylinder"
+                                position: modelData.position
+                                rotation: modelData.rotation
+                                scale: Qt.vector3d(pipeNode.p.chord / 2000, modelData.length / 1000, pipeNode.p.chord / 2000)
+                                pickable: true
+                                property string uuid: pipeNode.p.uuid
+                                materials: trussMetal
+                            }
+                        }
                     }
+                }
+                // A corner's block at its node.
+                Model {
+                    visible: pipeNode.p.corner === true
+                    source: "#Cube"
+                    position: pipeNode.p.hub && pipeNode.p.hub.position ? pipeNode.p.hub.position : Qt.vector3d(0, 0, 0)
+                    eulerRotation.y: pipeNode.p.angle
+                    scale: pipeNode.p.hub && pipeNode.p.hub.size ? pipeNode.p.hub.size : Qt.vector3d(0, 0, 0)
+                    pickable: true
+                    property string uuid: pipeNode.p.uuid
+                    materials: trussMetal
                 }
                 PrincipledMaterial {
                     id: trussMetal

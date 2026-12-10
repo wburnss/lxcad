@@ -316,6 +316,33 @@ struct Reader {
     }
 
     void readTruss(const QDomElement &e, const Placement &at) {
+        // One of our corners: "asd-sz290_corner90x2_hub.glb" at its node.
+        {
+            static const QRegularExpression hub(QStringLiteral("^(.+)_corner(-?[0-9.]+)x([234])_hub\\.glb$"));
+            const QRegularExpressionMatch m = hub.match(e.firstChildElement(QStringLiteral("Geometries"))
+                                                            .firstChildElement(QStringLiteral("Geometry3D"))
+                                                            .attribute(QStringLiteral("fileName")));
+            const TrussModel *truss = m.hasMatch() ? TrussModel::find(m.captured(1)) : nullptr;
+            const TrussModel::Corner *c = truss ? truss->corner(m.captured(2).toDouble(), m.captured(3).toInt()) : nullptr;
+            QVector3D dir = at.u;
+            dir.setZ(0);
+            if (c && dir.length() > 1e-6f) {
+                dir.normalize();
+                Pipe p;
+                p.uuid = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+                p.layer = layer;
+                p.name = e.attribute(QStringLiteral("name"));
+                const QVector3D node = at.point(QVector3D(0, 0, 0));
+                p.a = QPointF(node.x(), node.y());
+                p.b = p.a + QPointF(dir.x(), dir.y()) * c->leg;
+                p.height = node.z();
+                p.truss = truss->id;
+                p.corner = m.captured(2).toDouble();
+                p.ways = m.captured(3).toInt();
+                pipes.append(p);
+                return;
+            }
+        }
         const Box local = objectBox(e);
         if (!local.valid()) {
             ++skipped;
@@ -370,7 +397,8 @@ struct Reader {
                 for (int j = i + 1; j < pipes.size() && !merged; ++j) {
                     Pipe &a = pipes[i];
                     const Pipe &b = pipes[j];
-                    if (a.layer != b.layer || a.truss != b.truss || std::abs(a.height - b.height) > 100)
+                    if (a.layer != b.layer || a.truss != b.truss || a.isCorner() || b.isCorner()
+                        || std::abs(a.height - b.height) > 100)
                         continue;
                     const QLineF la(a.a, a.b), lb(b.a, b.b);
                     const double angle = std::fmod(std::abs(la.angleTo(lb)), 180.0);
@@ -428,6 +456,39 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             if (p.layer != layer.uuid || length <= 0)
                 continue;
             const TrussModel *truss = TrussModel::find(p.truss);
+            if (truss && p.isCorner()) {
+                // A corner: its block at the node, then a box down each leg. The block's
+                // file name says what it is, so it reads back as the same corner.
+                const QString hub = QStringLiteral("%1_corner%2x%3_hub.glb").arg(truss->id).arg(p.corner).arg(p.ways);
+                if (!models.contains(hub)) {
+                    models.insert(hub, hub);
+                    files.append({hub, pipeGlb(truss->width, truss->width, truss->height)});
+                }
+                const QPointF d = (p.b - p.a) / p.length();
+                xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <Geometries>\n")
+                           .arg(p.uuid, escape(p.name),
+                                formatPlacement({float(d.x()), float(d.y()), 0}, {float(-d.y()), float(d.x()), 0}, {0, 0, 1},
+                                                {float(p.a.x()), float(p.a.y()), float(p.height)}));
+                xml += QStringLiteral("              <Geometry3D fileName=\"%1\"/>\n").arg(hub);
+                const double off = truss->hubOffset(p.corner, p.ways);
+                const int leg = qRound(p.length() - off);
+                if (leg > 0) {
+                    const QString key = QStringLiteral("%1_%2mm").arg(truss->id).arg(leg);
+                    if (!models.contains(key)) {
+                        models.insert(key, key + QStringLiteral(".glb"));
+                        files.append({key + QStringLiteral(".glb"), pipeGlb(leg, truss->width, truss->height)});
+                    }
+                    for (int i = 0; i < p.ways; ++i) {
+                        const double r = qDegreesToRadians(p.corner * i);
+                        const float c = float(std::cos(r)), s = float(std::sin(r));
+                        const float along = float(off + leg / 2.0);
+                        xml += QStringLiteral("              <Geometry3D fileName=\"%1\">\n                <Matrix>%2</Matrix>\n              </Geometry3D>\n")
+                                   .arg(models.value(key), formatPlacement({c, s, 0}, {-s, c, 0}, {0, 0, 1}, {c * along, s * along, 0}));
+                    }
+                }
+                xml += QStringLiteral("            </Geometries>\n          </Truss>\n");
+                continue;
+            }
             const QString key = QStringLiteral("%1_%2mm").arg(truss ? truss->id : QStringLiteral("pipe")).arg(length);
             if (!models.contains(key)) {
                 const QString name = key + QStringLiteral(".glb");

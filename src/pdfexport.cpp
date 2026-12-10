@@ -113,13 +113,19 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
     // The truss to bring: for each series, its straight lengths and their weight.
     double trussWeight = 0;
     {
-        struct Run { QMap<int, int> counts; double weight = 0; int unmade = 0; };
+        struct Run { QMap<int, int> counts; QMap<QString, int> corners; double weight = 0; int unmade = 0; };
         QMap<QString, Run> runs;
         for (const Pipe &p : m_pipes) {
             const TrussModel *model = isVisible(p) ? TrussModel::find(p.truss) : nullptr;
             if (!model)
                 continue;
             Run &run = runs[model->label()];
+            if (p.isCorner()) {
+                ++run.corners[cornerLabel(p.corner, p.ways)];
+                if (const TrussModel::Corner *c = model->corner(p.corner, p.ways))
+                    run.weight += c->weight;
+                continue;
+            }
             const QList<TrussModel::Section> parts = model->pieces(p.length(), p.parts);
             run.unmade += parts.isEmpty();
             for (const TrussModel::Section &s : parts) {
@@ -144,7 +150,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
                                      tr("%1 kg").arg(QLocale().toString(it->weight, 'f', 0)));
                 }
                 y += line;
-                QString parts = describeParts(it->counts);
+                QString parts = describeParts(it->counts, it->corners);
                 if (it->unmade > 0)
                     parts += (parts.isEmpty() ? QString() : QStringLiteral(", ")) + tr("%Ln made to measure", "", it->unmade);
                 write(parts, 2.7, false, Qt::darkGray);

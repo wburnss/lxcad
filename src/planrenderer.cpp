@@ -77,72 +77,186 @@ QColor tint(const QColor &c) {
 }
 
 
-void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const TrussModel &truss, const QColor &ink,
-                const PlanStyle &style, double pxPerMeter) {
-    const double len = p.length();
+namespace {
+
+// One straight run of truss from `from` to `to`, seen from above, built from
+// `joints` (mm along it, ends included): tubes for chords, the diagonals of
+// the top face with those of the bottom one showing through, a rung at each
+// node, and the couplers where its pieces bolt together.
+void paintRun(QPainter &painter, const QTransform &t, QPointF from, QPointF to, const QList<double> &joints,
+              const TrussModel &truss, const QColor &ink, const PlanStyle &style, double pxPerMeter, bool startPlate) {
+    const double len = QLineF(from, to).length();
     if (len <= 0)
         return;
-    const QPointF d = (p.b - p.a) / len, n(-d.y(), d.x());
-    auto at = [&](double s, double y) { return t.map(p.a + d * s + n * y); };
+    const QPointF d = (to - from) / len, n(-d.y(), d.x());
+    auto at = [&](double s, double y) { return t.map(from + d * s + n * y); };
     const double half = truss.width / 2, cy = std::max(0.0, half - truss.chord / 2);
     const double mmPx = pxPerMeter / 1000;
+    const bool fine = truss.width * mmPx >= 6; // big enough to show its bars
 
     QColor body = ink;
-    body.setAlphaF(0.16);
+    body.setAlphaF(0.14);
     painter.setPen(Qt::NoPen);
     painter.setBrush(body);
     painter.drawPolygon(QPolygonF{at(0, -half), at(len, -half), at(len, half), at(0, half)});
     painter.setBrush(Qt::NoBrush);
 
-    const double chordPx = std::max(style.lineWidth * 1.3, truss.chord * mmPx * 0.6);
-    QPen chordPen(ink, chordPx);
-    chordPen.setCapStyle(Qt::FlatCap);
     QList<double> ys = {-cy, cy};
     if (truss.shape == TrussModel::Triangle)
         ys.append(0);
-    painter.setPen(chordPen);
-    for (double y : std::as_const(ys))
-        painter.drawLine(at(0, y), at(len, y));
+    const double chordPx = std::max(style.lineWidth * 1.3, truss.chord * mmPx);
+    const double bracePx = std::max(style.lineWidth * 0.75, chordPx * 0.42);
+    const double thinPx = std::max(style.lineWidth * 0.5, chordPx * 0.28);
+    QColor through = ink; // the bottom face, seen through the top
+    through.setAlphaF(ink.alphaF() * 0.45);
 
-    // The pieces it is built from, or the whole run when the lengths don't add up.
-    const QList<double> joints = truss.joints(len, p.parts);
-
-    // The diagonals, once they are big enough to tell apart.
-    QPen bracePen(ink, std::max(style.lineWidth * 0.8, chordPx * 0.5));
-    bracePen.setCapStyle(Qt::RoundCap);
-    painter.setPen(bracePen);
-    const double pitch = truss.shape == TrussModel::Ladder ? std::max(250.0, truss.width) : truss.width;
-    for (int i = 0; i + 1 < joints.size(); ++i) {
-        const double s0 = joints[i], s1 = joints[i + 1];
-        const int panels = std::max(1, int(std::lround((s1 - s0) / pitch)));
-        const double step = (s1 - s0) / panels;
-        if (step * mmPx < 5)
-            continue;
-        for (int k = 0; k < panels; ++k) {
-            const double a = s0 + k * step, b = a + step;
-            const double from = k % 2 ? cy : -cy;
-            switch (truss.shape) {
-            case TrussModel::Ladder:
-                if (k > 0)
+    if (fine) {
+        const double pitch = truss.shape == TrussModel::Ladder ? std::max(250.0, truss.width) : truss.width;
+        QPen brace(ink, bracePx, Qt::SolidLine, Qt::RoundCap);
+        QPen rung(ink, thinPx, Qt::SolidLine, Qt::FlatCap);
+        QPen below(through, thinPx, Qt::SolidLine, Qt::RoundCap);
+        for (int i = 0; i + 1 < joints.size(); ++i) {
+            const double s0 = joints[i], s1 = joints[i + 1];
+            const int panels = std::max(1, int(std::lround((s1 - s0) / pitch)));
+            const double step = (s1 - s0) / panels;
+            if (step * mmPx < 4)
+                continue;
+            for (int k = 0; k < panels; ++k) {
+                const double a = s0 + k * step, b = a + step;
+                const double y0 = k % 2 ? cy : -cy;
+                if (k > 0) {
+                    painter.setPen(rung);
                     painter.drawLine(at(a, -cy), at(a, cy));
-                break;
-            case TrussModel::Triangle:
-                painter.drawLine(at(a, from), at(b, 0));
-                painter.drawLine(at(a, -from), at(b, 0));
-                break;
-            default:
-                painter.drawLine(at(a, from), at(b, -from));
-                break;
+                }
+                switch (truss.shape) {
+                case TrussModel::Triangle:
+                    // The two sloping faces meet on the top chord; the bottom shows through.
+                    painter.setPen(below);
+                    painter.drawLine(at(a, -y0), at(b, y0));
+                    painter.setPen(brace);
+                    painter.drawLine(at(a, y0), at(b, 0));
+                    painter.drawLine(at(a, -y0), at(b, 0));
+                    break;
+                case TrussModel::Ladder:
+                    painter.setPen(brace);
+                    painter.drawLine(at(a, y0), at(b, -y0));
+                    break;
+                default:
+                    // Crossed: the top face's diagonal over the bottom one's.
+                    painter.setPen(below);
+                    painter.drawLine(at(a, -y0), at(b, y0));
+                    painter.setPen(brace);
+                    painter.drawLine(at(a, y0), at(b, -y0));
+                    break;
+                }
             }
         }
     }
-    // Plates across at the ends and joints.
-    if (half * 2 * mmPx >= 4) {
-        QPen plate(ink, std::max(style.lineWidth * 1.5, chordPx));
-        plate.setCapStyle(Qt::FlatCap);
+
+    // The chords: tubes, with a light line down the middle once they are wide enough.
+    QPen chord(ink, chordPx, Qt::SolidLine, Qt::FlatCap);
+    painter.setPen(chord);
+    for (double y : std::as_const(ys))
+        painter.drawLine(at(0, y), at(len, y));
+    if (chordPx >= 3.5) {
+        QPen shine(PlanRenderer::tint(ink), chordPx * 0.3, Qt::SolidLine, Qt::FlatCap);
+        painter.setPen(shine);
+        for (double y : std::as_const(ys))
+            painter.drawLine(at(0, y), at(len, y));
+    }
+
+    // Couplers on each chord where pieces meet, and an end plate across.
+    if (fine) {
+        const double cl = std::max(35.0, truss.chord * 0.8), cw = truss.chord * 0.65;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ink);
+        for (int i = 0; i < joints.size(); ++i) {
+            const double s = joints[i];
+            if (i == 0 && !startPlate)
+                continue;
+            const double s0 = std::max(0.0, s - cl), s1 = std::min(len, s + cl);
+            for (double y : std::as_const(ys))
+                painter.drawPolygon(QPolygonF{at(s0, y - cw), at(s1, y - cw), at(s1, y + cw), at(s0, y + cw)});
+        }
+        painter.setBrush(Qt::NoBrush);
+        QPen plate(ink, std::max(style.lineWidth, chordPx * 0.5), Qt::SolidLine, Qt::FlatCap);
         painter.setPen(plate);
-        for (double s : std::as_const(joints))
-            painter.drawLine(at(s, -half), at(s, half));
+        for (int i = 0; i < joints.size(); ++i)
+            if (i > 0 || startPlate)
+                painter.drawLine(at(joints[i], -half), at(joints[i], half));
+    } else {
+        QPen edge(ink, std::max(style.lineWidth, chordPx * 0.5), Qt::SolidLine, Qt::FlatCap);
+        painter.setPen(edge);
+        painter.drawLine(at(0, -half), at(0, half));
+        painter.drawLine(at(len, -half), at(len, half));
+    }
+}
+
+QPolygonF convexHull(QList<QPointF> points) {
+    std::sort(points.begin(), points.end(), [](const QPointF &a, const QPointF &b) {
+        return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+    });
+    if (points.size() < 3)
+        return QPolygonF(points);
+    auto cross = [](const QPointF &o, const QPointF &a, const QPointF &b) {
+        return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+    };
+    QList<QPointF> hull;
+    for (int pass = 0; pass < 2; ++pass) {
+        const qsizetype start = hull.size();
+        for (qsizetype i = 0; i < points.size(); ++i) {
+            const QPointF &p = points[pass ? points.size() - 1 - i : i];
+            while (hull.size() >= start + 2 && cross(hull[hull.size() - 2], hull.last(), p) <= 0)
+                hull.removeLast();
+            hull.append(p);
+        }
+        hull.removeLast();
+    }
+    return QPolygonF(hull);
+}
+
+} // namespace
+
+void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const TrussModel &truss, const QColor &ink,
+                const PlanStyle &style, double pxPerMeter) {
+    if (!p.isCorner()) {
+        paintRun(painter, t, p.a, p.b, truss.joints(p.length(), p.parts), truss, ink, style, pxPerMeter, true);
+        return;
+    }
+    // A corner: its legs out from a block at the node.
+    const double half = truss.width / 2, off = truss.hubOffset(p.corner, p.ways);
+    QList<QPointF> hub;
+    for (const QPointF &end : p.legEnds()) {
+        const double leg = QLineF(p.a, end).length();
+        if (leg <= off)
+            continue;
+        const QPointF d = (end - p.a) / leg, n(-d.y(), d.x());
+        const QPointF start = p.a + d * off;
+        paintRun(painter, t, start, end, {0, leg - off}, truss, ink, style, pxPerMeter, false);
+        hub << start + n * half << start - n * half;
+    }
+    // The outside of a bend: where the outer edges of its two legs meet.
+    if (p.ways == 2) {
+        const QList<QPointF> ends = p.legEnds();
+        QPointF bisector = (ends[0] - p.a) / QLineF(p.a, ends[0]).length() + (ends[1] - p.a) / QLineF(p.a, ends[1]).length();
+        const double size = std::hypot(bisector.x(), bisector.y());
+        const double s = std::sin(qDegreesToRadians(std::abs(p.corner)) / 2);
+        if (size > 1e-6 && s > 1e-3)
+            hub << p.a - bisector / size * (half / s);
+    }
+    const QPolygonF block = convexHull(hub);
+    QColor body = ink;
+    body.setAlphaF(0.3);
+    painter.setBrush(body);
+    painter.setPen(QPen(ink, std::max(style.lineWidth * 1.3, truss.chord * pxPerMeter / 1000 * 0.6)));
+    painter.drawPolygon(t.map(block));
+    painter.setBrush(Qt::NoBrush);
+    // Braced across, corner to corner.
+    if (truss.width * pxPerMeter / 1000 >= 6) {
+        painter.setPen(QPen(ink, std::max(style.lineWidth * 0.6, truss.chord * pxPerMeter / 1000 * 0.3)));
+        const QPointF c = t.map(p.a);
+        for (const QPointF &corner : block)
+            painter.drawLine(c, t.map(corner));
     }
 }
 
@@ -281,9 +395,43 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             PlanRenderer::paintTruss(painter, t, p, *truss, ink, style, pxPerMeter);
         } else {
             QPen pen(ink, std::max(style.lineWidth * 3, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter));
-            pen.setCapStyle(Qt::FlatCap);
+            pen.setCapStyle(p.isCorner() ? Qt::RoundCap : Qt::FlatCap);
             painter.setPen(pen);
-            painter.drawLine(a, b);
+            for (const QPointF &end : p.legEnds())
+                painter.drawLine(a, t.map(end));
+        }
+        // A corner carries no name or trim of its own on the plan.
+        if (p.isCorner())
+            continue;
+        // A truss has its name and trim beside its middle, clear of the corners at its ends.
+        if (truss && truss->shape != TrussModel::Tube) {
+            const QPointF mid = (a + b) / 2;
+            const QLineF run(a, b);
+            const bool across = std::abs(b.x() - a.x()) >= std::abs(b.y() - a.y());
+            QPointF normal = run.length() > 0 ? QPointF(-(b.y() - a.y()), b.x() - a.x()) / run.length() : QPointF(0, -1);
+            // Above a run that goes across, to the left of one that goes up.
+            if ((across && normal.y() > 0) || (!across && normal.x() > 0))
+                normal = -normal;
+            const double clear = truss->width / 2 / 1000 * pxPerMeter + style.labelPx * 0.9;
+            const QString height = QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2);
+            const QFontMetricsF nameMetrics(bold), heightMetrics(font);
+            const double gap = style.labelPx * 0.6;
+            const double w = nameMetrics.horizontalAdvance(p.name) + gap + heightMetrics.horizontalAdvance(height);
+            const double h = style.labelPx * 1.6;
+            QPointF at = mid + normal * clear;
+            // The text's box sits on that side of the point.
+            QRectF box(0, 0, w, h);
+            if (across)
+                box.moveCenter(QPointF(at.x(), at.y() - h / 2 + (normal.y() > 0 ? h : 0)));
+            else
+                box.moveTopRight(QPointF(at.x(), at.y() - h / 2));
+            painter.setFont(bold);
+            painter.setPen(ink);
+            painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, p.name);
+            painter.setFont(font);
+            painter.setPen(style.muted);
+            painter.drawText(box, Qt::AlignRight | Qt::AlignVCenter, height);
+            continue;
         }
         painter.setFont(bold);
         const QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;

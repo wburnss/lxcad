@@ -23,6 +23,14 @@ struct Pipe {
     QString layer;  // the layer it is in
     QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
     QList<double> parts; // the truss lengths it was laid from, in order from a; empty: worked out
+    // A truss corner block instead of a run: `a` is its node, `b` the end of
+    // its first leg, and its `ways` legs are `corner` degrees apart, turning
+    // anticlockwise when positive.
+    double corner = 0;
+    int ways = 0;
+
+    bool isCorner() const { return ways > 0; }
+    QList<QPointF> legEnds() const;
 
     QPointF center() const { return (a + b) / 2; }
     double length() const;
@@ -167,7 +175,19 @@ public:
     // The truss catalogue, for the inspector: [{ id, label, maker, series, detail }].
     Q_INVOKABLE QVariantList trussModels() const;
     // "2 × 3 m, 1 × 0.5 m": straight lengths in mm, each with how many.
-    static QString describeParts(const QMap<int, int> &counts);
+    static QString describeParts(const QMap<int, int> &counts, const QMap<QString, int> &corners = {});
+    // "90° corner", "T", "cross".
+    static QString cornerLabel(double angle, int ways);
+    // A series' corners: [{ angle, ways, leg, weight, label }].
+    Q_INVOKABLE QVariantList trussCorners(const QString &id) const;
+    // Where a corner goes with the pointer at (x, y): on the end of a run of the
+    // same series when near, its other legs turning toward the pointer; else its
+    // node on the pointer, first leg at `angle`. { x1, y1 (node), x2, y2 (first
+    // leg's end), corner, ways, height, snapped }.
+    Q_INVOKABLE QVariantMap cornerSnap(double x, double y, const QString &id, double cornerAngle, int ways, double angle,
+                                       double tolerance) const;
+    Q_INVOKABLE QString addTrussCorner(double x1, double y1, double x2, double y2, const QString &id, double corner,
+                                       int ways, double height = -1);
     // A series' straight lengths: [{ length, weight }].
     Q_INVOKABLE QVariantList trussLengths(const QString &id) const;
     // Where a section of `length` goes with the pointer at (x, y): on the end
@@ -177,7 +197,8 @@ public:
                                       double tolerance) const;
     // Lays a section there: onto the end of `pipe` when given, else as a new truss.
     Q_INVOKABLE QString addTrussSection(double x1, double y1, double x2, double y2, const QString &id,
-                                        const QString &pipe = QString(), const QString &end = QString());
+                                        const QString &pipe = QString(), const QString &end = QString(),
+                                        double height = -1);
 
     // Editing. Positions are in millimetres.
     Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());

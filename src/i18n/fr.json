@@ -325,5 +325,11 @@
   "tube ø %1": "tube ø %1",
   "Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop": "Clique pour poser un élément · il s'aimante au bout de la même structure · R le tourne · Maj sans aimant · Échap pour sortir",
   "Section": "Élément",
-  "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops": "Avec une structure choisie sous le plan : la poser élément par élément, aimantés à ses bouts ; R tourne l'élément, Échap arrête"
+  "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops": "Avec une structure choisie sous le plan : la poser élément par élément, aimantés à ses bouts ; R tourne l'élément, Échap arrête",
+  "%1 × %2": "%1 × %2",
+  "%1° corner": "angle %1°",
+  "Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop": "Clique pour poser l'angle · il s'aimante à un bout et se tourne vers le pointeur · R le tourne · Échap pour sortir",
+  "Corner": "Angle",
+  "T": "T",
+  "cross": "croix"
 }

@@ -56,6 +56,8 @@ QJsonObject pipeToJson(const Pipe &p) {
         {QStringLiteral("x2"), p.b.x()}, {QStringLiteral("y2"), p.b.y()},
         {QStringLiteral("height"), p.height}, {QStringLiteral("layer"), p.layer},
         {QStringLiteral("truss"), p.truss},
+        {QStringLiteral("corner"), p.corner},
+        {QStringLiteral("ways"), p.ways},
         {QStringLiteral("parts"), [&] {
              QJsonArray parts;
              for (double l : p.parts)
@@ -110,6 +112,8 @@ Pipe pipeFromJson(const QJsonObject &o) {
         for (const QJsonValue &v : o.value(QStringLiteral("parts")).toArray())
             if (v.toDouble() > 0)
                 p.parts.append(v.toDouble());
+        p.ways = std::clamp(o.value(QStringLiteral("ways")).toInt(), 0, 4);
+        p.corner = p.ways > 0 ? o.value(QStringLiteral("corner")).toDouble(90) : 0;
     }
     return p;
 }
@@ -139,6 +143,16 @@ Fixture fixtureFromJson(const QJsonObject &o) {
 
 double Pipe::length() const {
     return QLineF(a, b).length();
+}
+
+QList<QPointF> Pipe::legEnds() const {
+    QList<QPointF> out;
+    const QPointF v = b - a;
+    for (int i = 0; i < std::max(1, ways); ++i) {
+        const double r = qDegreesToRadians(corner * i);
+        out.append(a + QPointF(v.x() * std::cos(r) - v.y() * std::sin(r), v.x() * std::sin(r) + v.y() * std::cos(r)));
+    }
+    return out;
 }
 
 double Tape::length() const {
@@ -310,23 +324,57 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
              return out;
          }()},
         {QStringLiteral("chord"), TrussModel::find(p.truss) ? TrussModel::find(p.truss)->chord : 48.0},
-        {QStringLiteral("braces"), [&] {
-             // Each a tube from its middle, turned from straight up onto its run; scene units (cm).
+        {QStringLiteral("corner"), p.isCorner()},
+        {QStringLiteral("legs"), [&] {
+             // Each straight run in it, placed from the pipe's middle (scene: x across, y up, z down the plan;
+             // units of 10 mm), with its diagonals from its own middle.
              QVariantList out;
              const TrussModel *truss = TrussModel::find(p.truss);
              if (!truss)
                  return out;
-             const double len = p.length();
-             for (const auto &[from, to] : truss->braces(len, p.parts)) {
-                 const QVector3D a(from.x() - float(len / 2), from.z(), from.y()), b(to.x() - float(len / 2), to.z(), to.y());
-                 const QVector3D d = b - a;
+             const QPointF mid = p.center();
+             auto leg = [&](QPointF from, QPointF to, const QList<double> &parts) {
+                 const double len = QLineF(from, to).length();
+                 if (len <= 0)
+                     return;
+                 QVariantList braces;
+                 for (const auto &[f, e] : truss->braces(len, parts)) {
+                     const QVector3D a(f.x() - float(len / 2), f.z(), f.y()), b(e.x() - float(len / 2), e.z(), e.y());
+                     const QVector3D d = b - a;
+                     braces.append(QVariantMap{
+                         {QStringLiteral("position"), QVariant::fromValue((a + b) / 20)},
+                         {QStringLiteral("length"), d.length()},
+                         {QStringLiteral("rotation"), QVariant::fromValue(QQuaternion::rotationTo(QVector3D(0, 1, 0), d.normalized()))},
+                     });
+                 }
+                 const QPointF c = (from + to) / 2 - mid;
                  out.append(QVariantMap{
-                     {QStringLiteral("position"), QVariant::fromValue((a + b) / 20)},
-                     {QStringLiteral("length"), d.length()},
-                     {QStringLiteral("rotation"), QVariant::fromValue(QQuaternion::rotationTo(QVector3D(0, 1, 0), d.normalized()))},
+                     {QStringLiteral("position"), QVariant::fromValue(QVector3D(float(c.x() / 10), 0, float(-c.y() / 10)))},
+                     {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(to.y() - from.y(), to.x() - from.x()))},
+                     {QStringLiteral("length"), len},
+                     {QStringLiteral("braces"), braces},
                  });
+             };
+             if (!p.isCorner()) {
+                 leg(p.a, p.b, p.parts);
+                 return out;
+             }
+             const double off = truss->hubOffset(p.corner, p.ways);
+             for (const QPointF &end : p.legEnds()) {
+                 const double l = QLineF(p.a, end).length();
+                 if (l > off)
+                     leg(p.a + (end - p.a) / l * off, end, {l - off});
              }
              return out;
+         }()},
+        {QStringLiteral("hub"), [&] {
+             // A corner's block, a cube of its section at the node.
+             const TrussModel *truss = TrussModel::find(p.truss);
+             if (!truss || !p.isCorner())
+                 return QVariantMap();
+             const QPointF c = p.a - p.center();
+             return QVariantMap{{QStringLiteral("position"), QVariant::fromValue(QVector3D(float(c.x() / 10), float(truss->height / 20), float(-c.y() / 10)))},
+                                {QStringLiteral("size"), QVariant::fromValue(QVector3D(float(truss->width / 1000), float(truss->height / 1000), float(truss->width / 1000)))}};
          }()},
     };
 }
@@ -361,11 +409,12 @@ QVariantMap Plan::trussSnap(double x, double y, const QString &id, double length
     const QPointF at(x, y);
     double best = tolerance;
     QVariantMap out;
-    auto result = [](QPointF a, QPointF b, const QString &pipe, const QString &end) {
+    auto result = [](QPointF a, QPointF b, const QString &pipe, const QString &end, double height, bool snapped) {
         return QVariantMap{{QStringLiteral("x1"), a.x()}, {QStringLiteral("y1"), a.y()},
                            {QStringLiteral("x2"), b.x()}, {QStringLiteral("y2"), b.y()},
                            {QStringLiteral("angle"), qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()))},
-                           {QStringLiteral("pipe"), pipe}, {QStringLiteral("end"), end}};
+                           {QStringLiteral("pipe"), pipe}, {QStringLiteral("end"), end},
+                           {QStringLiteral("height"), height}, {QStringLiteral("snapped"), snapped}};
     };
     // Onto an end of the same series, carrying on its line: where the pointer
     // is over the place the section would take.
@@ -373,14 +422,22 @@ QVariantMap Plan::trussSnap(double x, double y, const QString &id, double length
         const double len = p.length();
         if (p.truss != id || !isVisible(p) || len <= 0)
             continue;
-        const QPointF u = (p.b - p.a) / len;
-        const struct { QPointF from; QPointF out; const char *end; } ends[2] = {{p.a, -u, "a"}, {p.b, u, "b"}};
-        for (const auto &e : ends) {
-            const QPointF to = e.from + e.out * length;
-            const double d = distanceToSegment(at, e.from, to, nullptr);
+        // A run's two ends carry it on; a corner's legs start new runs.
+        QList<std::tuple<QPointF, QPointF, QString>> ends;
+        if (p.isCorner()) {
+            for (const QPointF &e : p.legEnds())
+                ends.append({e, (e - p.a) / QLineF(p.a, e).length(), QString()});
+        } else {
+            const QPointF u = (p.b - p.a) / len;
+            ends.append({p.a, -u, QStringLiteral("a")});
+            ends.append({p.b, u, QStringLiteral("b")});
+        }
+        for (const auto &[from, outward, end] : ends) {
+            const QPointF to = from + outward * length;
+            const double d = distanceToSegment(at, from, to, nullptr);
             if (d <= best) {
                 best = d;
-                out = result(e.from, to, p.uuid, QString::fromLatin1(e.end));
+                out = result(from, to, end.isEmpty() ? QString() : p.uuid, end, p.height, true);
             }
         }
     }
@@ -388,18 +445,18 @@ QVariantMap Plan::trussSnap(double x, double y, const QString &id, double length
         return out;
     const double r = qDegreesToRadians(angle);
     const QPointF half(std::cos(r) * length / 2, std::sin(r) * length / 2);
-    return result(at - half, at + half, QString(), QString());
+    return result(at - half, at + half, QString(), QString(), -1, false);
 }
 
 QString Plan::addTrussSection(double x1, double y1, double x2, double y2, const QString &id, const QString &pipe,
-                              const QString &end) {
+                              const QString &end, double height) {
     const TrussModel *truss = TrussModel::find(id);
     const QPointF a(x1, y1), b(x2, y2);
     const double length = QLineF(a, b).length();
     if (!truss || length <= 0)
         return {};
     for (Pipe &p : m_pipes) {
-        if (p.uuid != pipe || p.truss != id)
+        if (p.uuid != pipe || p.truss != id || p.isCorner())
             continue;
         checkpoint();
         // What it was made of so far, then the new piece at its end.
@@ -426,7 +483,7 @@ QString Plan::addTrussSection(double x1, double y1, double x2, double y2, const 
     p.uuid = newUuid();
     p.a = a;
     p.b = b;
-    p.height = 6000;
+    p.height = height > 0 ? height : 6000;
     p.name = tr("LX %1").arg(m_pipes.size() + 1);
     p.layer = m_currentLayer;
     p.truss = id;
@@ -438,14 +495,115 @@ QString Plan::addTrussSection(double x1, double y1, double x2, double y2, const 
     return p.uuid;
 }
 
-QString Plan::describeParts(const QMap<int, int> &counts) {
+QString Plan::describeParts(const QMap<int, int> &counts, const QMap<QString, int> &corners) {
     QStringList parts;
     // Longest first.
     for (auto it = counts.constEnd(); it != counts.constBegin();) {
         --it;
         parts.append(tr("%1 × %2 m").arg(it.value()).arg(QLocale().toString(it.key() / 1000.0, 'g', 4)));
     }
+    for (auto it = corners.constBegin(); it != corners.constEnd(); ++it)
+        parts.append(tr("%1 × %2").arg(it.value()).arg(it.key()));
     return parts.join(QStringLiteral(", "));
+}
+
+QString Plan::cornerLabel(double angle, int ways) {
+    if (ways == 3)
+        return tr("T");
+    if (ways == 4)
+        return tr("cross");
+    return tr("%1° corner").arg(QLocale().toString(std::abs(angle), 'g', 3));
+}
+
+QVariantList Plan::trussCorners(const QString &id) const {
+    QVariantList out;
+    if (const TrussModel *t = TrussModel::find(id))
+        for (const TrussModel::Corner &c : t->corners)
+            out.append(QVariantMap{{QStringLiteral("angle"), c.angle}, {QStringLiteral("ways"), c.ways},
+                                   {QStringLiteral("leg"), c.leg}, {QStringLiteral("weight"), c.weight},
+                                   {QStringLiteral("label"), c.ways == 2 ? QStringLiteral("%1°").arg(c.angle) : cornerLabel(c.angle, c.ways)}});
+    return out;
+}
+
+QVariantMap Plan::cornerSnap(double x, double y, const QString &id, double cornerAngle, int ways, double angle,
+                             double tolerance) const {
+    const TrussModel *truss = TrussModel::find(id);
+    const TrussModel::Corner *c = truss ? truss->corner(cornerAngle, ways) : nullptr;
+    if (!c)
+        return {};
+    const QPointF at(x, y);
+    auto rotate = [](QPointF v, double degrees) {
+        const double r = qDegreesToRadians(degrees);
+        return QPointF(v.x() * std::cos(r) - v.y() * std::sin(r), v.x() * std::sin(r) + v.y() * std::cos(r));
+    };
+    auto result = [&](QPointF node, QPointF dir, double turn, double height, bool snapped) {
+        const QPointF end = node + dir * c->leg;
+        return QVariantMap{{QStringLiteral("x1"), node.x()}, {QStringLiteral("y1"), node.y()},
+                           {QStringLiteral("x2"), end.x()}, {QStringLiteral("y2"), end.y()},
+                           {QStringLiteral("corner"), turn}, {QStringLiteral("ways"), ways},
+                           {QStringLiteral("height"), height}, {QStringLiteral("snapped"), snapped}};
+    };
+    // On an open end of a run (or of another corner's leg): its first leg goes back
+    // onto that end, the others turn the way the pointer is.
+    double best = std::max(tolerance, c->leg);
+    QVariantMap out;
+    for (const Pipe &p : m_pipes) {
+        if (p.truss != id || !isVisible(p) || p.length() <= 0)
+            continue;
+        QList<QPair<QPointF, QPointF>> ends; // the end, and outward from it
+        if (p.isCorner()) {
+            for (const QPointF &e : p.legEnds())
+                ends.append({e, (e - p.a) / QLineF(p.a, e).length()});
+        } else {
+            const QPointF u = (p.b - p.a) / p.length();
+            ends.append({p.a, -u});
+            ends.append({p.b, u});
+        }
+        for (const auto &[end, outward] : ends) {
+            const QPointF node = end + outward * c->leg;
+            const double d = QLineF(at, node).length();
+            if (d > best)
+                continue;
+            best = d;
+            const QPointF back = -outward;
+            // The way round that sends the second leg nearest the pointer.
+            double turn = c->angle;
+            if (ways == 2) {
+                const QPointF towards = at - node;
+                const QPointF left = rotate(back, c->angle), right = rotate(back, -c->angle);
+                if (QPointF::dotProduct(right, towards) > QPointF::dotProduct(left, towards))
+                    turn = -c->angle;
+            }
+            out = result(node, back, turn, p.height, true);
+        }
+    }
+    if (!out.isEmpty())
+        return out;
+    const double r = qDegreesToRadians(angle);
+    return result(at, QPointF(std::cos(r), std::sin(r)), c->angle, -1, false);
+}
+
+QString Plan::addTrussCorner(double x1, double y1, double x2, double y2, const QString &id, double corner, int ways,
+                             double height) {
+    const TrussModel *truss = TrussModel::find(id);
+    if (!truss || !truss->corner(corner, ways) || QLineF(x1, y1, x2, y2).length() <= 0)
+        return {};
+    checkpoint();
+    Pipe p;
+    p.uuid = newUuid();
+    p.a = QPointF(x1, y1);
+    p.b = QPointF(x2, y2);
+    p.height = height > 0 ? height : 6000;
+    p.layer = m_currentLayer;
+    p.truss = id;
+    p.corner = corner;
+    p.ways = ways;
+    p.name = cornerLabel(corner, ways);
+    m_pipes.append(p);
+    m_selection = {p.uuid};
+    emit selectionChanged();
+    commit();
+    return p.uuid;
 }
 
 // ---------------------------------------------------------------- layers
@@ -723,8 +881,8 @@ QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe) co
     QString best;
     double bestDistance = tolerance;
     for (const Pipe &pipe : m_pipes) {
-        // Nothing hangs on a pipe that can't be seen.
-        if (!isVisible(pipe))
+        // Nothing hangs on a pipe that can't be seen, nor on a corner block.
+        if (!isVisible(pipe) || pipe.isCorner())
             continue;
         QPointF c;
         const double d = distanceToSegment(p, pipe.a, pipe.b, &c);
@@ -1150,14 +1308,24 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             if (layer(value.toString()))
                 p.layer = value.toString();
         } else if (key == QLatin1String("truss")) {
-            p.truss = TrussModel::find(value.toString()) ? value.toString() : QString();
+            const TrussModel *model = TrussModel::find(value.toString());
+            if (p.isCorner()) {
+                // Only to a series with the same corner, on its legs.
+                const TrussModel::Corner *c = model ? model->corner(p.corner, p.ways) : nullptr;
+                if (c && p.length() > 0) {
+                    p.truss = value.toString();
+                    p.b = p.a + (p.b - p.a) / p.length() * c->leg;
+                }
+                continue;
+            }
+            p.truss = model ? value.toString() : QString();
             p.parts.clear();
         } else if (key == QLatin1String("height")) {
             p.height = value.toDouble();
             for (Fixture &f : m_fixtures)
                 if (f.pipe == p.uuid)
                     f.z = p.height;
-        } else if (key == QLatin1String("length") && value.toDouble() > 0) {
+        } else if (key == QLatin1String("length") && value.toDouble() > 0 && !p.isCorner()) {
             // Keeps the pipe's center and direction.
             const QPointF c = p.center();
             const double len = p.length();
@@ -1402,7 +1570,9 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     for (const Pipe &pipe : m_pipes) {
         if (!isVisible(pipe))
             continue;
-        const double d = distanceToSegment(p, pipe.a, pipe.b, nullptr);
+        double d = distanceToSegment(p, pipe.a, pipe.b, nullptr);
+        for (const QPointF &end : pipe.legEnds())
+            d = std::min(d, distanceToSegment(p, pipe.a, end, nullptr));
         // A truss is picked anywhere across its width.
         const TrussModel *truss = TrussModel::find(pipe.truss);
         if (d <= tolerance + (truss ? truss->width / 2 : 0) && d < bestDistance) {
@@ -1534,6 +1704,7 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("truss"), same ? QVariant(truss) : QVariant());
         // What it takes to build them, from the maker's straight lengths.
         QMap<int, int> counts;
+        QMap<QString, int> corners;
         double weight = 0, missing = 0;
         bool any = false;
         for (const Pipe *p : std::as_const(pipes)) {
@@ -1541,6 +1712,12 @@ void Plan::updateSelectionInfo() {
             if (!model)
                 continue;
             any = true;
+            if (p->isCorner()) {
+                ++corners[cornerLabel(p->corner, p->ways)];
+                if (const TrussModel::Corner *c = model->corner(p->corner, p->ways))
+                    weight += c->weight;
+                continue;
+            }
             double built = 0;
             const QList<TrussModel::Section> parts = model->pieces(p->length(), p->parts, &built);
             if (parts.isEmpty())
@@ -1551,7 +1728,7 @@ void Plan::updateSelectionInfo() {
             }
         }
         if (any && same) {
-            info.insert(QStringLiteral("trussParts"), describeParts(counts));
+            info.insert(QStringLiteral("trussParts"), describeParts(counts, corners));
             info.insert(QStringLiteral("trussWeight"), weight);
             info.insert(QStringLiteral("trussMissing"), qRound(missing));
         }
@@ -1600,6 +1777,7 @@ void Plan::updateSelectionInfo() {
     if (pipes.size() == 1 && fixtures.isEmpty()) {
         const Pipe *p = pipes.first();
         info.insert(QStringLiteral("name"), p->name);
+        info.insert(QStringLiteral("corner"), p->isCorner());
         info.insert(QStringLiteral("height"), qRound(p->height));
         info.insert(QStringLiteral("length"), qRound(p->length()));
         info.insert(QStringLiteral("x"), qRound(p->center().x()));

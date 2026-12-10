@@ -482,6 +482,7 @@ Rectangle {
                         spacing: 8
                         InspectorField {
                             Layout.fillWidth: true
+                            visible: inspector.info.corner !== true
                             label: qsTr("Length")
                             suffix: "m"
                             numeric: true

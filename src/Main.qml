@@ -39,6 +39,9 @@ ApplicationWindow {
     property string drawTruss: ""
     property real drawLength: 0
     property real drawAngle: 0
+    // Or a corner of the series: its angle and legs (0: a straight section).
+    property real drawCorner: 90
+    property int drawWays: 0
     readonly property bool assembling: tool === "pipe" && drawTruss !== ""
     // Single-key shortcuts stay off while a field has the keyboard or a dialog is up.
     readonly property bool typing: (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition"))
@@ -312,8 +315,10 @@ ApplicationWindow {
                             function sectionAt(x, y, free) {
                                 let p = planView.toPlan(x, y)
                                 if (!free) p = planView.snapped(p.x, p.y, 50)
-                                return plan.trussSnap(p.x, p.y, win.drawTruss, win.drawLength, win.drawAngle,
-                                                      free ? 0 : 30 * 1000 / planView.pxPerMeter)
+                                const tolerance = free ? 0 : 30 * 1000 / planView.pxPerMeter
+                                if (win.drawWays > 0)
+                                    return plan.cornerSnap(p.x, p.y, win.drawTruss, win.drawCorner, win.drawWays, win.drawAngle, tolerance)
+                                return plan.trussSnap(p.x, p.y, win.drawTruss, win.drawLength, win.drawAngle, tolerance)
                             }
                             function showSection(x, y, free) {
                                 if (!win.assembling || !pointerInside) { planView.pipePreview = false; return }
@@ -321,8 +326,10 @@ ApplicationWindow {
                                 planView.pipeTruss = win.drawTruss
                                 planView.pipeFrom = Qt.point(s.x1, s.y1)
                                 planView.pipeTo = Qt.point(s.x2, s.y2)
-                                planView.pipeSnapped = s.pipe !== ""
-                                planView.pipePreview = true
+                                planView.pipeSnapped = s.snapped === true
+                                planView.pipeCorner = win.drawWays > 0 ? s.corner : 0
+                                planView.pipeWays = win.drawWays
+                                planView.pipePreview = s.x1 !== undefined
                             }
                             onExited: if (win.assembling) planView.pipePreview = false
 
@@ -339,8 +346,15 @@ ApplicationWindow {
                                 // Truss goes down a section a click, bolted onto what is there.
                                 if (win.assembling) {
                                     const s = sectionAt(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
-                                    plan.addTrussSection(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.pipe, s.end)
-                                    win.drawAngle = s.angle
+                                    if (s.x1 === undefined) return
+                                    if (win.drawWays > 0) {
+                                        plan.addTrussCorner(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.corner, s.ways, s.height)
+                                        // Then on with straight sections, off its legs.
+                                        win.drawWays = 0
+                                    } else {
+                                        plan.addTrussSection(s.x1, s.y1, s.x2, s.y2, win.drawTruss, s.pipe, s.end, s.height)
+                                        win.drawAngle = s.angle
+                                    }
                                     showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     return
                                 }
@@ -508,7 +522,9 @@ ApplicationWindow {
                                 id: toolHint
                                 anchors.centerIn: parent
                                 color: theme.accentForeground
-                                text: win.assembling
+                                text: win.assembling && win.drawWays > 0
+                                      ? qsTr("Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop")
+                                      : win.assembling
                                       ? qsTr("Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop")
                                       : win.tool === "pipe"
                                       ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
@@ -558,6 +574,7 @@ ApplicationWindow {
                                     displayText: currentIndex < 0 ? "" : models[currentIndex].label
                                     onActivated: (i) => {
                                         win.drawTruss = models[i].id
+                                        win.drawWays = 0
                                         const lengths = plan.trussLengths(win.drawTruss).map(l => l.length)
                                         // The same length when the series has it, else 3 m, else its longest.
                                         if (lengths.indexOf(win.drawLength) < 0)
@@ -594,7 +611,39 @@ ApplicationWindow {
                                             bottomInset: 0
                                             Material.roundedScale: theme.radius
                                             Material.foreground: on ? theme.accentForeground : theme.foreground
-                                            onClicked: win.drawLength = modelData.length
+                                            onClicked: { win.drawLength = modelData.length; win.drawWays = 0 }
+                                        }
+                                    }
+                                }
+                                Label {
+                                    visible: win.drawTruss !== "" && cornerRepeater.count > 0
+                                    text: qsTr("Corner")
+                                    font.pixelSize: 11
+                                    color: win.muted
+                                }
+                                Flow {
+                                    visible: win.drawTruss !== "" && cornerRepeater.count > 0
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Repeater {
+                                        id: cornerRepeater
+                                        model: plan.trussCorners(win.drawTruss)
+                                        Button {
+                                            required property var modelData
+                                            readonly property bool on: win.drawWays === modelData.ways && Math.abs(win.drawCorner - modelData.angle) < 0.5
+                                            objectName: "corner" + modelData.angle + "x" + modelData.ways
+                                            text: modelData.label
+                                            highlighted: on
+                                            flat: !on
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            implicitHeight: 32
+                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                            topInset: 0
+                                            bottomInset: 0
+                                            Material.roundedScale: theme.radius
+                                            Material.foreground: on ? theme.accentForeground : theme.foreground
+                                            onClicked: { win.drawCorner = modelData.angle; win.drawWays = modelData.ways }
                                         }
                                     }
                                 }

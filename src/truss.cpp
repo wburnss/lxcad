@@ -1,6 +1,7 @@
 #include "truss.h"
 
 #include <QHash>
+#include <QtMath>
 #include <QVector>
 #include <algorithm>
 #include <climits>
@@ -30,7 +31,46 @@ TrussModel asd(const char *id, const char *series, TrussModel::Shape shape, doub
     return t;
 }
 
+// Two-way corners at 45, 60, 90, 120 and 135°, the sharp ones on longer legs,
+// then a T and a cross on the short legs when the series has them (weight 0: not on the sheet).
+QList<TrussModel::Corner> cornerSet(double longLeg, double shortLeg, std::initializer_list<double> kg, double tee = -1,
+                                  double cross = -1) {
+    const double angles[5] = {45, 60, 90, 120, 135};
+    QList<TrussModel::Corner> out;
+    int i = 0;
+    for (double w : kg) {
+        if (i < 5)
+            out.append({angles[i], 2, angles[i] < 90 ? longLeg : shortLeg, w});
+        ++i;
+    }
+    if (tee >= 0)
+        out.append({90, 3, shortLeg, tee});
+    if (cross >= 0)
+        out.append({90, 4, shortLeg, cross});
+    return out;
+}
+
+TrussModel with(TrussModel t, QList<TrussModel::Corner> c) {
+    t.corners = std::move(c);
+    return t;
+}
+
 } // namespace
+
+const TrussModel::Corner *TrussModel::corner(double angle, int ways) const {
+    for (const Corner &c : corners)
+        if (c.ways == ways && std::abs(c.angle - std::abs(angle)) < 0.5)
+            return &c;
+    return nullptr;
+}
+
+double TrussModel::hubOffset(double angle, int ways) const {
+    const double half = width / 2;
+    if (ways != 2)
+        return half;
+    const double a = qDegreesToRadians(std::clamp(std::abs(angle), 20.0, 180.0)) / 2;
+    return std::max(half * 0.5, half / std::tan(a));
+}
 
 // Lengths and weights from ASD's data sheets (alusd.com, "poutres livrées sans
 // kit"). The section is in each series' name; the tube is ø 50 where the
@@ -38,52 +78,68 @@ TrussModel asd(const char *id, const char *series, TrussModel::Shape shape, doub
 const QList<TrussModel> &TrussModel::catalogue() {
     using S = TrussModel;
     static const QList<TrussModel> list = {
-        asd("asd-ex50", "EX 50", S::Tube, 50, 50, 50,
+        with(asd("asd-ex50", "EX 50", S::Tube, 50, 50, 50,
             lengths({0.25, 0.29, 0.45, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {0.53, 0.56, 0.695, 0.7, 1.15, 1.56, 2, 2.4, 2.8, 3.2, 3.6})),
-        asd("asd-fx50", "FX 50", S::Tube, 50, 50, 50,
+             cornerSet(250, 250, {}, 1.25, 1.5) + QList<TrussModel::Corner>{{90, 2, 250, 0.8}}),
+        with(asd("asd-fx50", "FX 50", S::Tube, 50, 50, 50,
             lengths({0.25, 0.29, 0.45, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {0.59, 0.65, 0.85, 0.9, 1.5, 2.19, 2.7, 3.3, 3.9, 4.5, 5.1})),
-        asd("asd-sd150", "SD 150", S::Triangle, 150, 130, 30,
+             cornerSet(250, 250, {}, 1.25, 1.5) + QList<TrussModel::Corner>{{90, 2, 250, 0.8}}),
+        with(asd("asd-sd150", "SD 150", S::Triangle, 150, 130, 30,
             lengths({0.25, 0.35, 0.5, 0.7, 1, 1.5, 2, 2.5, 3}, {0.7, 0.8, 0.95, 1.1, 1.5, 2.15, 2.8, 3.45, 4})),
-        asd("asd-sc150", "SC 150", S::Square, 150, 150, 30,
+             cornerSet(400, 250, {1.1, 1.1, 0.8, 0.8, 0.8}, 1.2, 1.6)),
+        with(asd("asd-sc150", "SC 150", S::Square, 150, 150, 30,
             lengths({0.25, 0.35, 0.5, 0.7, 1, 1.5, 2, 2.5, 3}, {0.7, 0.8, 0.95, 1.1, 2.4, 2.15, 2.8, 3.45, 4})),
-        asd("asd-sd250", "SD 250", S::Triangle, 250, 217, 35,
+             cornerSet(400, 250, {1.1, 1.1, 0.8, 0.8, 0.8}, 1.2, 1.5)),
+        with(asd("asd-sd250", "SD 250", S::Triangle, 250, 217, 35,
             lengths({0.25, 0.29, 0.5, 0.71, 0.74, 1, 1.5, 2, 2.5, 3},
                      {1.75, 1.75, 2.1, 2.25, 2.25, 2.5, 5.15, 6.65, 8.25, 10.5})),
-        asd("asd-sc250", "SC 250", S::Square, 250, 250, 35,
+             cornerSet(800, 400, {3, 3, 2.4, 3, 3}, 3.5)),
+        with(asd("asd-sc250", "SC 250", S::Square, 250, 250, 35,
             lengths({0.25, 0.29, 0.5, 0.71, 0.74, 1, 1.5, 2, 2.5, 3},
                      {1.75, 1.75, 2.1, 2.25, 2.25, 2.5, 5.15, 6.65, 8.25, 10.5})),
+             cornerSet(800, 500, {4.5, 4.5, 3.5, 3.5, 3.5}, 4.7, 5.8)),
         asd("asd-ex290", "EX 290", S::Ladder, 290, 50, 50,
             lengths({0.25, 0.29, 0.5, 0.71, 0.74, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {1.3, 1.3, 1.5, 2, 2, 2.3, 3.4, 4.5, 5.6, 6.3, 7.5, 8.4})),
-        asd("asd-sx290", "SX 290", S::Triangle, 290, 251, 50,
+        with(asd("asd-sx290", "SX 290", S::Triangle, 290, 251, 50,
             lengths({0.25, 0.29, 0.5, 0.71, 0.742, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {2, 2, 2.7, 3.45, 3.5, 4.3, 5.9, 7.45, 9.1, 10.5, 13, 14.5})),
-        asd("asd-sx290fc", "SX 290 FC", S::Triangle, 290, 251, 50,
+             cornerSet(1000, 500, {6, 6, 3.5, 4, 4}, 5)),
+        with(asd("asd-sx290fc", "SX 290 FC", S::Triangle, 290, 251, 50,
             lengths({0.25, 0.29, 0.5, 0.71, 0.742, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {2.5, 2.5, 2.9, 5, 5, 5.5, 7.9, 10.5, 13.3, 16, 18.5, 22})),
-        asd("asd-sz290", "SZ 290", S::Square, 290, 290, 50,
+             cornerSet(1000, 500, {7.5, 7.5, 4.8, 5.2, 5.2}, 7.5)),
+        with(asd("asd-sz290", "SZ 290", S::Square, 290, 290, 50,
             lengths({0.25, 0.29, 0.5, 0.71, 0.74, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {2.7, 2.7, 3.6, 4, 4.3, 5.7, 8, 10, 12, 18.5, 19, 19.8})),
-        asd("asd-sz290fc", "SZ 290 FC", S::Square, 290, 290, 50,
+             cornerSet(1000, 500, {7.1, 7.1, 4.7, 5.5, 5.5})),
+        with(asd("asd-sz290fc", "SZ 290 FC", S::Square, 290, 290, 50,
             lengths({0.145, 0.25, 0.29, 0.5, 0.645, 0.71, 0.74, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {3, 3, 3, 4.1, 6, 6, 6, 7.1, 10, 13, 16, 20, 22, 25})),
-        asd("asd-sc300", "SC 300", S::Square, 300, 300, 50,
+             cornerSet(1000, 500, {8.3, 8.3, 6, 6.1, 6.1})),
+        with(asd("asd-sc300", "SC 300", S::Square, 300, 300, 50,
             lengths({0.145, 0.25, 0.29, 0.5, 0.645, 0.71, 0.74, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {3, 3, 3, 4.1, 6, 6, 6, 7.1, 10, 13, 16, 20, 22, 25})),
-        asd("asd-sx390", "SX 390", S::Triangle, 390, 338, 50,
+             cornerSet(1000, 500, {8.3, 8.3, 6, 6.1, 6.1}, 7.5)),
+        with(asd("asd-sx390", "SX 390", S::Triangle, 390, 338, 50,
             lengths({0.25, 0.29, 0.5, 0.6, 0.81, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {4, 4, 5.6, 5.9, 6.3, 7, 9, 11, 13.5, 16, 19, 21.5})),
-        asd("asd-sc390", "SC 390", S::Square, 390, 390, 50,
+             cornerSet(1200, 600, {12, 12, 6, 6, 6}, 9.5)),
+        with(asd("asd-sc390", "SC 390", S::Square, 390, 390, 50,
             lengths({0.25, 0.29, 0.5, 0.6, 0.81, 1, 1.5, 2, 2.5, 3, 3.5, 4},
                      {4.3, 4.3, 5, 8, 8.5, 9, 12, 15, 18, 21, 24, 27})),
-        asd("asd-sr5030", "SR 5030", S::Rectangle, 500, 300, 50,
+             cornerSet(1200, 600, {9, 9, 7.5, 8, 8}, 0, 0)),
+        with(asd("asd-sr5030", "SR 5030", S::Rectangle, 500, 300, 50,
             lengths({0.29, 0.5, 0.71, 1, 1.5, 2, 2.5, 3, 3.5, 4}, {2.6, 4.5, 7, 8, 13, 17, 21.5, 25.5, 30, 39})),
-        asd("asd-st500", "ST 500", S::Triangle, 500, 433, 50,
+             QList<TrussModel::Corner>{{90, 2, 500, 0}, {90, 3, 500, 0}, {90, 4, 500, 0}}),
+        with(asd("asd-st500", "ST 500", S::Triangle, 500, 433, 50,
             lengths({0.7, 1.4, 2.1, 2.8}, {12, 15, 24, 31})),
-        asd("asd-sc500", "SC 500", S::Square, 500, 500, 50,
+             QList<TrussModel::Corner>{{90, 2, 250, 12}}),
+        with(asd("asd-sc500", "SC 500", S::Square, 500, 500, 50,
             lengths({0.7, 1.4, 2.1, 2.8}, {12, 18, 24, 31})),
+             QList<TrussModel::Corner>{{90, 2, 250, 56}, {90, 3, 250, 56}, {90, 4, 250, 56}}),
         // A pre-rig truss, sold in one length.
         asd("asd-sr6043r", "SR 6043 R", S::Rectangle, 599, 429, 50, lengths({2.4}, {})),
     };

@@ -134,13 +134,15 @@ void PlanView::paint(QPainter *painter) {
             section.b = m_pipeTo;
             section.truss = m_pipeTruss;
             section.parts = {section.length()};
+            section.corner = m_pipeCorner;
+            section.ways = m_pipeWays;
             PlanStyle style;
             PlanRenderer::paintTruss(*painter, t, section, *truss, m_accent, style, m_pxPerMeter);
             // Where it bolts on.
             if (m_pipeSnapped) {
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(m_accent);
-                painter->drawEllipse(a, 5, 5);
+                painter->drawEllipse(m_pipeWays > 0 ? b : a, 5, 5);
                 painter->setBrush(Qt::NoBrush);
             }
         } else {

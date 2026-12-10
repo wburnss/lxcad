@@ -32,6 +32,9 @@ class PlanView : public QQuickPaintedItem {
     Q_PROPERTY(QString pipeTruss MEMBER m_pipeTruss NOTIFY overlayChanged)
     // It meets the end of a truss already there.
     Q_PROPERTY(bool pipeSnapped MEMBER m_pipeSnapped NOTIFY overlayChanged)
+    // A corner rather than a section: its turn and legs (pipeFrom its node, pipeTo its first leg's end).
+    Q_PROPERTY(double pipeCorner MEMBER m_pipeCorner NOTIFY overlayChanged)
+    Q_PROPERTY(int pipeWays MEMBER m_pipeWays NOTIFY overlayChanged)
     // A selection rectangle, in window pixels.
     Q_PROPERTY(QRectF band MEMBER m_band NOTIFY overlayChanged)
 
@@ -78,5 +81,7 @@ private:
     QPointF m_pipeFrom, m_pipeTo;
     QString m_pipeTruss;
     bool m_pipeSnapped = false;
+    double m_pipeCorner = 0;
+    int m_pipeWays = 0;
     QRectF m_band;
 };

@@ -13,6 +13,13 @@ struct TrussModel {
         double length; // mm
         double weight; // kg
     };
+    // A corner block: legs from a node, `angle` apart (90 for a T or a cross).
+    struct Corner {
+        double angle; // between two legs, degrees
+        int ways;     // 2 legs, 3 (a T) or 4 (a cross)
+        double leg;   // node to the end of a leg, mm
+        double weight;
+    };
 
     QString id;     // stable, saved in plans: "asd-sz290"
     QString maker;  // "ASD"
@@ -22,6 +29,7 @@ struct TrussModel {
     double height = 290; // outer, mm
     double chord = 50;   // main tube diameter, mm
     QList<Section> sections;
+    QList<Corner> corners;
 
     QString label() const { return maker + QLatin1Char(' ') + series; }
     // The straight lengths that make up `length`, longest first, the fewest
@@ -38,6 +46,10 @@ struct TrussModel {
     // The diagonals of its side faces, for 3D: segments in mm, x along the
     // run from its start, y across, z up from the trim.
     QList<QPair<QVector3D, QVector3D>> braces(double length, const QList<double> &parts = {}) const;
+
+    const Corner *corner(double angle, int ways) const;
+    // How far out from the node of a corner its legs start clear of each other, mm.
+    double hubOffset(double angle, int ways) const;
 
     static const QList<TrussModel> &catalogue();
     static const TrussModel *find(const QString &id);

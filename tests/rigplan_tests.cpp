@@ -708,7 +708,8 @@ private slots:
         f.plan.clearSelection();
         QCOMPARE(f.plan.itemAt(0, 5000 + 140, 10), pipe);
         QVERIFY(f.plan.pipeAt(0, 0).value("chords").toList().size() == 4);
-        QVERIFY(f.plan.pipeAt(0, 0).value("braces").toList().size() > 40);
+        QCOMPARE(f.plan.pipeAt(0, 0).value("legs").toList().size(), 1);
+        QVERIFY(f.plan.pipeAt(0, 0).value("legs").toList().first().toMap().value("braces").toList().size() > 40);
         QCOMPARE(sz->joints(8500), (QList<double>{0, 4000, 8000, 8500}));
         // Unknown ids are refused.
         f.plan.select(pipe);
@@ -778,6 +779,79 @@ private slots:
         f.plan.select(first);
         f.plan.setSelected("length", 8500);
         QVERIFY(f.plan.pipes().first().parts.isEmpty());
+    }
+
+    void trussTurnsCorners() {
+        Fixture_ f;
+        const TrussModel *sz = TrussModel::find("asd-sz290");
+        QVERIFY(sz->corner(90, 2) && sz->corner(45, 2) && !sz->corner(90, 3));
+        QCOMPARE(sz->corner(90, 2)->leg, 500.0);
+        QCOMPARE(sz->corner(60, 2)->leg, 1000.0);
+        QVERIFY(TrussModel::find("asd-sc250")->corner(90, 4));
+        // A 3 m run along x, at 7 m.
+        const QString run = f.plan.addTrussSection(0, 0, 3000, 0, "asd-sz290", QString(), QString(), 7000);
+        // A 90° corner near its right end, the pointer above: its first leg back onto
+        // the end, its second turning up, at the run's trim.
+        QVariantMap c = f.plan.cornerSnap(3400, 300, "asd-sz290", 90, 2, 0, 300);
+        QVERIFY(c.value("snapped").toBool());
+        QCOMPARE(QPointF(c.value("x1").toDouble(), c.value("y1").toDouble()), QPointF(3500, 0));
+        QCOMPARE(QPointF(c.value("x2").toDouble(), c.value("y2").toDouble()), QPointF(3000, 0));
+        QCOMPARE(c.value("height").toDouble(), 7000.0);
+        const double turn = c.value("corner").toDouble();
+        QCOMPARE(qAbs(turn), 90.0);
+        const QString corner = f.plan.addTrussCorner(c.value("x1").toDouble(), c.value("y1").toDouble(), c.value("x2").toDouble(),
+                                                     c.value("y2").toDouble(), "asd-sz290", turn, 2, c.value("height").toDouble());
+        QVERIFY(!corner.isEmpty());
+        const Pipe cp = f.plan.pipes().last();
+        QVERIFY(cp.isCorner());
+        QCOMPARE(cp.height, 7000.0);
+        const QList<QPointF> legs = cp.legEnds();
+        QCOMPARE(legs.size(), 2);
+        QVERIFY(QLineF(legs[1], QPointF(3500, 500)).length() < 1e-6);
+        // With the pointer below, it turns down instead.
+        QVERIFY(f.plan.cornerSnap(-400, -300, "asd-sz290", 90, 2, 0, 300).value("y2").toDouble() == 0);
+        // A section off its second leg starts a new run up from there.
+        QVariantMap s = f.plan.trussSnap(3500, 1400, "asd-sz290", 2000, 0, 300);
+        QVERIFY(s.value("snapped").toBool());
+        QCOMPARE(s.value("pipe").toString(), QString());
+        QCOMPARE(QPointF(s.value("x1").toDouble(), s.value("y1").toDouble()), QPointF(3500, 500));
+        QCOMPARE(QPointF(s.value("x2").toDouble(), s.value("y2").toDouble()), QPointF(3500, 2500));
+        f.plan.addTrussSection(s.value("x1").toDouble(), s.value("y1").toDouble(), s.value("x2").toDouble(),
+                               s.value("y2").toDouble(), "asd-sz290", QString(), QString(), s.value("height").toDouble());
+        QCOMPARE(f.plan.pipeCount(), 3);
+        QCOMPARE(f.plan.pipes().last().height, 7000.0);
+        // Picked on its legs; it takes no fixtures and keeps its legs when asked for a length.
+        f.plan.clearSelection();
+        QCOMPARE(f.plan.itemAt(3500, 300, 10), corner);
+        f.plan.select(corner);
+        QCOMPARE(f.plan.selectionInfo().value("corner").toBool(), true);
+        f.plan.setSelected("length", 9000);
+        QCOMPARE(f.plan.pipes().at(1).length(), 500.0);
+        QVERIFY(f.plan.snapToPipe(QPointF(3500, 250), 50, nullptr).isEmpty());
+        // Counted with the rest.
+        f.plan.selectAll();
+        QCOMPARE(f.plan.selectionInfo().value("trussWeight").toDouble(), 18.5 + 4.7 + 10);
+        QVERIFY(f.plan.selectionInfo().value("trussParts").toString().contains("90"));
+        QCOMPARE(f.plan.pipeAt(1, 0).value("legs").toList().size(), 2);
+        // Saved, printed, and back from MVR as the same corner.
+        const QString path = f.dir.path() + "/corner.rigplan";
+        QVERIFY(f.plan.save(path));
+        Plan other(&f.library);
+        QVERIFY(other.load(path));
+        QCOMPARE(other.toJson(), f.plan.toJson());
+        QVERIFY(f.plan.exportPdf(f.dir.path() + "/corner.pdf"));
+        const QString mvr = f.dir.path() + "/corner.mvr";
+        QVERIFY(f.plan.exportMvr(mvr));
+        Plan back(&f.library);
+        QVERIFY(back.importMvr(mvr));
+        QCOMPARE(back.pipeCount(), 3);
+        const auto found = std::find_if(back.pipes().cbegin(), back.pipes().cend(), [](const Pipe &p) { return p.isCorner(); });
+        QVERIFY(found != back.pipes().cend());
+        QCOMPARE(found->ways, 2);
+        QCOMPARE(found->corner, turn);
+        QVERIFY(QLineF(found->a, QPointF(3500, 0)).length() < 1);
+        QVERIFY(QLineF(found->legEnds()[1], QPointF(3500, 500)).length() < 1);
+        QCOMPARE(qRound(found->height), 7000);
     }
 
     void mvrRoundTrips() {
@@ -1285,6 +1359,18 @@ private slots:
         QCOMPARE(backend.plan()->pipeCount(), before + 1);
         QCOMPARE(backend.plan()->pipes().last().parts, (QList<double>{2000, 2000}));
         QCOMPARE(window->property("tool").toString(), QString("pipe"));
+        // A 90° corner from the panel, onto the far end, turning toward the pointer; then back to sections.
+        auto *cornerButton = item(window->contentItem(), "corner90x2");
+        QVERIFY(cornerButton);
+        QTest::mouseClick(window, Qt::LeftButton, {}, cornerButton->mapToScene(QPointF(cornerButton->width() / 2, cornerButton->height() / 2)).toPoint());
+        QCOMPARE(window->property("drawWays").toInt(), 2);
+        const QPoint bend = (at + QPointF(3.4 * px, -0.3 * px)).toPoint();
+        QTest::mouseMove(window, bend);
+        QTRY_VERIFY(view->property("pipeSnapped").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, {}, bend);
+        QCOMPARE(backend.plan()->pipeCount(), before + 2);
+        QVERIFY(backend.plan()->pipes().last().isCorner());
+        QCOMPARE(window->property("drawWays").toInt(), 0);
         QTest::keyClick(window, Qt::Key_Escape);
         QCOMPARE(window->property("tool").toString(), QString("select"));
         QVERIFY(!view->property("pipePreview").toBool());

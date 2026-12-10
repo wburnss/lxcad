@@ -307,5 +307,11 @@
   "tube ø %1": "tube ø %1",
   "Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop": "Click to lay a section · it snaps onto the ends of the same truss · R turns it · Shift without the magnet · Esc to stop",
   "Section": "Section",
-  "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops": "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops"
+  "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops": "With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops",
+  "%1 × %2": "%1 × %2",
+  "%1° corner": "%1° corner",
+  "Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop": "Click to put the corner down · it snaps onto an end and turns toward the pointer · R turns it · Esc to stop",
+  "Corner": "Corner",
+  "T": "T",
+  "cross": "cross"
 }
