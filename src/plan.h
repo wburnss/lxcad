@@ -30,6 +30,7 @@ struct Tape {
     QString uuid;
     QPointF a, b;
     QString layer;
+    bool centered = false; // reads from 0 in its middle, out to both ends
 
     double length() const;
 };

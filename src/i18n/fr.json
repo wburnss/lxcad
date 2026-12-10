@@ -295,5 +295,8 @@
     "other": "%Ln rubans de métrage"
   },
   "Measuring tape": "Ruban de métrage",
-  "It reads from 0 where it was started. Drag it to move it; it prints with its layer.": "Il se lit depuis 0 là où il a été commencé. Glissez-le pour le déplacer ; il s'imprime avec son calque."
+  "Zero": "Zéro",
+  "At the start": "Au début",
+  "In the middle": "Au milieu",
+  "Drag it to move it; it prints with its layer.": "Glissez-le pour le déplacer ; il s'imprime avec son calque."
 }

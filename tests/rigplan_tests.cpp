@@ -612,6 +612,16 @@ private slots:
         // Longer from the same start.
         f.plan.setSelected("length", 10000);
         QCOMPARE(f.plan.tapes().first().b, QPointF(6000, 0));
+        // Zero in the middle: a new length keeps the middle where it is.
+        f.plan.setSelected("centered", true);
+        QCOMPARE(f.plan.selectionInfo().value("centered").toBool(), true);
+        f.plan.setSelected("length", 8000);
+        QCOMPARE(f.plan.tapes().first().a, QPointF(-3000, 0));
+        QCOMPARE(f.plan.tapes().first().b, QPointF(5000, 0));
+        f.plan.setSelected("length", 10000);
+        f.plan.setSelected("centered", false);
+        QCOMPARE(f.plan.tapes().first().a, QPointF(-4000, 0));
+        f.plan.setSelected("centered", true);
         // Picked, boxed, moved, copied, deleted like the rest.
         f.plan.clearSelection();
         QCOMPARE(f.plan.itemAt(1000, 50, 100), tape);

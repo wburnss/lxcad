@@ -73,7 +73,7 @@ QJsonObject tapeToJson(const Tape &t) {
         {QStringLiteral("uuid"), t.uuid},
         {QStringLiteral("x1"), t.a.x()}, {QStringLiteral("y1"), t.a.y()},
         {QStringLiteral("x2"), t.b.x()}, {QStringLiteral("y2"), t.b.y()},
-        {QStringLiteral("layer"), t.layer},
+        {QStringLiteral("layer"), t.layer}, {QStringLiteral("centered"), t.centered},
     };
 }
 
@@ -83,6 +83,7 @@ Tape tapeFromJson(const QJsonObject &o) {
     t.a = QPointF(o.value(QStringLiteral("x1")).toDouble(), o.value(QStringLiteral("y1")).toDouble());
     t.b = QPointF(o.value(QStringLiteral("x2")).toDouble(), o.value(QStringLiteral("y2")).toDouble());
     t.layer = o.value(QStringLiteral("layer")).toString();
+    t.centered = o.value(QStringLiteral("centered")).toBool();
     return t;
 }
 
@@ -904,11 +905,19 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             continue;
         if (key == QLatin1String("layer") && layer(value.toString())) {
             t.layer = value.toString();
+        } else if (key == QLatin1String("centered")) {
+            t.centered = value.toBool();
         } else if (key == QLatin1String("length") && value.toDouble() > 0) {
-            // Keeps where it starts and the way it runs.
+            // Keeps where its zero is and the way it runs.
             const double len = t.length();
             const QPointF dir = len > 0 ? (t.b - t.a) / len : QPointF(1, 0);
-            t.b = t.a + dir * value.toDouble();
+            if (t.centered) {
+                const QPointF c = (t.a + t.b) / 2;
+                t.a = c - dir * value.toDouble() / 2;
+                t.b = c + dir * value.toDouble() / 2;
+            } else {
+                t.b = t.a + dir * value.toDouble();
+            }
         }
     }
     for (Pipe &p : m_pipes) {
@@ -1346,6 +1355,11 @@ void Plan::updateSelectionInfo() {
     }
     if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty())
         info.insert(QStringLiteral("length"), qRound(tapes.first()->length()));
+    if (!tapes.isEmpty() && fixtures.isEmpty() && pipes.isEmpty()) {
+        const bool centered = tapes.first()->centered;
+        if (std::all_of(tapes.cbegin(), tapes.cend(), [&](const Tape *t) { return t->centered == centered; }))
+            info.insert(QStringLiteral("centered"), centered);
+    }
     if (info != m_selectionInfo) {
         m_selectionInfo = info;
         emit selectionInfoChanged();

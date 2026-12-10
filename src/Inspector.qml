@@ -349,6 +349,36 @@ Rectangle {
                     value: inspector.meters(inspector.info.length)
                     onCommitted: (t) => inspector.setMeters("length", t)
                 }
+                // Where 0 is: where it was started, or its middle.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: qsTr("Zero"); font.pixelSize: 11; color: win.muted }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ text: qsTr("At the start"), centered: false }, { text: qsTr("In the middle"), centered: true }]
+                            Button {
+                                required property var modelData
+                                readonly property bool on: inspector.info.centered === modelData.centered
+                                objectName: modelData.centered ? "tapeCentered" : "tapeFromStart"
+                                Layout.fillWidth: true
+                                text: modelData.text
+                                highlighted: on
+                                flat: !on
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: on ? theme.accentForeground : theme.foreground
+                                onClicked: plan.setSelected("centered", modelData.centered)
+                            }
+                        }
+                    }
+                }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
@@ -360,7 +390,7 @@ Rectangle {
                     wrapMode: Text.Wrap
                     font.pixelSize: 12
                     color: win.muted
-                    text: qsTr("It reads from 0 where it was started. Drag it to move it; it prints with its layer.")
+                    text: qsTr("Drag it to move it; it prints with its layer.")
                 }
             }
 

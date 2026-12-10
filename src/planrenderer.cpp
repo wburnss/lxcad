@@ -85,7 +85,8 @@ double niceStep(double pxPerMeter) {
 }
 
 // A measuring tape: the line, a tick every step with the distance from its
-// start, smaller ticks between, and its whole length past its end.
+// zero (its start, or its middle), smaller ticks between, and its whole
+// length past its end.
 void paintTape(QPainter &painter, const Tape &tape, const QTransform &t, const QColor &ink, const PlanStyle &style,
                const QFont &font, const QFont &bold) {
     const double pxPerMeter = t.m11() * 1000;
@@ -114,21 +115,32 @@ void paintTape(QPainter &painter, const Tape &tape, const QTransform &t, const Q
     painter.drawLine(line);
     const double major = style.labelPx * 0.8, small = style.labelPx * 0.4;
     painter.setPen(QPen(ink, style.lineWidth));
+    // Distances are counted from the zero, out each way it runs.
+    const double zero = tape.centered ? meters / 2 : 0;
+    const int sides = tape.centered ? 2 : 1;
+    const double reach = meters - zero;
     if (showMinor)
-        for (double m = minor; m < meters - 1e-6; m += minor) {
-            if (std::fmod(m + 1e-6, step) < 1e-4)
-                continue;
-            const QPointF p = a + dir * (m * pxPerMeter);
-            painter.drawLine(p, p + normal * small);
-        }
+        for (int side = 0; side < sides; ++side)
+            for (double m = minor; m < reach - 1e-6; m += minor) {
+                if (std::fmod(m + 1e-6, step) < 1e-4)
+                    continue;
+                const QPointF p = a + dir * ((zero + (side ? -m : m)) * pxPerMeter);
+                painter.drawLine(p, p + normal * small);
+            }
     painter.setFont(font);
     const QLocale locale;
-    for (double m = 0; m <= meters + 1e-6; m += step) {
-        const QPointF p = a + dir * (m * pxPerMeter);
-        painter.drawLine(p, p + normal * major);
-        const QPointF at = p + normal * (major + style.labelPx * 0.75);
-        painter.drawText(QRectF(at.x() - 40, at.y() - style.labelPx * 0.7, 80, style.labelPx * 1.4), Qt::AlignCenter,
-                         locale.toString(m, 'g', 4));
+    for (int side = 0; side < sides; ++side)
+        for (double m = side ? step : 0; m <= reach + 1e-6; m += step) {
+            const QPointF p = a + dir * ((zero + (side ? -m : m)) * pxPerMeter);
+            painter.drawLine(p, p + normal * major);
+            const QPointF at = p + normal * (major + style.labelPx * 0.75);
+            painter.drawText(QRectF(at.x() - 40, at.y() - style.labelPx * 0.7, 80, style.labelPx * 1.4), Qt::AlignCenter,
+                             locale.toString(m, 'g', 4));
+        }
+    // The zero of a centered tape gets a longer tick.
+    if (tape.centered) {
+        const QPointF z = a + dir * (zero * pxPerMeter);
+        painter.drawLine(z - normal * major, z + normal * major);
     }
     // Both ends get a full tick, and the whole length is written past the end.
     painter.drawLine(b, b + normal * major);
