@@ -218,6 +218,22 @@ Item {
                         }
                     }
                 }
+                // A stand's round base, on the floor (its own position: outside the pipe's frame).
+                Model {
+                    visible: !!pipeNode.p.base
+                    parent: pipeNode.parent
+                    source: "#Cylinder"
+                    position: pipeNode.p.base ? pipeNode.p.base.position : Qt.vector3d(0, 0, 0)
+                    scale: pipeNode.p.base ? Qt.vector3d(pipeNode.p.base.diameter / 100, pipeNode.p.base.thickness / 100,
+                                                         pipeNode.p.base.diameter / 100) : Qt.vector3d(0, 0, 0)
+                    pickable: true
+                    property string uuid: pipeNode.p.uuid
+                    materials: PrincipledMaterial {
+                        baseColor: pipeNode.p.selected ? theme.accent : "#2a2a2e"
+                        metalness: 0.2
+                        roughness: 0.6
+                    }
+                }
                 // A corner's block at its node.
                 Model {
                     visible: pipeNode.p.corner === true

@@ -414,6 +414,9 @@ void paintTape(QPainter &painter, const Tape &tape, const QTransform &t, const Q
 // A pipe's trim: "+6.00 m", or from one end to the other when it slopes,
 // "+5.21 → +5.89 m"; a truss rolled on its length says so, "+6.00 m ⟲ 29°".
 QString trimText(const Pipe &p) {
+    // A stand: where its top is, what stands on it.
+    if (p.isStand())
+        return QStringLiteral("+%1 m").arg(p.standTop() / 1000.0, 0, 'f', 2);
     QString text = p.isLevel() ? QStringLiteral("+%1 m").arg(p.height / 1000.0, 0, 'f', 2)
                                : QStringLiteral("+%1 → +%2 m").arg(p.height / 1000.0, 0, 'f', 2).arg((p.height + p.rise) / 1000.0, 0, 'f', 2);
     if (std::abs(std::remainder(p.roll, 360.0)) >= 0.5)
@@ -515,6 +518,14 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor color(plan.colorOf(p));
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
         const TrussModel *truss = TrussModel::find(p.truss);
+        if (const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr) {
+            // A stand's round base, under its tube.
+            const double r = base->diameter / 2 / 1000 * pxPerMeter;
+            painter.setPen(QPen(ink, style.lineWidth * 0.9));
+            painter.setBrush(style.background);
+            painter.drawEllipse(a, r, r);
+            painter.setBrush(Qt::NoBrush);
+        }
         if (truss && truss->shape != TrussModel::Tube) {
             // As Capture prints it: every tube white in a black outline,
             // its true width, the upper ones over the lower.
@@ -607,7 +618,13 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             continue;
         }
         painter.setFont(pb);
-        const QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;
+        QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;
+        // A stand's name and top on either side of its base.
+        if (const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr) {
+            const double r = base->diameter / 2 / 1000 * pxPerMeter;
+            left -= QPointF(r, 0);
+            right += QPointF(r, 0);
+        }
         const double h = lp * 1.6;
         const QString height = trimText(p);
         const double nameW = QFontMetricsF(pb).horizontalAdvance(p.name), heightW = QFontMetricsF(pf).horizontalAdvance(height);

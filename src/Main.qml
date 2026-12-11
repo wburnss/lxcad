@@ -447,6 +447,12 @@ ApplicationWindow {
                                         showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                         return
                                     }
+                                    // A stand goes down with one click, where its tube stands.
+                                    if (win.tool === "shape" && win.drawShape === "stand") {
+                                        const at = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        plan.addStand(at.x, at.y, 2000)
+                                        return
+                                    }
                                     // Pipes and tapes are drawn the same way: a click at each end.
                                     if (win.tool === "pipe" || win.tool === "tape" || win.tool === "shape" || win.tool === "spread") {
                                         const p = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
@@ -662,6 +668,8 @@ ApplicationWindow {
                                           ? (planArea.pipeStarted ? (["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
                                                                      ? qsTr("Click the opposite corner · Shift off the grid · Esc to cancel")
                                                                      : qsTr("Click where it ends · Shift for any angle · Esc to cancel"))
+                                                                  : win.drawShape === "stand"
+                                                                  ? qsTr("Click where the stand goes · fixtures put on its base stand on its top · Esc to stop")
                                                                   : win.drawShape === "drape"
                                                                   ? qsTr("Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop")
                                                                   : qsTr("Click where the shape starts · Esc to stop"))
@@ -705,7 +713,8 @@ ApplicationWindow {
                                                 { kind: "line", label: qsTr("Line") },
                                                 { kind: "arrow", label: qsTr("Arrow") },
                                                 { kind: "box", label: qsTr("Box") },
-                                                { kind: "drape", label: qsTr("Drape") }
+                                                { kind: "drape", label: qsTr("Drape") },
+                                                { kind: "stand", label: qsTr("Stand") }
                                             ]
                                             Button {
                                                 required property var modelData

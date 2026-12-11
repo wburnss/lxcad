@@ -322,6 +322,25 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         p.frame(&along, &across, &up);
         const double half = p.halfSection();
         const QVector3D start = p.a3() + QVector3D(0, 0, float(half));
+        // A stand's round base: a steel disc on the floor.
+        if (const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr) {
+            const int n = 32;
+            const double r = base->diameter / 2, z1 = p.height, z0 = p.height - base->thickness;
+            const QVector3D middle(float(p.a.x()), float(p.a.y()), float((z0 + z1) / 2));
+            QList<QVector3D> top, bottom;
+            const QColor steel(80, 80, 86);
+            for (int k = 0; k < n; ++k) {
+                const double t0 = 2 * M_PI * k / n, t1 = 2 * M_PI * (k + 1) / n;
+                auto at = [&](double t, double z) {
+                    return QVector3D(float(p.a.x() + r * std::cos(t)), float(p.a.y() + r * std::sin(t)), float(z));
+                };
+                top.append(at(t0, z1));
+                bottom.prepend(at(t0, z0));
+                face({at(t0, z0), at(t1, z0), at(t1, z1), at(t0, z1)}, steel, &middle, false);
+            }
+            face(top, steel, &middle);
+            face(bottom, steel, &middle);
+        }
         auto run = [&](const QVector3D &from, const QVector3D &d, double length, const QList<double> &parts, bool plate,
                        double clipAt = 0, double clipSlope = 0) {
             if (length <= 0)

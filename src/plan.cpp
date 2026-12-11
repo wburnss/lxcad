@@ -77,6 +77,8 @@ QJsonObject pipeToJson(const Pipe &p) {
         o.insert(QStringLiteral("roll"), p.roll);
     if (p.rise != 0)
         o.insert(QStringLiteral("rise"), p.rise);
+    if (p.isStand())
+        o.insert(QStringLiteral("base"), p.base);
     return o;
 }
 
@@ -153,6 +155,8 @@ QJsonObject tapeToJson(const Tape &t) {
             o.insert(QStringLiteral("filled"), true);
         if (t.heightHidden)
             o.insert(QStringLiteral("heightHidden"), true);
+        if (t.stage)
+            o.insert(QStringLiteral("stage"), true);
         if (t.hasVolume()) {
             o.insert(QStringLiteral("base"), t.base);
             o.insert(QStringLiteral("tall"), t.tall);
@@ -175,6 +179,7 @@ Tape tapeFromJson(const QJsonObject &o) {
     t.tall = o.value(QStringLiteral("tall")).toDouble(1000);
     t.rotation = o.value(QStringLiteral("rotation")).toDouble();
     t.filled = o.value(QStringLiteral("filled")).toBool();
+    t.stage = t.isBox() && o.value(QStringLiteral("stage")).toBool();
     t.heightHidden = o.value(QStringLiteral("heightHidden")).toBool();
     t.group = o.value(QStringLiteral("group")).toString();
     return t;
@@ -195,6 +200,8 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.sheetLabelSize = std::clamp(o.value(QLatin1String("sheetLabelSize")).toDouble(1), 0.4, 5.0);
     p.roll = o.value(QStringLiteral("roll")).toDouble();
     p.rise = o.value(QStringLiteral("rise")).toDouble();
+    if (StandBase::find(o.value(QStringLiteral("base")).toString()))
+        p.base = o.value(QStringLiteral("base")).toString();
     if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
         p.truss = o.value(QStringLiteral("truss")).toString();
         for (const QJsonValue &v : o.value(QStringLiteral("parts")).toArray())
@@ -326,6 +333,22 @@ QList<QPointF> Pipe::legEnds() const {
 
 double Pipe::trueLength() const {
     return std::hypot(QLineF(a, b).length(), rise);
+}
+
+const QList<StandBase> &StandBase::all() {
+    // ASD's heavy round base for its EX 50 and FX 50 tubes (EML 50N: steel,
+    // 500 mm across, 23 kg).
+    static const QList<StandBase> bases{
+        {QStringLiteral("asd-eml50n"), QStringLiteral("ASD EML 50N"), 500, 15, 23},
+    };
+    return bases;
+}
+
+const StandBase *StandBase::find(const QString &id) {
+    for (const StandBase &b : all())
+        if (b.id == id)
+            return &b;
+    return nullptr;
 }
 
 double Pipe::halfSection() const {
@@ -673,6 +696,19 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
          }()},
         {QStringLiteral("chord"), TrussModel::find(p.truss) ? TrussModel::find(p.truss)->chord : 48.0},
         {QStringLiteral("corner"), p.isCorner()},
+        // A stand's round base, in the scene (units of 10 mm): where its
+        // middle is, how wide and thick.
+        {QStringLiteral("base"), [&]() -> QVariant {
+             const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr;
+             if (!base)
+                 return QVariant();
+             return QVariantMap{
+                 {QStringLiteral("position"), QVariant::fromValue(QVector3D(float(p.a.x() / 10), float((p.height - base->thickness / 2) / 10),
+                                                                            float(-p.a.y() / 10)))},
+                 {QStringLiteral("diameter"), base->diameter / 10},
+                 {QStringLiteral("thickness"), base->thickness / 10},
+             };
+         }()},
         // Placed by its whole frame: the middle of its section half way along,
         // turned so its local x runs along it, y up its section, z across (to the right).
         {QStringLiteral("middle"), [&] {
@@ -1212,7 +1248,57 @@ void Plan::selectLayer(const QString &uuid) {
 
 // ---------------------------------------------------------------- undo
 
+double Plan::floorAt(const QPointF &p) const {
+    double top = 0;
+    for (const Tape &t : m_tapes)
+        if (t.stage && t.isBox() && isVisible(t) && t.outline().containsPoint(p, Qt::OddEvenFill))
+            top = std::max(top, t.base + t.tall);
+    return top;
+}
+
+void Plan::ground() {
+    m_grounded = {};
+    m_grounded.valid = true;
+    for (const Fixture &f : std::as_const(m_fixtures))
+        if (f.standing && f.pipe.isEmpty() && std::abs(f.z - floorAt(f.pos)) < 1)
+            m_grounded.fixtures.insert(f.uuid, f.z);
+    for (const Pipe &p : std::as_const(m_pipes))
+        if (const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr)
+            if (std::abs(p.height - base->thickness - floorAt(p.a)) < 1)
+                m_grounded.stands.insert(p.uuid, p.height);
+}
+
+void Plan::settle() {
+    // What was on the floor and was not lifted off it (still at the floor
+    // height it had, or put down at 0) goes onto the floor under it now;
+    // what is new and on the floor too.
+    for (Fixture &f : m_fixtures) {
+        if (!f.standing || !f.pipe.isEmpty())
+            continue;
+        const auto was = m_grounded.fixtures.constFind(f.uuid);
+        const bool grounded = std::abs(f.z) < 1 || (was != m_grounded.fixtures.cend() && std::abs(f.z - *was) < 1);
+        if (grounded)
+            f.z = floorAt(f.pos);
+    }
+    for (Pipe &p : m_pipes) {
+        const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr;
+        if (!base)
+            continue;
+        const auto was = m_grounded.stands.constFind(p.uuid);
+        if (std::abs(p.height - base->thickness) >= 1 && (was == m_grounded.stands.cend() || std::abs(p.height - *was) >= 1))
+            continue;
+        const double height = floorAt(p.a) + base->thickness;
+        if (std::abs(height - p.height) < 0.5)
+            continue;
+        p.height = height;
+        for (Fixture &f : m_fixtures)
+            if (f.pipe == p.uuid)
+                rehang(f, p);
+    }
+}
+
 void Plan::checkpoint() {
+    ground();
     m_undo.append(QJsonDocument(toJson()).toJson(QJsonDocument::Compact));
     if (m_undo.size() > kUndoLimit)
         m_undo.removeFirst();
@@ -1220,6 +1306,8 @@ void Plan::checkpoint() {
 }
 
 void Plan::commit() {
+    if (m_grounded.valid)
+        settle();
     ++m_revision;
     updateRows();
     updateSelectionInfo();
@@ -1227,6 +1315,7 @@ void Plan::commit() {
 }
 
 void Plan::restore(const QByteArray &state) {
+    m_grounded = {};
     fromJson(QJsonDocument::fromJson(state).object());
     // Keep only the selected items that still exist.
     QStringList kept;
@@ -1314,6 +1403,12 @@ QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe, do
 }
 
 void Plan::rehang(Fixture &f, const Pipe &p) {
+    if (p.isStand()) {
+        f.pos = p.a;
+        f.z = p.standTop();
+        f.standing = true;
+        return;
+    }
     double best = 1e18;
     for (const Rail &rail : rails(p)) {
         QPointF c;
@@ -1328,17 +1423,72 @@ void Plan::rehang(Fixture &f, const Pipe &p) {
     }
 }
 
+const Pipe *Plan::standAt(const QPointF &p, double tolerance) const {
+    const Pipe *best = nullptr;
+    double bestDistance = 1e18;
+    for (const Pipe &pipe : m_pipes) {
+        if (!pipe.isStand() || !isVisible(pipe))
+            continue;
+        const StandBase *base = StandBase::find(pipe.base);
+        const double d = QLineF(p, pipe.a).length();
+        if (d <= std::max(tolerance, base ? base->diameter / 2 : 0.0) && d < bestDistance) {
+            bestDistance = d;
+            best = &pipe;
+        }
+    }
+    return best;
+}
+
 void Plan::attachToPipe(Fixture &f, double tolerance) {
+    // On a stand: standing on its top, as on the floor. One standing stays
+    // off pipes; one hung is hung on a pipe first, put on a stand if none.
+    auto onStand = [&] {
+        const Pipe *stand = standAt(f.pos, tolerance);
+        if (!stand)
+            return false;
+        f.pipe = stand->uuid;
+        f.pos = stand->a;
+        f.z = stand->standTop();
+        f.standing = true;
+        return true;
+    };
+    if (f.standing) {
+        if (!onStand())
+            f.pipe.clear();
+        return;
+    }
     QPointF on;
     double z = 0;
     const QString uuid = snapToPipe(f.pos, tolerance, &on, &z);
     if (uuid.isEmpty()) {
-        f.pipe.clear();
+        if (!onStand())
+            f.pipe.clear();
         return;
     }
     f.pipe = uuid;
     f.pos = on;
     f.z = z;
+}
+
+QString Plan::addStand(double x, double y, double top) {
+    checkpoint();
+    Pipe p;
+    p.uuid = newUuid();
+    p.a = p.b = QPointF(x, y);
+    p.truss = QStringLiteral("asd-ex50");
+    p.base = QStringLiteral("asd-eml50n");
+    p.height = StandBase::find(p.base)->thickness;
+    p.rise = std::clamp(top, Pipe::kStandLowest, Pipe::kStandHighest) - p.height - p.halfSection();
+    int stands = 0;
+    for (const Pipe &other : std::as_const(m_pipes))
+        stands += other.isStand();
+    p.name = tr("Stand %1").arg(stands + 1);
+    p.layer = m_currentLayer;
+    m_pipes.append(p);
+    m_selection = {p.uuid};
+    emit selectionChanged();
+    commit();
+    return p.uuid;
 }
 
 QString Plan::addPipe(double x1, double y1, double x2, double y2, double height, const QString &name) {
@@ -1900,6 +2050,8 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             t.centered = value.toBool();
         } else if (key == QLatin1String("filled") && t.isArea()) {
             t.filled = value.toBool();
+        } else if (key == QLatin1String("stage") && t.isBox()) {
+            t.stage = value.toBool();
         } else if (key == QLatin1String("heightHidden") && t.isBox()) {
             t.heightHidden = value.toBool();
         } else if (key == QLatin1String("base") && t.hasVolume()) {
@@ -2000,6 +2152,15 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             for (Fixture &f : m_fixtures)
                 if (f.pipe == p.uuid)
                     rehang(f, p);
+        } else if (key == QLatin1String("standTop") && p.isStand()) {
+            // Its tube made longer or shorter: what is on it goes up or down.
+            // From 1.25 to 2.5 m above what its base stands on.
+            const double floor = p.height - StandBase::find(p.base)->thickness;
+            p.rise = floor + std::clamp(value.toDouble() - floor, Pipe::kStandLowest, Pipe::kStandHighest) - p.height - p.halfSection();
+            p.parts.clear();
+            for (Fixture &f : m_fixtures)
+                if (f.pipe == p.uuid)
+                    rehang(f, p);
         } else if (key == QLatin1String("length") && value.toDouble() > 0 && !p.isCorner()) {
             // Keeps the pipe's center and direction, slope and all.
             const double len = p.trueLength();
@@ -2088,8 +2249,9 @@ void Plan::spreadSelection(double u1, double v1, double u2, double v2, const QSt
         const QPointF at = a * (1 - t) + b * t;
         if (top) {
             f.pos = at;
-            // Onto a pipe under it, as a drop there would; one on the floor stays there.
-            if (!f.standing) {
+            // Onto a pipe under it, as a drop there would; one on the floor
+            // stays there, or onto a stand.
+            {
                 const QString before = f.pipe;
                 attachToPipe(f, kSnap);
                 if (f.pipe.isEmpty() && !before.isEmpty()) {
@@ -2161,8 +2323,8 @@ void Plan::alignSelection(const QString &axis) {
             f->pos.setX(target);
         else
             f->pos.setY(target);
-        // Still on its pipe if it can be, else onto one under it.
-        if (!f->standing) {
+        // Still on its pipe if it can be, else onto one under it (one standing: a stand).
+        {
             const QString before = f->pipe;
             attachToPipe(*f, kSnap);
             if (f->pipe.isEmpty() && !before.isEmpty()) {
@@ -2391,9 +2553,8 @@ void Plan::endMove() {
         // Raised or lowered by hand: it stays at that height.
         if (m_lifted && m_selection.contains(f.uuid))
             continue;
-        // One on the floor stays there, whatever it is dragged under.
-        if (f.standing)
-            continue;
+        // One on the floor stays there, whatever it is dragged under, unless
+        // onto a stand.
         const QString before = f.pipe;
         attachToPipe(f, kSnap);
         if (f.pipe.isEmpty() && !before.isEmpty()) {
@@ -2469,9 +2630,11 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
         double d = distanceToSegment(p, pipe.a, pipe.b, nullptr);
         for (const QPointF &end : pipe.legEnds())
             d = std::min(d, distanceToSegment(p, pipe.a, end, nullptr));
-        // A truss is picked anywhere across its width.
+        // A truss is picked anywhere across its width, a stand on its base.
         const TrussModel *truss = TrussModel::find(pipe.truss);
-        if (d <= tolerance + (truss ? truss->width / 2 : 0) && d < bestDistance) {
+        const StandBase *base = pipe.isStand() ? StandBase::find(pipe.base) : nullptr;
+        const double reach = base ? base->diameter / 2 : truss ? truss->width / 2 : 0;
+        if (d <= tolerance + reach && d < bestDistance) {
             bestDistance = d;
             best = pipe.uuid;
         }
@@ -2896,6 +3059,12 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("roll"), qRound(p->roll));
         info.insert(QStringLiteral("length"), qRound(p->trueLength()));
         info.insert(QStringLiteral("rise"), qRound(p->rise));
+        info.insert(QStringLiteral("stand"), p->isStand());
+        if (p->isStand()) {
+            info.insert(QStringLiteral("standTop"), qRound(p->standTop()));
+            const StandBase *base = StandBase::find(p->base);
+            info.insert(QStringLiteral("baseName"), base ? base->name : QString());
+        }
         info.insert(QStringLiteral("x"), qRound(p->center().x()));
         info.insert(QStringLiteral("y"), qRound(p->center().y()));
         int count = 0;
@@ -2915,6 +3084,7 @@ void Plan::updateSelectionInfo() {
             info.insert(QStringLiteral("filled"), t->filled);
             if (t->hasVolume()) {
                 info.insert(QStringLiteral("heightHidden"), t->heightHidden);
+                info.insert(QStringLiteral("stage"), t->stage);
                 info.insert(QStringLiteral("base"), qRound(t->base));
                 info.insert(QStringLiteral("tall"), qRound(t->tall));
             }
@@ -3123,6 +3293,7 @@ void Plan::clear() {
     ensureLayers();
     m_selection.clear();
     m_undo.clear();
+    m_grounded = {};
     m_redo.clear();
     m_filePath.clear();
     m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
@@ -3170,6 +3341,7 @@ bool Plan::load(const QString &path) {
     }
     m_selection.clear();
     m_undo.clear();
+    m_grounded = {};
     m_redo.clear();
     m_filePath = path;
     m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
@@ -3489,6 +3661,19 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
         }
     } else {
         run(start, along, across, up, p.trueLength(), 0, 0, p.parts, true);
+    }
+    // A stand's round base: a disc on the floor.
+    if (const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr) {
+        const double r = base->diameter / 2;
+        QPolygonF disc;
+        if (top) {
+            for (int k = 0; k < 48; ++k)
+                disc.append(p.a + QPointF(r * std::cos(k * M_PI / 24), r * std::sin(k * M_PI / 24)));
+        } else {
+            const double c = side ? p.a.y() : p.a.x();
+            disc = QPolygonF(QRectF(c - r, p.height - base->thickness, 2 * r, base->thickness));
+        }
+        out.prepend(disc);
     }
     if (depth)
         *depth = counted ? far / counted : 0;

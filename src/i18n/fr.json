@@ -430,5 +430,10 @@
   "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "Dans l'ordre où tu les as cliqués ; sélectionnés au cadre (ou aucun), les pipes de face d'abord, puis de gauche à droite comme on lit le plan. Les numéros d'unité repartent à chaque pipe.",
   "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "Dans l'ordre où tu les as cliqués, sinon par Fixture ID. Les adresses prises par d'autres projecteurs sont sautées, et aucun projecteur n'est coupé entre deux univers.",
   "Make its middle the 0": "Faire de son milieu le 0",
-  "Moves the whole plan so the middle of this box is X 0, Y 0": "Déplace tout le plan pour que le milieu de ce praticable soit X 0, Y 0"
+  "Moves the whole plan so the middle of this box is X 0, Y 0": "Déplace tout le plan pour que le milieu de ce praticable soit X 0, Y 0",
+  "Stand": "Pied",
+  "Stand %1": "Pied %1",
+  "Click where the stand goes · fixtures put on its base stand on its top · Esc to stop": "Clique où va le pied · un projecteur posé sur son embase se met à son sommet · Échap pour arrêter",
+  "Stand: EX 50 tube on a %1 round base · its top 1.25 to 2.5 m above it": "Pied : tube EX 50 sur embase ronde %1 · sommet de 1,25 à 2,5 m au-dessus",
+  "Stage: fixtures and stands on it stand on its top": "Scène : projecteurs et pieds posés dessus se mettent sur son dessus"
 }

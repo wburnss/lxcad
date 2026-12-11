@@ -21,6 +21,17 @@ class QPainter;
 // A pipe, a bar or a truss that fixtures hang on, seen from above.
 // Plan coordinates are millimetres, as in MVR: X towards stage right as the
 // audience sees it, Y upstage, Z up from the stage floor.
+// A floor stand's base: a round steel plate a tube stands up from.
+struct StandBase {
+    QString id;
+    QString name;
+    double diameter; // mm
+    double thickness; // mm
+    double weight;    // kg
+    static const StandBase *find(const QString &id);
+    static const QList<StandBase> &all();
+};
+
 struct Pipe {
     QString uuid;
     QString name;
@@ -45,7 +56,15 @@ struct Pipe {
     // anticlockwise when positive.
     double corner = 0;
     int ways = 0;
+    // A floor stand: a tube standing on this round base (a StandBase id), a
+    // and b together, `rise` its tube; fixtures stand on its top.
+    QString base;
+    // How high a stand's top can be set above what its base stands on, mm.
+    static constexpr double kStandLowest = 1250, kStandHighest = 2500;
 
+    bool isStand() const { return !base.isEmpty(); }
+    // Where a fixture on a stand stands: the top of its tube.
+    double standTop() const { return height + rise + halfSection(); }
     bool isCorner() const { return ways > 0; }
     // A corner's leg ends, seen from above and in 3D (at the trim level).
     QList<QPointF> legEnds() const;
@@ -94,6 +113,7 @@ struct Tape {
     double base = 0;       // its underside (a drape's hem), above the floor, mm
     double tall = 1000;    // how high it stands from there, mm
     bool heightHidden = false; // a box: its height left off the plan
+    bool stage = false;        // a box: a stage or deck, what is put on the floor over it stands on its top
 
     bool isDrape() const { return kind == QLatin1String("drape"); }
     bool hasVolume() const { return isBox() || isDrape(); }
@@ -340,6 +360,9 @@ public:
 
     // Editing. Positions are in millimetres.
     Q_INVOKABLE QString addPipe(double x1, double y1, double x2, double y2, double height = -1, const QString &name = QString());
+    // A floor stand at (x, y): an ASD EX 50 tube on a round base, its top
+    // `top` mm up (1.25 to 2.5 m); what is put on it stands on its top.
+    Q_INVOKABLE QString addStand(double x, double y, double top = 2000);
     Q_INVOKABLE QString addFixture(const QString &type, const QString &mode, double x, double y);
     Q_INVOKABLE QString addTape(double x1, double y1, double x2, double y2);
     // A shape, "line", "arrow", "rect", "ellipse", "box" or "drape", from (x1, y1) to (x2, y2).
@@ -496,6 +519,11 @@ public:
     // snapping; returns an empty uuid when no pipe is close enough. On a truss
     // it lands on one of its bottom chords; `z` is where its clamp hangs it.
     QString snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe, double *z = nullptr) const;
+    // How high the floor is at `p`: the top of the highest stage box over
+    // it, else 0.
+    double floorAt(const QPointF &p) const;
+    // The stand whose base `p` is on, if any.
+    const Pipe *standAt(const QPointF &p, double tolerance) const;
 
     // What a fixture can hang from: a pipe, or each bottom chord of a truss,
     // with the height a clamp under it holds the fixture at.
@@ -556,6 +584,15 @@ private:
     int m_revision = 0;
     QByteArray m_saved;
     QList<QByteArray> m_undo, m_redo;
+    // What stood on the floor at the last checkpoint, and the stage boxes
+    // then: what still does is set on the floor under it when committed.
+    struct Grounded {
+        QHash<QString, double> fixtures; // free standing fixtures on the floor, at what height
+        QHash<QString, double> stands;   // stands with their base on the floor, at what height
+        bool valid = false;
+    } m_grounded;
+    void ground();
+    void settle();
     // The state when a drag began, to move by the total offset.
     QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
     bool m_moving = false;

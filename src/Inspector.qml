@@ -662,6 +662,14 @@ Rectangle {
                     ToolTip.delay: 600
                     onClicked: plan.setOrigin(inspector.info.x, inspector.info.y)
                 }
+                // A stage or deck: what is put on the floor over it stands on its top.
+                CheckBox {
+                    objectName: "boxStage"
+                    visible: inspector.info.tapes === 1 && parent.shape === "box"
+                    text: qsTr("Stage: fixtures and stands on it stand on its top")
+                    checked: inspector.info.stage === true
+                    onToggled: plan.setSelected("stage", checked)
+                }
                 CheckBox {
                     objectName: "boxHeightShown"
                     visible: inspector.info.tapes === 1 && parent.shape === "box"
@@ -773,8 +781,15 @@ Rectangle {
                         value: inspector.asText(inspector.info.name)
                         onCommitted: (t) => plan.setSelected("name", t)
                     }
+                    Label {
+                        visible: inspector.info.stand === true
+                        font.pixelSize: 12
+                        color: win.muted
+                        text: qsTr("Stand: EX 50 tube on a %1 round base · its top 1.25 to 2.5 m above it").arg(inspector.info.baseName || "")
+                    }
                     RowLayout {
                         Layout.fillWidth: true
+                        visible: inspector.info.stand !== true
                         spacing: 8
                         InspectorField {
                             Layout.fillWidth: true
@@ -799,8 +814,8 @@ Rectangle {
                     }
                     Position {
                         objectName: "pipePosition"
-                        zKey: "height"
-                        zLabel: qsTr("Z trim")
+                        zKey: inspector.info.stand === true ? "standTop" : "height"
+                        zLabel: inspector.info.stand === true ? qsTr("Top") : qsTr("Z trim")
                     }
                     Label {
                         font.pixelSize: 12

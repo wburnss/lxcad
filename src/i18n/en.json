@@ -409,5 +409,10 @@
   "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.",
   "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.",
   "Make its middle the 0": "Make its middle the 0",
-  "Moves the whole plan so the middle of this box is X 0, Y 0": "Moves the whole plan so the middle of this box is X 0, Y 0"
+  "Moves the whole plan so the middle of this box is X 0, Y 0": "Moves the whole plan so the middle of this box is X 0, Y 0",
+  "Stand": "Stand",
+  "Stand %1": "Stand %1",
+  "Click where the stand goes · fixtures put on its base stand on its top · Esc to stop": "Click where the stand goes · fixtures put on its base stand on its top · Esc to stop",
+  "Stand: EX 50 tube on a %1 round base · its top 1.25 to 2.5 m above it": "Stand: EX 50 tube on a %1 round base · its top 1.25 to 2.5 m above it",
+  "Stage: fixtures and stands on it stand on its top": "Stage: fixtures and stands on it stand on its top"
 }

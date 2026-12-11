@@ -346,6 +346,72 @@ private slots:
         Q_UNUSED(before);
     }
 
+    void fixturesStandOnStands() {
+        Fixture_ f;
+        const QString stand = f.plan.addStand(2000, 1000, 2000);
+        const Pipe &s = f.plan.pipes().first();
+        QVERIFY(s.isStand());
+        QCOMPARE(s.a, s.b);
+        QCOMPARE(qRound(s.standTop()), 2000);
+        // Put down on its base: on its top, the right way up.
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 2150, 1100);
+        const Fixture &fx = f.plan.fixtures().first();
+        QCOMPARE(fx.pipe, stand);
+        QVERIFY(fx.standing);
+        QCOMPARE(fx.pos, QPointF(2000, 1000));
+        QCOMPARE(qRound(fx.z), 2000);
+        // Its top set between 1.25 and 2.5 m, the fixture with it.
+        f.plan.select(stand);
+        f.plan.setSelected("standTop", 3000);
+        QCOMPARE(qRound(f.plan.pipes().first().standTop()), 2500);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 2500);
+        f.plan.setSelected("standTop", 900);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 1250);
+        // Moved, it takes the fixture along.
+        f.plan.setSelected("x", 3000);
+        QCOMPARE(f.plan.fixtures().first().pos, QPointF(3000, 1000));
+        // Kept through a save.
+        const QJsonObject json = f.plan.toJson();
+        QVERIFY(json.value("pipes").toArray().first().toObject().value("base").toString() == "asd-eml50n");
+        // Away from it, one put down stands on the floor.
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", -4000, 1000);
+        QVERIFY(f.plan.fixtures().last().pipe.isEmpty());
+        QCOMPARE(f.plan.fixtures().last().z, 0.0);
+    }
+
+    void stagesRaiseWhatStandsOnThem() {
+        Fixture_ f;
+        const QString deck = f.plan.addShape("box", -2000, -1000, 2000, 1000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        const QString stand = f.plan.addStand(1000, 0, 2000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 1000, 0);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 0);
+        // Made a stage 1 m high: the fixture and the stand go up onto it.
+        f.plan.select(deck);
+        f.plan.setSelected("tall", 1000);
+        f.plan.setSelected("stage", true);
+        QCOMPARE(qRound(f.plan.floorAt(QPointF(0, 0))), 1000);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 1000);
+        QCOMPARE(qRound(f.plan.pipe(stand)->standTop()), 3000);
+        QCOMPARE(qRound(f.plan.fixtures().last().z), 3000);
+        // Its top still 1.25 to 2.5 m above the stage.
+        f.plan.select(stand);
+        f.plan.setSelected("standTop", 1500);
+        QCOMPARE(qRound(f.plan.pipe(stand)->standTop()), 2250);
+        // Higher still, they follow.
+        f.plan.select(deck);
+        f.plan.setSelected("tall", 1200);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 1200);
+        QCOMPARE(qRound(f.plan.pipe(stand)->standTop()), 2450);
+        // Moved off it, a fixture is back on the floor.
+        f.plan.select(f.plan.fixtures().first().uuid);
+        f.plan.setSelected("x", 5000);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 0);
+        // Undone, it is back on the stage.
+        f.plan.undo();
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 1200);
+    }
+
     void fixturesSnapToPipesAndUndo() {
         Fixture_ f;
         const QString pipe = f.plan.addPipe(-5000, 3000, 5000, 3000, 7000, "LX1");
