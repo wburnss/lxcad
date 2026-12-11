@@ -200,10 +200,9 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
     // The columns, as shares of the width.
     struct Column { QString title; double share; Qt::Alignment align; };
     const QList<Column> columns = {
-        {tr("ID"), 0.05, Qt::AlignRight}, {tr("Type"), 0.21, Qt::AlignLeft}, {tr("Mode"), 0.14, Qt::AlignLeft},
-        {tr("Ch."), 0.04, Qt::AlignRight}, {tr("Patch"), 0.07, Qt::AlignRight}, {tr("Position"), 0.15, Qt::AlignLeft},
-        {tr("X"), 0.055, Qt::AlignRight}, {tr("Y"), 0.055, Qt::AlignRight}, {tr("Z"), 0.055, Qt::AlignRight},
-        {tr("Layer"), 0.09, Qt::AlignLeft}, {tr("Gel"), 0.08, Qt::AlignLeft},
+        {tr("ID"), 0.06, Qt::AlignRight}, {tr("Type"), 0.31, Qt::AlignLeft}, {tr("Mode"), 0.22, Qt::AlignLeft},
+        {tr("Ch."), 0.06, Qt::AlignRight}, {tr("Patch"), 0.08, Qt::AlignRight},
+        {tr("X"), 0.09, Qt::AlignRight}, {tr("Y"), 0.09, Qt::AlignRight}, {tr("Z"), 0.09, Qt::AlignRight},
     };
     const double pad = 1.2 * dpmm;
     double top = page.top() + kReportTop * dpmm - kReportRow * dpmm;
@@ -241,15 +240,6 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
             painter.drawRect(QRectF(page.left(), y, page.width(), row));
         }
         const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
-        QString where;
-        if (!f.pipe.isEmpty()) {
-            for (const Pipe &p : m_pipes)
-                if (p.uuid == f.pipe)
-                    where = p.name.isEmpty() ? tr("Truss at +%1 m").arg(metres(p.height)) : p.name;
-        } else {
-            where = f.standing ? tr("Floor") : tr("Free");
-        }
-        const Layer *layer = this->layer(f.layer);
         // Its own name after the type's, unless the type's already says it.
         const QString typeName = t ? t->label() : typeLabel(f.type);
         const bool named = !f.name.isEmpty() && !typeName.contains(f.name, Qt::CaseInsensitive);
@@ -259,10 +249,7 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
             f.mode,
             QString::number(footprint(f)),
             f.address > 0 ? QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0')) : QStringLiteral("—"),
-            where,
             metres(f.pos.x()), metres(f.pos.y()), metres(f.z),
-            layer ? layer->name : QString(),
-            f.gel,
         };
         cells(texts, y, font(2.9, false), Qt::black);
         // The ID in bold, colored as on the plan.
