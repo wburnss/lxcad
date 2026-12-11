@@ -11,20 +11,58 @@ endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LibArchive REQUIRED IMPORTED_TARGET libarchive)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Quick3D QuickControls2 DBus Xml Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Quick3D QuickControls2 Xml Test)
+# The desktop portal's file picker and libsecret's keyring on Linux; Qt
+# Widgets' dialogs and the Keychain on macOS.
+if(APPLE)
+  find_package(Qt6 REQUIRED COMPONENTS Widgets)
+else()
+  find_package(Qt6 REQUIRED COMPONENTS DBus)
+endif()
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
 file(GLOB rigplan_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM rigplan_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
+if(APPLE)
+  list(REMOVE_ITEM rigplan_sources ${CMAKE_SOURCE_DIR}/src/portalfilepicker.cpp ${CMAKE_SOURCE_DIR}/src/portalfilepicker.h)
+  list(APPEND rigplan_sources src/platform/keyring_keychain.cpp src/platform/dialogfilepicker.cpp src/platform/dialogfilepicker.h)
+else()
+  list(APPEND rigplan_sources src/platform/keyring_secret.cpp)
+endif()
 add_library(rigplan_core STATIC ${rigplan_sources})
-target_include_directories(rigplan_core PUBLIC src)
+target_include_directories(rigplan_core PUBLIC src src/platform)
 target_link_libraries(rigplan_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::DBus Qt6::Xml
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Xml
   PkgConfig::LibArchive)
+if(APPLE)
+  target_link_libraries(rigplan_core PUBLIC Qt6::Widgets "-framework Security" "-framework CoreFoundation")
+else()
+  target_link_libraries(rigplan_core PUBLIC Qt6::DBus)
+endif()
 target_compile_options(rigplan_core PUBLIC -Wall -Wextra)
 
-add_executable(rigplan src/main.cpp src/resources.qrc)
+if(APPLE)
+  # Rig Plan.app: its icon (made from share/rigplan.svg by
+  # packaging/macos/build.sh) and its Info.plist.
+  set(rigplan_icon ${CMAKE_BINARY_DIR}/rigplan.icns)
+  if(EXISTS ${rigplan_icon})
+    set_source_files_properties(${rigplan_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  else()
+    set(rigplan_icon "")
+  endif()
+  add_executable(rigplan MACOSX_BUNDLE src/main.cpp src/resources.qrc ${rigplan_icon})
+  set_target_properties(rigplan PROPERTIES
+    OUTPUT_NAME "Rig Plan"
+    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/packaging/macos/Info.plist.in
+    MACOSX_BUNDLE_GUI_IDENTIFIER org.rigplan.RigPlan
+    MACOSX_BUNDLE_BUNDLE_NAME "Rig Plan"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING 0.1.0
+    MACOSX_BUNDLE_BUNDLE_VERSION 0.1.0
+    MACOSX_BUNDLE_ICON_FILE rigplan.icns)
+else()
+  add_executable(rigplan src/main.cpp src/resources.qrc)
+endif()
 target_link_libraries(rigplan PRIVATE rigplan_core)
 
 # The tests load the real Main.qml, so they carry the resources too.
@@ -37,10 +75,14 @@ set_tests_properties(rigplan_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscr
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
-install(TARGETS rigplan RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES share/rigplan.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES share/rigplan.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/rigplan)
+if(APPLE)
+  install(TARGETS rigplan BUNDLE DESTINATION .)
+else()
+  install(TARGETS rigplan RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES share/rigplan.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES share/rigplan.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+  install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/rigplan)
+endif()
 
 # A developer's tool that prints what the parser reads; not installed.
 add_executable(gdtfprobe tools/gdtfprobe.cpp)

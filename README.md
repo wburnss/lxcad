@@ -103,3 +103,12 @@ cmake --install build --prefix ~/.local
 ```
 
 Needs Qt 6 (base, declarative, svg, wayland), libarchive, qt6-quick3d with assimp for the 3D view, and `secret-tool` from libsecret to remember the GDTF Share login.
+
+### macOS
+
+```sh
+brew install qt libarchive librsvg pkg-config cmake
+packaging/macos/build.sh --test   # build-macos/Rig Plan.app and Rig-Plan-<version>-<arch>.dmg
+```
+
+The same app, with the Mac's own open and save dialogs, the GDTF Share login kept in the Keychain, and the system's language (English or French). Without Omarchy it takes its default dark colors. The app is signed ad hoc, not with a Developer ID, so the first time it is opened with a right click > Open. `.github/workflows/macos.yml` builds the disk image for Apple silicon and Intel on GitHub's Mac runners.

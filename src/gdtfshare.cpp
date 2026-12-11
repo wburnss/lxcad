@@ -12,7 +12,6 @@
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -20,6 +19,7 @@
 
 #include <algorithm>
 
+#include "keyring.h"
 #include "library.h"
 
 namespace {
@@ -97,33 +97,18 @@ void GdtfShare::saveDownloads() const {
 void GdtfShare::start() {
     if (m_signedIn || m_busy > 0)
         return;
-    // `secret-tool search` prints the attributes and the secret of the saved login.
-    auto *process = new QProcess(this);
     beginBusy();
-    connect(process, &QProcess::finished, this, [this, process](int code) {
-        process->deleteLater();
+    Keyring::load(this, kKeyringService, [this](const QString &user, const QString &password, bool missing) {
         endBusy();
-        if (code != 0)
+        if (missing) {
+            setStatus(tr("secret-tool is missing, so the login can't be remembered (install libsecret)"), true);
             return;
-        const QString text = QString::fromUtf8(process->readAllStandardOutput() + process->readAllStandardError());
-        static const QRegularExpression userLine(QStringLiteral("^attribute\\.user = (.*)$"), QRegularExpression::MultilineOption);
-        static const QRegularExpression secretLine(QStringLiteral("^secret = (.*)$"), QRegularExpression::MultilineOption);
-        const QString user = userLine.match(text).captured(1).trimmed();
-        const QString password = secretLine.match(text).captured(1);
+        }
         if (user.isEmpty() || password.isEmpty())
             return;
         m_hasSavedLogin = true;
         post(user, password, false);
     });
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart)
-            return;
-        process->deleteLater();
-        endBusy();
-        setStatus(tr("secret-tool is missing, so the login can't be remembered (install libsecret)"), true);
-    });
-    process->start(QStringLiteral("secret-tool"), {QStringLiteral("search"), QStringLiteral("--unlock"),
-                                                   QStringLiteral("service"), kKeyringService});
 }
 
 void GdtfShare::signIn(const QString &user, const QString &password, bool remember) {
@@ -158,21 +143,14 @@ void GdtfShare::post(const QString &user, const QString &password, bool remember
         m_retried = false;
         setStatus(QString());
         if (remember) {
-            auto *store = new QProcess(this);
-            connect(store, &QProcess::finished, store, &QObject::deleteLater);
-            connect(store, &QProcess::finished, this, [this](int code) {
-                if (code == 0) {
+            Keyring::store(this, kKeyringService, QStringLiteral("Rig Plan: GDTF Share"), user, password, [this](bool ok) {
+                if (ok) {
                     m_hasSavedLogin = true;
                     emit stateChanged();
                 } else {
                     setStatus(tr("Signed in, but the keyring would not keep the password"), true);
                 }
             });
-            store->start(QStringLiteral("secret-tool"),
-                         {QStringLiteral("store"), QStringLiteral("--label"), QStringLiteral("Rig Plan: GDTF Share"),
-                          QStringLiteral("service"), kKeyringService, QStringLiteral("user"), user});
-            store->write(password.toUtf8());
-            store->closeWriteChannel();
         }
         emit stateChanged();
         if (m_list.isEmpty() || m_listTime.secsTo(QDateTime::currentDateTime()) > kListLifetime)
@@ -185,9 +163,7 @@ void GdtfShare::signOut() {
     m_password.clear();
     m_net->setCookieJar(new QNetworkCookieJar(m_net));
     if (m_hasSavedLogin) {
-        auto *clear = new QProcess(this);
-        connect(clear, &QProcess::finished, clear, &QObject::deleteLater);
-        clear->start(QStringLiteral("secret-tool"), {QStringLiteral("clear"), QStringLiteral("service"), kKeyringService});
+        Keyring::clear(this, kKeyringService);
         m_hasSavedLogin = false;
     }
     setStatus(QString());

@@ -13,6 +13,7 @@
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
+      m_systemLanguage(languageFile.isEmpty()),
       m_catalogDirectory(catalogDirectory) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
@@ -40,11 +41,18 @@ Translator::~Translator() {
         QCoreApplication::removeTranslator(this);
 }
 
-// One registry code on the first line; anything else, or no file, is English.
-QString Translator::readLanguage(const QString &path) {
+// One registry code on the first line; anything else, or no file, is English
+// (on macOS, without Omarchy's file, the system's language).
+QString Translator::readLanguage(const QString &path, bool system) {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+    if (!file.open(QIODevice::ReadOnly)) {
+#ifdef Q_OS_MACOS
+        if (system)
+            return QLocale::system().name().section(QLatin1Char('_'), 0, 0);
+#endif
+        Q_UNUSED(system);
         return "en";
+    }
     const QString code = QString::fromUtf8(file.readLine()).trimmed();
     static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
     return valid.match(code).hasMatch() ? code : "en";
@@ -129,7 +137,7 @@ void Translator::reload() {
         m_watcher.addPath(m_languageFile);
 
     // Catalogs are compiled in, so only a different language needs a reload.
-    const QString language = readLanguage(m_languageFile);
+    const QString language = readLanguage(m_languageFile, m_systemLanguage);
     if (language == this->language())
         return;
 

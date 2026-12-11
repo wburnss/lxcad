@@ -1,5 +1,6 @@
 #include <QClipboard>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -92,7 +93,11 @@ QStringList placeholders(const QString &text) {
 // single quotes count. A text that isn't a literal can't be in a catalog.
 QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
     QMap<QString, bool> found;
-    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files)) {
+    // src/platform's too: each system's own pieces.
+    QFileInfoList files;
+    for (QDirIterator it(folder, {"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();)
+        files.append(QFileInfo(it.next()));
+    for (const QFileInfo &info : std::as_const(files)) {
         QFile file(info.filePath());
         if (!file.open(QIODevice::ReadOnly))
             continue;

@@ -16,7 +16,12 @@
 #include "sheetview.h"
 #include "trussgeometry.h"
 #include "drapegeometry.h"
+#ifdef Q_OS_MACOS
+#include <QApplication>
+#include "dialogfilepicker.h"
+#else
 #include "portalfilepicker.h"
+#endif
 #include "thumbnails.h"
 #include "theme.h"
 #include "translator.h"
@@ -30,7 +35,12 @@ int main(int argc, char *argv[]) {
     if (command)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
+#ifdef Q_OS_MACOS
+    // Qt Widgets, for the system's open and save dialogs.
+    QApplication app(argc, argv);
+#else
     QGuiApplication app(argc, argv);
+#endif
     app.setApplicationName("rigplan");
     app.setApplicationVersion("0.1.0");
 
@@ -54,7 +64,11 @@ int main(int argc, char *argv[]) {
     auto *library = new Library;
     // The conventional fixtures (PAR 64s, profiles, PCs) it comes with.
     library->addMissing(QStringLiteral(":/conventional"));
+#ifdef Q_OS_MACOS
+    Backend backend(new DialogFilePicker, library);
+#else
     Backend backend(new PortalFilePicker, library);
+#endif
     backend.library()->reload();
     backend.share()->start();
     qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");

@@ -1,0 +1,25 @@
+# Rig Plan for macOS: the app and its disk image, for Apple silicon and Intel.
+name: macOS
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-14, macos-13] # Apple silicon, Intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: brew install qt libarchive librsvg pkg-config
+      - name: Build and test
+        run: packaging/macos/build.sh --test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rig-plan-${{ matrix.runner }}
+          path: build-macos/Rig-Plan-*.dmg

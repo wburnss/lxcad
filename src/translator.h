@@ -28,7 +28,7 @@ public:
     QString translate(const char *context, const char *sourceText, const char *disambiguation = nullptr,
                       int n = -1) const override;
 
-    static QString readLanguage(const QString &path);
+    static QString readLanguage(const QString &path, bool system = false);
     static QString pluralCategory(const QString &language, long long count);
     static QLocale formatLocale(const QString &language);
 
@@ -39,6 +39,7 @@ private:
     void reload();
 
     QString m_languageFile;
+    bool m_systemLanguage = false; // the system's language when Omarchy's file isn't there (macOS)
     QString m_catalogDirectory;
     // A translation, and the language whose catalog it came from, so a
     // counted string falling back to English takes English plural rules.
