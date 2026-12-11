@@ -445,6 +445,16 @@ void paintGrid(QPainter &painter, const QTransform &t, const QRectF &viewport, c
 
 } // namespace
 
+PlanStyle sheetStyle(double dpmm) {
+    PlanStyle style;
+    style.labelPx = 2.6 * dpmm;
+    style.lineWidth = 0.18 * dpmm;
+    style.showSelection = false;
+    style.grid = QColor(232, 232, 232);
+    style.sheet = true;
+    return style;
+}
+
 void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style,
            QList<LabelBox> *labels) {
     auto record = [labels](const QString &uuid, const char *part, const QRectF &rect) {
@@ -525,7 +535,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         // pipe can have them hidden.
         if (p.isCorner() || p.labelHidden)
             continue;
-        const QPointF moved = shift(p.labelOffset);
+        const QPointF moved = shift(style.sheet ? p.sheetLabelOffset : p.labelOffset);
         // A truss has its name and trim beside its middle, clear of the corners at its ends.
         if (truss && truss->shape != TrussModel::Tube) {
             const QPointF mid = (a + b) / 2;
@@ -619,14 +629,16 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const double reach = std::max(b.width(), b.height()) / 2 * pxPerMeter;
         const QPointF at = t.map(f.pos);
         const bool conflict = plan.hasConflict(f.uuid);
+        const QPointF idOffset = style.sheet ? f.sheetIdOffset : f.idOffset;
+        const QPointF patchOffset = style.sheet ? f.sheetPatchOffset : f.patchOffset;
 
         // The Fixture ID in a bubble just downstage of the symbol, unless moved.
         if (f.fixtureId > 0) {
             const QString id = QString::number(f.fixtureId);
             const double d = std::max(metrics.horizontalAdvance(id) + style.labelPx * 0.7, style.labelPx * 1.7);
             const QRectF bubble = QRectF(at.x() - d / 2, at.y() + reach + style.labelPx * 0.3, d, style.labelPx * 1.7)
-                                      .translated(shift(f.idOffset));
-            if (!f.idOffset.isNull())
+                                      .translated(shift(idOffset));
+            if (!idOffset.isNull())
                 leader(at, bubble);
             record(f.uuid, "id", bubble);
             painter.setPen(QPen(conflict ? style.conflict : style.ink, style.lineWidth));
@@ -643,8 +655,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             const double h = style.labelPx * 1.4;
             const QString patch = QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0'));
             const double w = QFontMetricsF(font).horizontalAdvance(patch) + 4;
-            const QRectF box = QRectF(at.x() - w / 2, at.y() - reach - h - style.labelPx * 0.2, w, h).translated(shift(f.patchOffset));
-            if (!f.patchOffset.isNull()) {
+            const QRectF box = QRectF(at.x() - w / 2, at.y() - reach - h - style.labelPx * 0.2, w, h).translated(shift(patchOffset));
+            if (!patchOffset.isNull()) {
                 leader(at, box);
                 painter.setPen(conflict ? style.conflict : style.muted);
             }

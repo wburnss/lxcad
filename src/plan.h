@@ -11,6 +11,7 @@
 #include <QSizeF>
 #include <QRectF>
 #include <QStringList>
+#include <QTransform>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -30,6 +31,7 @@ struct Pipe {
     QString group;  // the group it moves and is picked with, if any
     bool labelHidden = false; // its name and trim left off the plan
     QPointF labelOffset;      // its name and trim moved from where they go, mm
+    QPointF sheetLabelOffset; // the same on the printed sheet, which has its own
     QList<double> parts; // the truss lengths it was laid from, in order from a; empty: worked out
     // Turned about its own length, degrees (right hand round a -> b), about
     // the middle of its section: a square truss on its edge, a triangle point down.
@@ -146,6 +148,9 @@ struct Fixture {
     QString group;
     // Its Fixture ID bubble and its patch, moved from where they go, mm.
     QPointF idOffset, patchOffset;
+    // The same on the printed sheet: its labels are bigger next to the drawing,
+    // so they are laid out on their own.
+    QPointF sheetIdOffset, sheetPatchOffset;
 };
 
 // Something as the front or side view shows it, in that view's millimetres:
@@ -291,6 +296,8 @@ public:
     static QString describeParts(const QMap<int, int> &counts, const QMap<QString, int> &corners = {});
     // "90° corner", "T", "cross".
     static QString cornerLabel(double angle, int ways);
+    // A type's file name made readable: "Robe_Lighting@Robin_600@v2.gdtf" is "Robe Lighting Robin 600".
+    static QString typeLabel(const QString &file);
     // A series' corners: [{ angle, ways, leg, weight, label }].
     Q_INVOKABLE QVariantList trussCorners(const QString &id) const;
     // Where a corner goes with the pointer at (x, y): on the end of a run of the
@@ -368,7 +375,8 @@ public:
 
     // Labels moved by hand: `part` is "name" (a pipe's), "id" or "patch" (a
     // fixture's). Begin once, move by the total offset since then, end once.
-    Q_INVOKABLE void beginLabelMove(const QString &uuid, const QString &part);
+    // On the sheet (`sheet`), the labels move by their own offsets.
+    Q_INVOKABLE void beginLabelMove(const QString &uuid, const QString &part, bool sheet = false);
     Q_INVOKABLE void moveLabelBy(double dx, double dy);
     Q_INVOKABLE void endLabelMove();
     // The selection's labels back where they go.
@@ -415,6 +423,14 @@ public:
     // block, inside `page` (the A3 landscape sheet within its margins), with
     // `dpmm` device pixels per millimetre of paper.
     void paintSheet(QPainter &painter, const QRectF &page, double dpmm) const;
+    // Where the plan goes on the sheet's `page` (inside its margins): the
+    // drawing's frame, plan mm to device pixels, and the scale (1:scale).
+    QTransform sheetTransform(const QRectF &page, double dpmm, int *scale = nullptr, QRectF *drawing = nullptr) const;
+    // The fixture report after the sheet: a table of every fixture shown, its
+    // ID, type, mode, patch, position and layer, as many pages as it takes.
+    int reportPageCount() const;
+    QList<const Fixture *> reportFixtures() const;
+    void paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
 
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject &json, QString *error = nullptr);
@@ -488,6 +504,7 @@ private:
     bool m_moving = false;
     QHash<QString, double> m_moveZ;
     QString m_labelUuid, m_labelPart;
+    bool m_labelSheet = false;
     QPointF m_labelStart;
     bool m_lifted = false;
     // The pipes, fixtures and tapes as they were when a turn began.

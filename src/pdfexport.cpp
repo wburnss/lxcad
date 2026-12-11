@@ -13,38 +13,47 @@
 #include <QBuffer>
 
 #include <algorithm>
+#include <climits>
 
 #include "library.h"
 #include "plan.h"
 #include "truss.h"
 #include "planrenderer.h"
 
-void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const {
-    painter.save();
-    // The title block is narrower on the smaller sheet.
-    const double sidebar = (m_paper == QLatin1String("A4") ? 64 : 80) * dpmm;
-    const QRectF drawing(page.left(), page.top(), page.width() - sidebar - 6 * dpmm, page.height());
-    const QRectF block(drawing.right() + 6 * dpmm, page.top(), sidebar, page.height());
+namespace {
+double sidebarMm(const QString &paper) { return paper == QLatin1String("A4") ? 64 : 80; }
+} // namespace
 
+QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut) const {
+    const double sidebar = sidebarMm(m_paper) * dpmm;
+    const QRectF drawing(page.left(), page.top(), page.width() - sidebar - 6 * dpmm, page.height());
     // The largest standard scale the whole plan fits at.
     const QRectF extent = this->extent().adjusted(-1000, -1500, 1000, 1500);
     int scale = 500;
     for (int s : {20, 25, 50, 75, 100, 150, 200, 250, 500}) {
-        const double mmPerPaperMm = s;
-        if (extent.width() / mmPerPaperMm * dpmm <= drawing.width() && extent.height() / mmPerPaperMm * dpmm <= drawing.height()) {
+        if (extent.width() / s * dpmm <= drawing.width() && extent.height() / s * dpmm <= drawing.height()) {
             scale = s;
             break;
         }
     }
-    const double pxPerMeter = 1000.0 / scale * dpmm;
+    if (scaleOut)
+        *scaleOut = scale;
+    if (drawingOut)
+        *drawingOut = drawing;
+    return PlanRenderer::transform(drawing, extent.center(), 1000.0 / scale * dpmm);
+}
 
-    PlanStyle style;
-    style.labelPx = 2.6 * dpmm;
-    style.lineWidth = 0.18 * dpmm;
-    style.showSelection = false;
-    style.grid = QColor(232, 232, 232);
+void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const {
+    painter.save();
+    // The title block is narrower on the smaller sheet.
+    const double sidebar = sidebarMm(m_paper) * dpmm;
+    int scale = 100;
+    QRectF drawing;
+    const QTransform t = sheetTransform(page, dpmm, &scale, &drawing);
+    const QRectF block(drawing.right() + 6 * dpmm, page.top(), sidebar, page.height());
+
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
-    PlanRenderer::paint(painter, *this, PlanRenderer::transform(drawing, extent.center(), pxPerMeter), drawing, style);
+    PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm));
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
@@ -70,97 +79,22 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
     write(tr("Scale 1:%1 on %2").arg(scale).arg(m_paper), 3.2, false, Qt::darkGray);
     y += 4 * dpmm;
 
-    // The layers on the sheet (hidden ones are left off), each with its color.
-    const bool layersMatter = m_layers.size() > 1
-        || std::any_of(m_layers.cbegin(), m_layers.cend(), [](const Layer &l) { return !l.color.isEmpty(); });
-    if (layersMatter) {
-        write(tr("Layers"), 4.5, true);
-        const double line = 6 * dpmm;
-        for (const Layer &l : std::as_const(m_layers)) {
-            if (!l.visible)
-                continue;
-            const double r = 2 * dpmm;
-            const QPointF dot(x + 7 * dpmm, y + line / 2);
-            const QColor color(l.color);
-            painter.setPen(QPen(color.isValid() ? color : QColor(Qt::black), (color.isValid() ? 0.5 : 0.18) * dpmm));
-            painter.setBrush(color.isValid() ? PlanRenderer::tint(color) : QColor(245, 245, 245));
-            painter.drawEllipse(dot, r, r);
-            QFont font = painter.font();
-            font.setPixelSize(int(3.2 * dpmm));
-            font.setBold(true);
-            painter.setFont(font);
-            painter.setPen(Qt::black);
-            const double tx = x + 17 * dpmm;
-            painter.drawText(QRectF(tx, y, w - 17 * dpmm, line), Qt::AlignLeft | Qt::AlignVCenter, l.name);
-            font.setBold(false);
-            font.setPixelSize(int(2.7 * dpmm));
-            painter.setFont(font);
-            painter.setPen(Qt::darkGray);
-            painter.drawText(QRectF(tx, y, w - 17 * dpmm, line), Qt::AlignRight | Qt::AlignVCenter,
-                             [&] {
-                                 QStringList parts;
-                                 if (layerCount(l.uuid) > 0 || layerPipeCount(l.uuid) == 0)
-                                     parts.append(tr("%Ln fixtures", "", layerCount(l.uuid)));
-                                 if (layerPipeCount(l.uuid) > 0)
-                                     parts.append(tr("%Ln pipes", "", layerPipeCount(l.uuid)));
-                                 return parts.join(QStringLiteral(", "));
-                             }());
-            y += line;
-        }
-        y += 4 * dpmm;
-    }
-
-    // The truss to bring: for each series, its straight lengths and their weight.
+    // The truss's weight, for the total (its parts are listed in the inspector).
     double trussWeight = 0;
-    {
-        struct Run { QMap<int, int> counts; QMap<QString, int> corners; double weight = 0; int unmade = 0; };
-        QMap<QString, Run> runs;
-        for (const Pipe &p : m_pipes) {
-            const TrussModel *model = isVisible(p) ? TrussModel::find(p.truss) : nullptr;
-            if (!model)
-                continue;
-            Run &run = runs[model->label()];
-            if (p.isCorner()) {
-                ++run.corners[cornerLabel(p.corner, p.ways)];
-                if (const TrussModel::Corner *c = model->corner(p.corner, p.ways))
-                    run.weight += c->weight;
-                continue;
-            }
-            const QList<TrussModel::Section> parts = model->pieces(p.trueLength(), p.parts);
-            run.unmade += parts.isEmpty();
-            for (const TrussModel::Section &s : parts) {
-                ++run.counts[int(std::lround(s.length))];
-                run.weight += s.weight;
-            }
+    for (const Pipe &p : m_pipes) {
+        const TrussModel *model = isVisible(p) ? TrussModel::find(p.truss) : nullptr;
+        if (!model)
+            continue;
+        if (p.isCorner()) {
+            if (const TrussModel::Corner *c = model->corner(p.corner, p.ways))
+                trussWeight += c->weight;
+            continue;
         }
-        if (!runs.isEmpty()) {
-            write(tr("Truss"), 4.5, true);
-            for (auto it = runs.cbegin(); it != runs.cend(); ++it) {
-                QFont font = painter.font();
-                font.setPixelSize(int(3.2 * dpmm));
-                font.setBold(true);
-                painter.setFont(font);
-                painter.setPen(Qt::black);
-                const double line = 5 * dpmm;
-                painter.drawText(QRectF(x, y, w, line), Qt::AlignLeft | Qt::AlignVCenter, it.key());
-                if (it->weight > 0) {
-                    font.setBold(false);
-                    painter.setFont(font);
-                    painter.drawText(QRectF(x, y, w, line), Qt::AlignRight | Qt::AlignVCenter,
-                                     tr("%1 kg").arg(QLocale().toString(it->weight, 'f', 0)));
-                }
-                y += line;
-                QString parts = describeParts(it->counts, it->corners);
-                if (it->unmade > 0)
-                    parts += (parts.isEmpty() ? QString() : QStringLiteral(", ")) + tr("%Ln made to measure", "", it->unmade);
-                write(parts, 2.7, false, Qt::darkGray);
-                trussWeight += it->weight;
-            }
-            y += 3 * dpmm;
-        }
+        for (const TrussModel::Section &s : model->pieces(p.trueLength(), p.parts))
+            trussWeight += s.weight;
     }
 
-    // Legend: one line per fixture type and mode.
+    // Legend: one entry per fixture type and mode, its name on as many lines as it takes.
     write(tr("Legend"), 4.5, true);
     // Fixtures of one type in different colors get a line each, drawn in their color.
     struct Entry { const GdtfType *type; QString label; QString mode; int footprint; int count; QColor color; };
@@ -176,56 +110,201 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         const QString key = f.type + QLatin1Char('\n') + f.mode + QLatin1Char('\n') + color;
         auto it = legend.find(key);
         if (it == legend.end())
-            it = legend.insert(key, {t, t ? t->label() : f.type, f.mode, footprint(f), 0, QColor(color)});
+            it = legend.insert(key, {t, t ? t->label() : typeLabel(f.type), f.mode, footprint(f), 0, QColor(color)});
         ++it->count;
         if (t) {
             weight += t->weight;
             power += t->power;
         }
     }
-    const double row = 15 * dpmm;
+    const double tx = x + 17 * dpmm, tw = w - 17 * dpmm;
     for (const Entry &e : std::as_const(legend)) {
-        if (y + row > block.bottom() - 40 * dpmm)
+        QFont name = painter.font();
+        name.setPixelSize(int(3.2 * dpmm));
+        name.setBold(true);
+        QFont small = name;
+        small.setBold(false);
+        small.setPixelSize(int(2.7 * dpmm));
+        const QString title = QStringLiteral("%1 × %2").arg(e.count).arg(e.label);
+        QString detail = tr("%1, %Ln channels", "", e.footprint).arg(e.mode);
+        if (e.type && e.type->beamAngle > 0)
+            detail += QStringLiteral("\n") + tr("Beam %1°").arg(QLocale().toString(e.type->beamAngle, 'g', 3));
+        painter.setFont(name);
+        const QRectF titleBox = painter.boundingRect(QRectF(tx, y, tw, 1e6), Qt::TextWordWrap, title);
+        painter.setFont(small);
+        const QRectF detailBox = painter.boundingRect(QRectF(tx, y, tw, 1e6), Qt::TextWordWrap, detail);
+        const double height = std::max(14 * dpmm, titleBox.height() + detailBox.height() + 3 * dpmm);
+        if (y + height > block.bottom() - 30 * dpmm) {
+            write(tr("and %Ln more types, in the report", "", int(legend.size())), 2.7, false, Qt::darkGray);
             break;
+        }
         const double symbolPxPerMeter = e.type ? std::min(11 * dpmm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * dpmm)
                                                : 30 * dpmm;
         PlanRenderer::paintSymbol(painter, e.type, QPointF(x + 7 * dpmm, y + 7 * dpmm), symbolPxPerMeter, 0,
                                   e.color.isValid() ? PlanRenderer::tint(e.color) : QColor(245, 245, 245),
                                   e.color.isValid() ? e.color : QColor(Qt::black), (e.color.isValid() ? 0.36 : 0.18) * dpmm);
-        const double saveY = y;
-        const double tx = x + 17 * dpmm;
-        QFont font = painter.font();
-        font.setPixelSize(int(3.2 * dpmm));
-        font.setBold(true);
-        painter.setFont(font);
+        painter.setFont(name);
         painter.setPen(Qt::black);
-        painter.drawText(QRectF(tx, y, w - 17 * dpmm, 5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
-                         QStringLiteral("%1 × %2").arg(e.count).arg(e.label));
-        font.setBold(false);
-        font.setPixelSize(int(2.7 * dpmm));
-        painter.setFont(font);
+        painter.drawText(QRectF(tx, y, tw, titleBox.height()), Qt::TextWordWrap, title);
+        painter.setFont(small);
         painter.setPen(Qt::darkGray);
-        painter.drawText(QRectF(tx, y + 5 * dpmm, w - 17 * dpmm, 4.5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
-                         tr("%1, %Ln channels", "", e.footprint).arg(e.mode));
-        if (e.type && e.type->beamAngle > 0)
-            painter.drawText(QRectF(tx, y + 9.5 * dpmm, w - 17 * dpmm, 4.5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
-                             tr("Beam %1°").arg(QLocale().toString(e.type->beamAngle, 'g', 3)));
-        y = saveY + row;
+        painter.drawText(QRectF(tx, y + titleBox.height() + 0.5 * dpmm, tw, detailBox.height()), Qt::TextWordWrap, detail);
+        y += height;
     }
 
     // Totals at the bottom of the block.
-    y = block.bottom() - 34 * dpmm;
+    y = block.bottom() - 26 * dpmm;
     painter.setPen(QPen(Qt::black, 0.25 * dpmm));
     painter.drawLine(QPointF(block.left(), y - 3 * dpmm), QPointF(block.right(), y - 3 * dpmm));
     write(tr("%Ln fixtures", "", shownFixtures), 3.6, true);
     if (weight > 0 || trussWeight > 0)
-        write(trussWeight > 0 ? tr("Weight: %1 kg, %2 kg of it truss").arg(QLocale().toString(weight + trussWeight, 'f', 0),
-                                                                         QLocale().toString(trussWeight, 'f', 0))
-                              : tr("Weight: %1 kg").arg(QLocale().toString(weight, 'f', 0)),
-              3.2, false);
+        write(tr("Weight: %1 kg").arg(QLocale().toString(weight + trussWeight, 'f', 0)), 3.2, false);
     if (power > 0)
         write(tr("Power: %1 kW").arg(QLocale().toString(power / 1000, 'f', 1)), 3.2, false);
     write(QStringLiteral("Rig Plan"), 2.6, false, Qt::gray);
+    painter.restore();
+}
+
+namespace {
+// The report's rows, in paper millimetres.
+constexpr double kReportTop = 24, kReportRow = 5.2, kReportBottom = 8;
+} // namespace
+
+QList<const Fixture *> Plan::reportFixtures() const {
+    QList<const Fixture *> out;
+    for (const Fixture &f : m_fixtures)
+        if (isVisible(f))
+            out.append(&f);
+    // By Fixture ID, those without one last, by where they hang.
+    std::stable_sort(out.begin(), out.end(), [](const Fixture *a, const Fixture *b) {
+        const int ia = a->fixtureId > 0 ? a->fixtureId : INT_MAX, ib = b->fixtureId > 0 ? b->fixtureId : INT_MAX;
+        if (ia != ib)
+            return ia < ib;
+        if (a->pipe != b->pipe)
+            return a->pipe < b->pipe;
+        return a->pos.x() < b->pos.x();
+    });
+    return out;
+}
+
+int Plan::reportPageCount() const {
+    const QSizeF paper = paperSize();
+    const int rows = std::max(1, int((paper.height() - 20 - kReportTop - kReportBottom) / kReportRow));
+    const int n = int(reportFixtures().size());
+    return n == 0 ? 0 : (n + rows - 1) / rows;
+}
+
+void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const {
+    painter.save();
+    const QList<const Fixture *> fixtures = reportFixtures();
+    const int rows = std::max(1, int((page.height() / dpmm - kReportTop - kReportBottom) / kReportRow));
+    const int pages = std::max(1, int((fixtures.size() + rows - 1) / rows));
+
+    auto font = [&](double sizeMm, bool bold) {
+        QFont f = painter.font();
+        f.setPixelSize(int(sizeMm * dpmm));
+        f.setBold(bold);
+        return f;
+    };
+    // The heading: the plan's title, what this is, the page.
+    painter.setPen(Qt::black);
+    painter.setFont(font(6, true));
+    painter.drawText(QRectF(page.left(), page.top(), page.width(), 9 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
+                     m_title.isEmpty() ? displayName() : m_title);
+    painter.setFont(font(4.2, false));
+    painter.drawText(QRectF(page.left(), page.top() + 9 * dpmm, page.width(), 6 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
+                     tr("Fixture report") + (m_venue.isEmpty() ? QString() : QStringLiteral(" · ") + m_venue));
+    painter.setFont(font(3, false));
+    painter.setPen(Qt::darkGray);
+    painter.drawText(QRectF(page.left(), page.top(), page.width(), 9 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
+                     tr("Page %1 of %2").arg(index + 1).arg(pages));
+    painter.drawText(QRectF(page.left(), page.top() + 9 * dpmm, page.width(), 6 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
+                     tr("%Ln fixtures", "", int(fixtures.size())) + QStringLiteral(" · ")
+                         + QLocale().toString(QDate::currentDate(), QLocale::ShortFormat));
+
+    // The columns, as shares of the width.
+    struct Column { QString title; double share; Qt::Alignment align; };
+    const QList<Column> columns = {
+        {tr("ID"), 0.05, Qt::AlignRight}, {tr("Type"), 0.21, Qt::AlignLeft}, {tr("Mode"), 0.14, Qt::AlignLeft},
+        {tr("Ch."), 0.04, Qt::AlignRight}, {tr("Patch"), 0.07, Qt::AlignRight}, {tr("Position"), 0.15, Qt::AlignLeft},
+        {tr("X"), 0.055, Qt::AlignRight}, {tr("Y"), 0.055, Qt::AlignRight}, {tr("Z"), 0.055, Qt::AlignRight},
+        {tr("Layer"), 0.09, Qt::AlignLeft}, {tr("Gel"), 0.08, Qt::AlignLeft},
+    };
+    const double pad = 1.2 * dpmm;
+    double top = page.top() + kReportTop * dpmm - kReportRow * dpmm;
+    const double row = kReportRow * dpmm;
+    auto cells = [&](const QStringList &texts, double y, const QFont &f, const QColor &color) {
+        painter.setFont(f);
+        double x = page.left();
+        for (int i = 0; i < columns.size(); ++i) {
+            const double w = columns[i].share * page.width();
+            painter.setPen(color);
+            const QRectF r(x + pad, y, w - 2 * pad, row);
+            painter.drawText(r, columns[i].align | Qt::AlignVCenter,
+                             QFontMetricsF(f).elidedText(texts.value(i), Qt::ElideRight, r.width()));
+            x += w;
+        }
+    };
+    QStringList titles;
+    for (const Column &c : columns)
+        titles.append(c.title);
+    cells(titles, top, font(3, true), Qt::black);
+    painter.setPen(QPen(Qt::black, 0.3 * dpmm));
+    painter.drawLine(QPointF(page.left(), top + row), QPointF(page.right(), top + row));
+    top += row;
+
+    const QLocale locale;
+    // Never "-0.00".
+    const auto metres = [&](double mm) { return locale.toString(std::abs(mm) < 5 ? 0.0 : mm / 1000.0, 'f', 2); };
+    for (int i = index * rows; i < std::min(int(fixtures.size()), (index + 1) * rows); ++i) {
+        const Fixture &f = *fixtures[i];
+        const int line = i - index * rows;
+        const double y = top + line * row;
+        if (line % 2 == 1) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(244, 244, 244));
+            painter.drawRect(QRectF(page.left(), y, page.width(), row));
+        }
+        const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
+        QString where;
+        if (!f.pipe.isEmpty()) {
+            for (const Pipe &p : m_pipes)
+                if (p.uuid == f.pipe)
+                    where = p.name.isEmpty() ? tr("Truss at +%1 m").arg(metres(p.height)) : p.name;
+        } else {
+            where = f.standing ? tr("Floor") : tr("Free");
+        }
+        const Layer *layer = this->layer(f.layer);
+        // Its own name after the type's, unless the type's already says it.
+        const QString typeName = t ? t->label() : typeLabel(f.type);
+        const bool named = !f.name.isEmpty() && !typeName.contains(f.name, Qt::CaseInsensitive);
+        QStringList texts = {
+            f.fixtureId > 0 ? QString::number(f.fixtureId) : QString(),
+            typeName + (named ? QStringLiteral(" · ") + f.name : QString()),
+            f.mode,
+            QString::number(footprint(f)),
+            f.address > 0 ? QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0')) : QStringLiteral("—"),
+            where,
+            metres(f.pos.x()), metres(f.pos.y()), metres(f.z),
+            layer ? layer->name : QString(),
+            f.gel,
+        };
+        cells(texts, y, font(2.9, false), Qt::black);
+        // The ID in bold, colored as on the plan.
+        const QColor color(colorOf(f));
+        if (color.isValid()) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(color);
+            painter.drawRect(QRectF(page.left(), y + row * 0.2, 0.8 * dpmm, row * 0.6));
+        }
+    }
+    painter.setPen(QPen(Qt::black, 0.2 * dpmm));
+    const int shown = std::max(0, std::min(int(fixtures.size()) - index * rows, rows));
+    painter.drawLine(QPointF(page.left(), top + shown * row), QPointF(page.right(), top + shown * row));
+    painter.setFont(font(2.6, false));
+    painter.setPen(Qt::gray);
+    painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
+                     QStringLiteral("Rig Plan"));
     painter.restore();
 }
 
@@ -244,7 +323,13 @@ bool Plan::exportPdf(const QString &path) {
 
         QPainter painter(&pdf);
         const double dpmm = 300 / 25.4; // device pixels per millimetre of paper
-        paintSheet(painter, QRectF(0, 0, pdf.width(), pdf.height()), dpmm);
+        const QRectF page(0, 0, pdf.width(), pdf.height());
+        paintSheet(painter, page, dpmm);
+        // Then the fixture report, on as many pages as it takes.
+        for (int i = 0, n = reportPageCount(); i < n; ++i) {
+            pdf.newPage();
+            paintReport(painter, page, dpmm, i);
+        }
     }
     buffer.close();
 

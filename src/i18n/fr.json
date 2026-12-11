@@ -278,7 +278,6 @@
   "Preview": "Aperçu",
   "Export PDF…": "Exporter en PDF…",
   "Plan, 3D, preview or patch list": "Plan, 3D, aperçu ou liste de patch",
-  "Hidden layers are left off the sheet · wheel to zoom, double click to see it whole": "Les calques masqués ne sont pas imprimés · molette pour zoomer, double-clic pour tout voir",
   "Copy": "Copier",
   "Cut": "Couper",
   "Paste here": "Coller ici",
@@ -306,17 +305,10 @@
   "Other": "Autre",
   "%1 kg of truss": "%1 kg de structure",
   "%1 × %2 m": "%1 × %2 m",
-  "%Ln made to measure": {
-    "one": "%Ln sur mesure",
-    "many": "%Ln de sur mesure",
-    "other": "%Ln sur mesure"
-  },
   "No set of standard lengths makes this run: %1 m too long.": "Aucune combinaison de longueurs standard ne donne cette longueur : %1 m de trop.",
   "Pipe ø 48": "Perche ø 48",
   "Several": "Plusieurs",
   "Structure": "Structure",
-  "Truss": "Structure",
-  "Weight: %1 kg, %2 kg of it truss": "Poids : %1 kg, dont %2 kg de structure",
   "ladder %1": "échelle %1",
   "rectangle %1 × %2": "rectangulaire %1 × %2",
   "square %1": "carrée %1",
@@ -409,5 +401,20 @@
   "Front": "Face",
   "Side": "Côté",
   "¾": "¾",
-  "In 3D: from above in perspective, from the front, from the side, three quarters, in turn": "En 3D : dessus en perspective, face, côté, trois quarts, tour à tour"
+  "In 3D: from above in perspective, from the front, from the side, three quarters, in turn": "En 3D : dessus en perspective, face, côté, trois quarts, tour à tour",
+  "Fixture report": "Liste des projecteurs",
+  "%1 of %2": "%1 sur %2",
+  "Page %1 of %2": "Page %1 sur %2",
+  "Truss at +%1 m": "Structure à +%1 m",
+  "Free": "Libre",
+  "Ch.": "Can.",
+  "X": "X",
+  "Y": "Y",
+  "Z": "Z",
+  "and %Ln more types, in the report": {
+    "one": "et %Ln autre type, dans la liste",
+    "many": "et %Ln d'autres types, dans la liste",
+    "other": "et %Ln autres types, dans la liste"
+  },
+  "Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole": "Fais glisser une étiquette pour la placer sur la feuille seulement · les calques masqués n'y figurent pas · molette pour zoomer, double clic pour la voir en entier"
 }

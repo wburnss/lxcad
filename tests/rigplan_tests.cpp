@@ -1291,6 +1291,59 @@ private slots:
         QVERIFY(!f.plan.ungroupSelection());
     }
 
+    void theSheetHasItsOwnLabelsAndAReport() {
+        Fixture_ f;
+        f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        const QString second = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 0);
+        f.plan.select(second);
+        f.plan.setSelected("fixtureId", 9);
+        const QString uuid = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -1000, 0);
+        f.plan.select(uuid);
+        f.plan.setSelected("fixtureId", 3);
+        // Moved on the sheet, the label stays put on the plan; saved; put back.
+        f.plan.beginLabelMove(uuid, "id", true);
+        f.plan.moveLabelBy(300, -200);
+        f.plan.endLabelMove();
+        const auto find = [&](const Plan &plan) {
+            for (const Fixture &x : plan.fixtures())
+                if (x.uuid == uuid) return x;
+            return Fixture();
+        };
+        QCOMPARE(find(f.plan).sheetIdOffset, QPointF(300, -200));
+        QVERIFY(find(f.plan).idOffset.isNull());
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(find(copy).sheetIdOffset, QPointF(300, -200));
+        // The sheet draws it there, the plan view where it was.
+        QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&scratch);
+        const QTransform t = PlanRenderer::transform(QRectF(0, 0, 800, 600), QPointF(), 60);
+        QList<PlanRenderer::LabelBox> onSheet, onPlan;
+        PlanStyle sheet = PlanRenderer::sheetStyle(3);
+        sheet.labelPx = 12;
+        PlanStyle plain;
+        PlanRenderer::paint(painter, f.plan, t, QRectF(0, 0, 800, 600), sheet, &onSheet);
+        PlanRenderer::paint(painter, f.plan, t, QRectF(0, 0, 800, 600), plain, &onPlan);
+        auto idBox = [&](const QList<PlanRenderer::LabelBox> &all) {
+            for (const auto &l : all)
+                if (l.uuid == uuid && l.part == "id") return l.rect;
+            return QRectF();
+        };
+        QCOMPARE(idBox(onSheet).center() - idBox(onPlan).center(), QPointF(18, 12));
+        f.plan.select(uuid);
+        f.plan.resetLabels();
+        QVERIFY(find(f.plan).sheetIdOffset.isNull());
+        // The report: one page, in Fixture ID order.
+        QCOMPARE(f.plan.reportPageCount(), 1);
+        QCOMPARE(f.plan.reportFixtures().size(), 2);
+        QCOMPARE(f.plan.reportFixtures().first()->fixtureId, 3);
+        QCOMPARE(Plan::typeLabel("Robe_Lighting@Robin_600@v2.gdtf"), QString("Robe Lighting Robin 600"));
+        QImage page(800, 560, QImage::Format_RGB32);
+        page.fill(Qt::white);
+        QPainter report(&page);
+        f.plan.paintReport(report, QRectF(0, 0, 800, 560), 800 / 277.0, 0);
+    }
+
     void labelsAreMovedAndHidden() {
         Fixture_ f;
         const QString pipe = f.plan.addPipe(-3000, 0, 3000, 0, 6000);

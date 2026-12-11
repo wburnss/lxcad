@@ -954,17 +954,106 @@ ApplicationWindow {
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                 onWheel: (event) => sheetView.zoomAt(Math.pow(1.0015, event.angleDelta.y), point.position.x, point.position.y)
                             }
-                            DragHandler {
-                                id: sheetDrag
-                                target: null
+                            // A label on the plan's page is picked up and moved where it reads
+                            // best on paper (the sheet keeps its own places for them); anywhere
+                            // else, dragging moves around the sheet.
+                            MouseArea {
+                                id: sheetMouse
+                                objectName: "sheetMouse"
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                property bool labelDragging: false
                                 property point last
-                                onActiveChanged: last = Qt.point(0, 0)
-                                onTranslationChanged: {
-                                    sheetView.panBy(translation.x - last.x, translation.y - last.y)
-                                    last = Qt.point(translation.x, translation.y)
+                                property point pressPlan
+                                cursorShape: labelDragging ? Qt.ClosedHandCursor
+                                           : (sheetView.page === 0 && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
+                                             ? Qt.OpenHandCursor : Qt.ArrowCursor
+                                onPressed: (mouse) => {
+                                    last = Qt.point(mouse.x, mouse.y)
+                                    const label = sheetView.labelAt(mouse.x, mouse.y)
+                                    if (label.uuid !== undefined) {
+                                        if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
+                                        pressPlan = sheetView.toPlan(mouse.x, mouse.y)
+                                        plan.beginLabelMove(label.uuid, label.part, true)
+                                        labelDragging = true
+                                    }
+                                }
+                                onPositionChanged: (mouse) => {
+                                    if (!pressed) return
+                                    if (labelDragging) {
+                                        const p = sheetView.toPlan(mouse.x, mouse.y)
+                                        plan.moveLabelBy(p.x - pressPlan.x, p.y - pressPlan.y)
+                                        return
+                                    }
+                                    sheetView.panBy(mouse.x - last.x, mouse.y - last.y)
+                                    last = Qt.point(mouse.x, mouse.y)
+                                }
+                                onReleased: {
+                                    if (labelDragging) plan.endLabelMove()
+                                    labelDragging = false
+                                }
+                                onDoubleClicked: sheetView.reset()
+                            }
+                        }
+                        // The plan's page, or the fixture report's.
+                        Row {
+                            objectName: "sheetPages"
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.margins: 10
+                            spacing: 6
+                            Repeater {
+                                model: [
+                                    { text: qsTr("Plan"), page: 0, on: sheetView.page === 0 },
+                                    { text: qsTr("Fixture report"), page: 1, on: sheetView.page > 0 }
+                                ]
+                                Button {
+                                    required property var modelData
+                                    objectName: "sheetPage" + modelData.page
+                                    text: modelData.text
+                                    visible: modelData.page < sheetView.pageCount
+                                    highlighted: modelData.on
+                                    flat: !modelData.on
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 12
+                                    implicitHeight: 36
+                                    topInset: 0
+                                    bottomInset: 0
+                                    Material.roundedScale: theme.radius
+                                    Material.foreground: modelData.on ? theme.accentForeground : theme.foreground
+                                    onClicked: { sheetView.page = modelData.page; sheetView.reset() }
                                 }
                             }
-                            TapHandler { onDoubleTapped: sheetView.reset() }
+                            // Through the report's pages when it takes more than one.
+                            Button {
+                                visible: sheetView.page > 0 && sheetView.pageCount > 2
+                                text: "‹"
+                                flat: true
+                                enabled: sheetView.page > 1
+                                focusPolicy: Qt.NoFocus
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: sheetView.page = sheetView.page - 1
+                            }
+                            Label {
+                                visible: sheetView.page > 0 && sheetView.pageCount > 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("%1 of %2").arg(sheetView.page).arg(sheetView.pageCount - 1)
+                                color: theme.foreground
+                                font.pixelSize: 12
+                            }
+                            Button {
+                                visible: sheetView.page > 0 && sheetView.pageCount > 2
+                                text: "›"
+                                flat: true
+                                enabled: sheetView.page < sheetView.pageCount - 1
+                                focusPolicy: Qt.NoFocus
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: sheetView.page = sheetView.page + 1
+                            }
                         }
                         Row {
                             id: sheetButtons
@@ -1006,14 +1095,13 @@ ApplicationWindow {
                         }
                         Label {
                             anchors.left: parent.left
-                            anchors.right: sheetButtons.left
-                            anchors.top: parent.top
-                            anchors.margins: 12
-                            anchors.topMargin: 20
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 10
                             elide: Text.ElideRight
                             color: win.muted
                             font.pixelSize: 12
-                            text: qsTr("Hidden layers are left off the sheet · wheel to zoom, double click to see it whole")
+                            text: qsTr("Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole")
                         }
                     }
                 }

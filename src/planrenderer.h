@@ -28,6 +28,7 @@ struct PlanStyle {
     bool showGrid = true;
     bool showSelection = true;
     bool showPatch = true;
+    bool sheet = false;    // the printed sheet: its labels have offsets of their own
 };
 
 struct Pipe;
@@ -58,6 +59,8 @@ struct LabelBox {
     QRectF rect;
 };
 
+// The look of the printed sheet, `dpmm` device pixels to a paper millimetre.
+PlanStyle sheetStyle(double dpmm);
 // Draws the plan; `labels`, when given, collects where its labels went.
 void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
            const PlanStyle &style, QList<LabelBox> *labels = nullptr);

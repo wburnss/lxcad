@@ -70,6 +70,7 @@ QJsonObject pipeToJson(const Pipe &p) {
     if (p.labelHidden)
         o.insert(QStringLiteral("labelHidden"), true);
     putPoint(o, "labelOffset", p.labelOffset);
+    putPoint(o, "sheetLabelOffset", p.sheetLabelOffset);
     if (p.roll != 0)
         o.insert(QStringLiteral("roll"), p.roll);
     if (p.rise != 0)
@@ -103,6 +104,8 @@ QJsonObject fixtureToJson(const Fixture &f) {
         o.insert(QStringLiteral("group"), f.group);
     putPoint(o, "idOffset", f.idOffset);
     putPoint(o, "patchOffset", f.patchOffset);
+    putPoint(o, "sheetIdOffset", f.sheetIdOffset);
+    putPoint(o, "sheetPatchOffset", f.sheetPatchOffset);
     if (f.tilt != 0)
         o.insert(QStringLiteral("tilt"), f.tilt);
     if (f.roll != 0)
@@ -179,6 +182,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.group = o.value(QStringLiteral("group")).toString();
     p.labelHidden = o.value(QStringLiteral("labelHidden")).toBool();
     p.labelOffset = getPoint(o, "labelOffset");
+    p.sheetLabelOffset = getPoint(o, "sheetLabelOffset");
     p.roll = o.value(QStringLiteral("roll")).toDouble();
     p.rise = o.value(QStringLiteral("rise")).toDouble();
     if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
@@ -214,6 +218,8 @@ Fixture fixtureFromJson(const QJsonObject &o) {
     f.group = o.value(QStringLiteral("group")).toString();
     f.idOffset = getPoint(o, "idOffset");
     f.patchOffset = getPoint(o, "patchOffset");
+    f.sheetIdOffset = getPoint(o, "sheetIdOffset");
+    f.sheetPatchOffset = getPoint(o, "sheetPatchOffset");
     f.tilt = o.value(QStringLiteral("tilt")).toDouble();
     f.roll = o.value(QStringLiteral("roll")).toDouble();
     f.standing = o.value(QStringLiteral("standing")).toBool();
@@ -2402,14 +2408,17 @@ bool Plan::ungroupSelection() {
     return true;
 }
 
-void Plan::beginLabelMove(const QString &uuid, const QString &part) {
+void Plan::beginLabelMove(const QString &uuid, const QString &part, bool sheet) {
     m_labelUuid.clear();
+    m_labelSheet = sheet;
     for (const Fixture &f : m_fixtures)
         if (f.uuid == uuid && (part == QLatin1String("id") || part == QLatin1String("patch")))
-            m_labelStart = part == QLatin1String("id") ? f.idOffset : f.patchOffset, m_labelUuid = uuid;
+            m_labelStart = part == QLatin1String("id") ? (sheet ? f.sheetIdOffset : f.idOffset)
+                                                       : (sheet ? f.sheetPatchOffset : f.patchOffset),
+            m_labelUuid = uuid;
     for (const Pipe &p : m_pipes)
         if (p.uuid == uuid && part == QLatin1String("name"))
-            m_labelStart = p.labelOffset, m_labelUuid = uuid;
+            m_labelStart = sheet ? p.sheetLabelOffset : p.labelOffset, m_labelUuid = uuid;
     if (m_labelUuid.isEmpty())
         return;
     m_labelPart = part;
@@ -2422,10 +2431,11 @@ void Plan::moveLabelBy(double dx, double dy) {
     const QPointF to = m_labelStart + QPointF(dx, dy);
     for (Fixture &f : m_fixtures)
         if (f.uuid == m_labelUuid)
-            (m_labelPart == QLatin1String("id") ? f.idOffset : f.patchOffset) = to;
+            (m_labelPart == QLatin1String("id") ? (m_labelSheet ? f.sheetIdOffset : f.idOffset)
+                                                : (m_labelSheet ? f.sheetPatchOffset : f.patchOffset)) = to;
     for (Pipe &p : m_pipes)
         if (p.uuid == m_labelUuid)
-            p.labelOffset = to;
+            (m_labelSheet ? p.sheetLabelOffset : p.labelOffset) = to;
     ++m_revision;
     emit changed();
 }
@@ -2444,18 +2454,19 @@ void Plan::endLabelMove() {
 void Plan::resetLabels() {
     const auto moved = [&] {
         for (const Fixture &f : m_fixtures)
-            if (m_selection.contains(f.uuid) && (!f.idOffset.isNull() || !f.patchOffset.isNull())) return true;
+            if (m_selection.contains(f.uuid) && (!f.idOffset.isNull() || !f.patchOffset.isNull()
+                                                 || !f.sheetIdOffset.isNull() || !f.sheetPatchOffset.isNull())) return true;
         for (const Pipe &p : m_pipes)
-            if (m_selection.contains(p.uuid) && !p.labelOffset.isNull()) return true;
+            if (m_selection.contains(p.uuid) && (!p.labelOffset.isNull() || !p.sheetLabelOffset.isNull())) return true;
         return false;
     };
     if (!moved())
         return;
     checkpoint();
     for (Fixture &f : m_fixtures)
-        if (m_selection.contains(f.uuid)) f.idOffset = f.patchOffset = QPointF();
+        if (m_selection.contains(f.uuid)) f.idOffset = f.patchOffset = f.sheetIdOffset = f.sheetPatchOffset = QPointF();
     for (Pipe &p : m_pipes)
-        if (m_selection.contains(p.uuid)) p.labelOffset = QPointF();
+        if (m_selection.contains(p.uuid)) p.labelOffset = p.sheetLabelOffset = QPointF();
     commit();
 }
 
@@ -2600,9 +2611,10 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("canGroup"), m_selection.size() > 1 && (loose || groups.size() > 1));
         bool moved = false;
         for (const Fixture *f : std::as_const(fixtures))
-            moved = moved || !f->idOffset.isNull() || !f->patchOffset.isNull();
+            moved = moved || !f->idOffset.isNull() || !f->patchOffset.isNull() || !f->sheetIdOffset.isNull()
+                    || !f->sheetPatchOffset.isNull();
         for (const Pipe *p : std::as_const(pipes))
-            moved = moved || !p->labelOffset.isNull();
+            moved = moved || !p->labelOffset.isNull() || !p->sheetLabelOffset.isNull();
         info.insert(QStringLiteral("labelsMoved"), moved);
     }
     if (!pipes.isEmpty()) {
@@ -3312,4 +3324,14 @@ QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLi
             *beamSpread = std::tan(qDegreesToRadians(std::clamp(angle, 1.0, 120.0) / 2)) * length;
     }
     return out;
+}
+
+QString Plan::typeLabel(const QString &file) {
+    QString base = file;
+    if (base.endsWith(QLatin1String(".gdtf"), Qt::CaseInsensitive))
+        base.chop(5);
+    QStringList parts = base.split(QLatin1Char('@'));
+    if (parts.size() > 2)
+        parts = parts.mid(0, 2);
+    return parts.join(QLatin1Char(' ')).replace(QLatin1Char('_'), QLatin1Char(' ')).simplified();
 }
