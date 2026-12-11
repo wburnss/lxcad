@@ -15,8 +15,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+      # Qt 6.10 from Qt, as RDM Wizard does: older headers fail with current Xcode.
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.*'
+          modules: 'qtquick3d qtshadertools qtquicktimeline'
       - name: Dependencies
-        run: brew install qt libarchive librsvg pkg-config
+        run: brew install libarchive librsvg pkg-config
       - name: Build and test
         run: packaging/macos/build.sh --test
       - uses: actions/upload-artifact@v4

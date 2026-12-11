@@ -37,6 +37,9 @@ target_link_libraries(rigplan_core PUBLIC
   PkgConfig::LibArchive)
 if(APPLE)
   target_link_libraries(rigplan_core PUBLIC Qt6::Widgets "-framework Security" "-framework CoreFoundation")
+  # Before anything else in every file: Qt's headers call __yield on arm64,
+  # which recent Apple clang no longer declares (as in RDM Wizard).
+  target_compile_options(rigplan_core PUBLIC -include ${CMAKE_SOURCE_DIR}/src/platform/macos_prefix.h)
 else()
   target_link_libraries(rigplan_core PUBLIC Qt6::DBus)
 endif()

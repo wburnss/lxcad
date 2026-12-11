@@ -1,7 +1,9 @@
 #!/bin/bash
 # Builds Rig Plan.app and Rig-Plan-<version>-<arch>.dmg on a Mac.
 #
-#   brew install qt libarchive librsvg pkg-config cmake
+#   brew install libarchive librsvg pkg-config cmake
+#   Qt 6.10 with Qt Quick 3D, from Qt's installer or aqtinstall (Homebrew's
+#   Qt works too); QT_ROOT_DIR names it, else Homebrew's is used.
 #   packaging/macos/build.sh            # the app and the disk image
 #   packaging/macos/build.sh --test     # the tests first
 #
@@ -15,7 +17,7 @@ version=0.1.0
 arch="$(uname -m)"
 
 brew_prefix() { brew --prefix "$1" 2>/dev/null || { echo "Missing: brew install $1" >&2; exit 1; }; }
-qt="$(brew_prefix qt)"
+qt="${QT_ROOT_DIR:-$(brew_prefix qt)}"
 libarchive="$(brew_prefix libarchive)"
 command -v rsvg-convert >/dev/null || { echo "Missing: brew install librsvg" >&2; exit 1; }
 
