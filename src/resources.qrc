@@ -14,5 +14,12 @@
         <file alias="rigplan.svg">../share/rigplan.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/fr.json">i18n/fr.json</file>
+        <file alias="conventional/Generic@PAR_64_CP60@Rig_Plan_1.gdtf">../resources/conventional/Generic@PAR_64_CP60@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@PAR_64_CP61@Rig_Plan_1.gdtf">../resources/conventional/Generic@PAR_64_CP61@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@PAR_64_CP62@Rig_Plan_1.gdtf">../resources/conventional/Generic@PAR_64_CP62@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@PC_1_kW@Rig_Plan_1.gdtf">../resources/conventional/Generic@PC_1_kW@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@PC_2_kW@Rig_Plan_1.gdtf">../resources/conventional/Generic@PC_2_kW@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@Profile_614@Rig_Plan_1.gdtf">../resources/conventional/Generic@Profile_614@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@Profile_714@Rig_Plan_1.gdtf">../resources/conventional/Generic@Profile_714@Rig_Plan_1.gdtf</file>
     </qresource>
 </RCC>

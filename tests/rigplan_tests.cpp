@@ -1241,6 +1241,37 @@ private slots:
         QVERIFY(!t.plan.hasSheetArea());
     }
 
+    void conventionalFixturesComeWithIt() {
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        library.addMissing(":/conventional");
+        const QStringList files = QDir(library.folder()).entryList({"*.gdtf"});
+        QCOMPARE(files.size(), 7);
+        for (const QString &name : files) {
+            library.loadNow(library.folder() + "/" + name);
+            const GdtfType *t = library.type(name);
+            QVERIFY2(t, qPrintable(name));
+            QCOMPARE(t->manufacturer, QString("Generic"));
+            QCOMPARE(t->modes.size(), 1);
+            QCOMPARE(t->modes.first().footprint, 1);
+            QVERIFY(t->beamAngle > 5 && t->power >= 1000 && t->weight > 1);
+            QVERIFY(!t->thumbnail.isEmpty());
+            // Tipped toward the front: longer front to back than across, on the plan.
+            QVERIFY2(t->bounds().height() > t->bounds().width(), qPrintable(name));
+        }
+        // A profile is longer than a PAR.
+        QVERIFY(library.type("Generic@Profile_714@Rig_Plan_1.gdtf")->bounds().height()
+                > library.type("Generic@PAR_64_CP62@Rig_Plan_1.gdtf")->bounds().height());
+        // One already there (changed, or taken from GDTF Share) is left as it is.
+        QFile mine(library.folder() + "/Generic@PC_1_kW@Rig_Plan_1.gdtf");
+        QVERIFY(mine.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        mine.write("mine");
+        mine.close();
+        library.addMissing(":/conventional");
+        QVERIFY(mine.open(QIODevice::ReadOnly));
+        QCOMPARE(mine.readAll(), QByteArray("mine"));
+    }
+
     void theStageMiddleCanBeTheZero() {
         Fixture_ t;
         const QString deck = t.plan.addShape("box", -5000, 4000, 5000, 10000);

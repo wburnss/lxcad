@@ -51,7 +51,10 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
-    Backend backend(new PortalFilePicker, new Library);
+    auto *library = new Library;
+    // The conventional fixtures (PAR 64s, profiles, PCs) it comes with.
+    library->addMissing(QStringLiteral(":/conventional"));
+    Backend backend(new PortalFilePicker, library);
     backend.library()->reload();
     backend.share()->start();
     qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");

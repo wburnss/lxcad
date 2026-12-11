@@ -39,6 +39,9 @@ public:
 
     // `folder` defaults to ~/.local/share/rigplan/library.
     explicit Library(const QString &folder = QString(), QObject *parent = nullptr);
+    // Copies the fixture types in `from` (a folder, or one in the resources)
+    // the library hasn't got yet: the conventional fixtures Rig Plan comes with.
+    void addMissing(const QString &from);
     // Where 3D models are unpacked; tests point it at a temp folder.
     void setModelCache(const QString &folder) { m_modelCache = folder; }
 

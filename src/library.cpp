@@ -32,6 +32,14 @@ Library::Library(const QString &folder, QObject *parent)
     loadReplaced();
 }
 
+void Library::addMissing(const QString &from) {
+    for (const QFileInfo &file : QDir(from).entryInfoList({QStringLiteral("*.gdtf")}, QDir::Files)) {
+        const QString to = QDir(m_folder).filePath(file.fileName());
+        if (!QFile::exists(to) && QFile::copy(file.filePath(), to))
+            QFile::setPermissions(to, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+    }
+}
+
 void Library::loadReplaced() {
     m_replaced.clear();
     QFile file(QDir(m_folder).filePath(QStringLiteral("replaced.json")));
