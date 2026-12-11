@@ -40,15 +40,22 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
     const QRectF extent = m_sheetAreas.contains(view) ? m_sheetAreas.value(view)
                         : !top ? extentInView(view).adjusted(-1000, -800, 1000, 1200)
                                : this->extent().adjusted(-1000, -1500, 1000, 1500);
-    int scale = 500;
-    for (int s : {10, 20, 25, 50, 75, 100, 150, 200, 250, 500}) {
-        if (extent.width() / s * dpmm <= drawing.width() && extent.height() / s * dpmm <= drawing.height()) {
-            scale = s;
-            break;
+    const bool free = m_freeScales.contains(view);
+    double scale = 500;
+    if (free) {
+        // Just what fills the drawing: no standard scale, nothing wasted.
+        scale = std::max({1.0, extent.width() * dpmm / std::max(1.0, drawing.width()),
+                          extent.height() * dpmm / std::max(1.0, drawing.height())});
+    } else {
+        for (int s : {10, 20, 25, 50, 75, 100, 150, 200, 250, 500}) {
+            if (extent.width() / s * dpmm <= drawing.width() && extent.height() / s * dpmm <= drawing.height()) {
+                scale = s;
+                break;
+            }
         }
     }
     if (scaleOut)
-        *scaleOut = scale;
+        *scaleOut = int(std::lround(scale));
     if (drawingOut)
         *drawingOut = drawing;
     QPointF center = extent.center();
@@ -144,7 +151,8 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
     if (!m_venue.isEmpty())
         write(m_venue, 4.2, false);
     write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
-    write(tr("Scale 1:%1 on %2").arg(scale).arg(m_paper), 3.2, false, Qt::darkGray);
+    write((m_freeScales.contains(view) ? tr("Scale about 1:%1 on %2") : tr("Scale 1:%1 on %2")).arg(scale).arg(m_paper), 3.2, false,
+          Qt::darkGray);
     if (view != QLatin1String("top"))
         write(view == QLatin1String("front") ? tr("Front view, from the audience") : tr("Side view, from stage left"), 3.2,
               true);

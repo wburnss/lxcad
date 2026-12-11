@@ -548,11 +548,21 @@ private slots:
         f.plan.sheetTransform(page, 1, &zoomed, nullptr, "front");
         f.plan.sheetTransform(page, 1, &whole, nullptr, "side");
         QVERIFY(zoomed < whole);
+        // A free scale: the area fills the drawing exactly, across or up.
+        f.plan.setFreeScale(true, "front");
+        QRectF fill;
+        const QTransform free = f.plan.sheetTransform(page, 1, nullptr, &fill, "front");
+        const QRectF mapped = free.mapRect(QRectF(-2000, 4000, 4000, 3000));
+        QVERIFY(std::abs(mapped.width() - fill.width()) < 0.01 || std::abs(mapped.height() - fill.height()) < 0.01);
+        QVERIFY(fill.contains(mapped.adjusted(0.01, 0.01, -0.01, -0.01)));
+        QVERIFY(!f.plan.freeScale("top"));
         // Kept through a save, and in the PDF as one page.
         Plan copy(&f.library);
         QVERIFY(copy.fromJson(f.plan.toJson()));
         QCOMPARE(copy.sheetPages(), QStringList({"front"}));
         QVERIFY(copy.hasSheetArea("front") && !copy.hasSheetArea("top"));
+        QVERIFY(copy.freeScale("front"));
+        f.plan.undo(); // the free scale
         // Labels hidden on one view only; the report's columns chosen, in their order, one at least.
         QVERIFY(f.plan.sheetLabelShown("top", "id") && f.plan.sheetLabelShown("front", "id") && !f.plan.sheetLabelShown("front", "patch"));
         f.plan.setSheetLabelShown("front", "id", false);

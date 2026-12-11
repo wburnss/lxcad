@@ -549,6 +549,9 @@ public:
     // The title block's frame on the sheet's `page`.
     // `room` gets the height it may take.
     QRectF sheetBlock(const QRectF &page, double dpmm, double *room = nullptr, const QString &view = QStringLiteral("top")) const;
+    // That view fills the drawing at whatever scale fits it, not a standard one.
+    Q_INVOKABLE bool freeScale(const QString &view = QStringLiteral("top")) const { return m_freeScales.contains(view); }
+    Q_INVOKABLE void setFreeScale(bool on, const QString &view = QStringLiteral("top"));
     Q_INVOKABLE bool hasSheetArea(const QString &view = QStringLiteral("top")) const { return m_sheetAreas.contains(view); }
     // Moves the whole plan so (x, y) becomes its 0: the middle of the stage, say.
     Q_INVOKABLE void setOrigin(double x, double y);
@@ -654,6 +657,7 @@ private:
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QHash<QString, QRectF> m_sheetAreas;
+    QSet<QString> m_freeScales;
     QSet<QString> m_sheetLabels{QStringLiteral("top:id"), QStringLiteral("top:patch"), QStringLiteral("front:id"),
                                 QStringLiteral("side:id")};
     QStringList m_reportColumns{QStringLiteral("id"), QStringLiteral("type"), QStringLiteral("mode"), QStringLiteral("channels"),

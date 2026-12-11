@@ -450,5 +450,8 @@
   "Fixture IDs": "ID des projecteurs",
   "Columns:": "Colonnes :",
   "Power": "Puissance",
-  "Weight": "Poids"
+  "Weight": "Poids",
+  "Free scale": "Échelle libre",
+  "Scale about 1:%1 on %2": "Échelle env. 1:%1 sur %2",
+  "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Remplit le dessin avec cette vue, ou la zone zoomée, à l'échelle qui la fait tenir plutôt qu'à une échelle standard"
 }

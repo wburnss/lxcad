@@ -1401,6 +1401,23 @@ ApplicationWindow {
                                 ToolTip.text: qsTr("Drag a box round the part of this view to print, at the largest scale it fits")
                                 ToolTip.delay: 600
                             }
+                            CheckBox {
+                                readonly property bool on: plan.revision >= 0 && plan.freeScale(sheetView.kind)
+                                objectName: "freeScale"
+                                visible: sheetView.drawing
+                                text: qsTr("Free scale")
+                                height: 36
+                                font.pixelSize: 12
+                                focusPolicy: Qt.NoFocus
+                                checked: on
+                                onToggled: {
+                                    plan.setFreeScale(checked, sheetView.kind)
+                                    checked = Qt.binding(() => on)
+                                }
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one")
+                                ToolTip.delay: 600
+                            }
                             Button {
                                 objectName: "wholePlan"
                                 visible: sheetView.drawing && plan.revision >= 0 && plan.hasSheetArea(sheetView.kind)

@@ -429,5 +429,8 @@
   "Fixture IDs": "Fixture IDs",
   "Columns:": "Columns:",
   "Power": "Power",
-  "Weight": "Weight"
+  "Weight": "Weight",
+  "Free scale": "Free scale",
+  "Scale about 1:%1 on %2": "Scale about 1:%1 on %2",
+  "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one"
 }

@@ -678,6 +678,19 @@ void Plan::setSheetArea(double x1, double y1, double x2, double y2, const QStrin
     commit();
 }
 
+void Plan::setFreeScale(bool on, const QString &view) {
+    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+        return;
+    if (on == m_freeScales.contains(view))
+        return;
+    checkpoint();
+    if (on)
+        m_freeScales.insert(view);
+    else
+        m_freeScales.remove(view);
+    commit();
+}
+
 void Plan::setOrigin(double x, double y) {
     const QPointF d(-x, -y);
     if (d.manhattanLength() < 0.5)
@@ -3421,6 +3434,11 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
         {QStringLiteral("sheetLabelUnits"), QStringLiteral("paper")},
+        {QStringLiteral("freeScale"), m_freeScales.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList([this] {
+             QStringList l(m_freeScales.cbegin(), m_freeScales.cend());
+             l.sort();
+             return l;
+         }()))},
         {QStringLiteral("sheetLabels"), QJsonArray::fromStringList([this] {
              QStringList l(m_sheetLabels.cbegin(), m_sheetLabels.cend());
              l.sort();
@@ -3476,6 +3494,10 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         for (const QJsonValue &k : json.value(QStringLiteral("legendOrder")).toArray())
             m_legendOrder.append(k.toString());
         m_sheetAreas.clear();
+        m_freeScales.clear();
+        for (const QJsonValue &v : json.value(QStringLiteral("freeScale")).toArray())
+            if (v.toString() == QLatin1String("top") || v.toString() == QLatin1String("front") || v.toString() == QLatin1String("side"))
+                m_freeScales.insert(v.toString());
         for (const auto &[key, view] : {std::pair{"sheetArea", "top"}, {"sheetAreaFront", "front"}, {"sheetAreaSide", "side"}}) {
             const QJsonArray a = json.value(QLatin1String(key)).toArray();
             const QRectF r = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
