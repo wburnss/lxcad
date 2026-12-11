@@ -4,6 +4,8 @@
 #include <QDomDocument>
 #include <QFileInfo>
 #include <QHash>
+#include <QPainter>
+#include <QImage>
 #include <QMatrix4x4>
 #include <QRegularExpression>
 #include <QVector3D>
@@ -69,14 +71,35 @@ public:
         if (g.isNull() && !m_topLevel.isEmpty())
             g = m_topLevel.begin().value();
         if (!g.isNull())
-            visit(g, QMatrix4x4(), 0);
+            visit(g, QMatrix4x4(), QMatrix4x4(), false, 0);
     }
 
 private:
-    void visit(const QDomElement &g, const QMatrix4x4 &parent, int depth) {
+    // A part tipped about its X axis by a focus angle (not a square quarter
+    // turn, which is how a model is stood up): the same straightened about
+    // its own origin, where it stays.
+    static QMatrix4x4 level(const QMatrix4x4 &m, bool *changed) {
+        *changed = false;
+        if (std::abs(m(0, 0) - 1) > 1e-3 || std::abs(m(1, 0)) > 1e-3 || std::abs(m(2, 0)) > 1e-3
+            || std::abs(m(0, 1)) > 1e-3 || std::abs(m(0, 2)) > 1e-3)
+            return m;
+        const double angle = std::abs(qRadiansToDegrees(std::atan2(m(2, 1), m(1, 1))));
+        if (angle < 5 || angle > 85)
+            return m;
+        *changed = true;
+        QMatrix4x4 out;
+        out.translate(m(0, 3), m(1, 3), m(2, 3));
+        return out;
+    }
+
+    void visit(const QDomElement &g, const QMatrix4x4 &parent, const QMatrix4x4 &parentPlan, bool levelled, int depth) {
         if (depth > 32)
             return;
-        const QMatrix4x4 world = parent * parseMatrix(g.attribute(QStringLiteral("Position")));
+        const QMatrix4x4 local = parseMatrix(g.attribute(QStringLiteral("Position")));
+        const QMatrix4x4 world = parent * local;
+        bool changed = false;
+        const QMatrix4x4 plan = parentPlan * (depth > 0 && g.tagName() != QLatin1String("Beam") ? level(local, &changed) : local);
+        levelled = levelled || changed;
         const QString kind = g.tagName();
         if (kind == QLatin1String("Axis"))
             m_type.moving = true;
@@ -86,14 +109,17 @@ private:
         if (kind == QLatin1String("GeometryReference")) {
             const QDomElement target = m_topLevel.value(g.attribute(QStringLiteral("Geometry")));
             if (!target.isNull())
-                visit(target, world, depth + 1);
+                visit(target, world, plan, levelled, depth + 1);
             return;
         }
 
         const auto model = m_models.constFind(g.attribute(QStringLiteral("Model")));
         if (kind == QLatin1String("Beam")) {
-            const QVector3D p = world.map(QVector3D());
-            m_type.emitters.append(QPointF(p.x(), p.y()));
+            // Its lens, where it shows from above: not on a body set level,
+            // which faces the front.
+            const QVector3D p = plan.map(QVector3D());
+            if (!levelled || std::abs(plan.mapVector(QVector3D(0, 0, -1)).z()) > 0.5)
+                m_type.emitters.append(QPointF(p.x(), p.y()));
             const double radius = g.attribute(QStringLiteral("BeamRadius")).toDouble();
             m_type.emitterRadius = std::max(m_type.emitterRadius, radius);
             if (m_type.beams.size() < kMaxParts)
@@ -107,7 +133,7 @@ private:
                 const QVector3D c((i & 1 ? 0.5f : -0.5f) * float(model->length),
                                   (i & 2 ? 0.5f : -0.5f) * float(model->width),
                                   (i & 4 ? 0.5f : -0.5f) * float(model->height));
-                const QVector3D p = world.map(c);
+                const QVector3D p = plan.map(c);
                 minX = std::min(minX, double(p.x()));
                 maxX = std::max(maxX, double(p.x()));
                 minY = std::min(minY, double(p.y()));
@@ -116,14 +142,14 @@ private:
             m_type.outline.append(QRectF(QPointF(minX, minY), QPointF(maxX, maxY)));
             if (m_type.parts.size() < kMaxParts)
                 m_type.parts.append({g.attribute(QStringLiteral("Model")), model->file, QString(),
-                                     QVector3D(float(model->length), float(model->width), float(model->height)), world});
+                                     QVector3D(float(model->length), float(model->width), float(model->height)), world, plan});
         }
 
         for (QDomElement c = g.firstChildElement(); !c.isNull(); c = c.nextSiblingElement())
             if (c.tagName() != QLatin1String("Break") && c.tagName() != QLatin1String("WiringObject")
                 && c.tagName() != QLatin1String("Inventory") && c.tagName() != QLatin1String("Structure")
                 && c.tagName() != QLatin1String("Support") && c.tagName() != QLatin1String("Magnet"))
-                visit(c, world, depth + 1);
+                visit(c, world, plan, levelled, depth + 1);
     }
 
     const QHash<QString, Model> &m_models;
@@ -308,47 +334,131 @@ QPolygonF hull(QList<QPointF> points) {
     return QPolygonF(h);
 }
 
-// Each part's shape from above: its model's hull where it has one, its box
-// where not. Nothing if a model is far from its part's size (in other units,
-// or turned), as the boxes are right then.
-QList<QPolygonF> silhouette(const QString &path, const QList<GdtfPart> &parts) {
-    QList<QPolygonF> out;
+// A mesh's outline from above, holes and all: its triangles drawn flat at a
+// millimetre or two a pixel, the covered pixels joined into one shape.
+QPainterPath outlineFromAbove(const Glb::Mesh &mesh, const QMatrix4x4 &m) {
+    QList<QPointF> flat;
+    flat.reserve(mesh.points.size());
+    QRectF box;
+    for (const QVector3D &g : mesh.points) {
+        // glTF is Y up, GDTF Z up.
+        const QVector3D p = m.map(QVector3D(g.x(), -g.z(), g.y()));
+        flat.append(QPointF(p.x(), p.y()));
+    }
+    if (flat.isEmpty())
+        return {};
+    double x0 = flat[0].x(), x1 = x0, y0 = flat[0].y(), y1 = y0;
+    for (const QPointF &p : std::as_const(flat)) {
+        x0 = std::min(x0, p.x());
+        x1 = std::max(x1, p.x());
+        y0 = std::min(y0, p.y());
+        y1 = std::max(y1, p.y());
+    }
+    const double size = std::max(x1 - x0, y1 - y0);
+    if (size <= 0)
+        return {};
+    const double scale = std::min(1000.0, 500.0 / size); // pixels a meter
+    const int w = int(std::ceil((x1 - x0) * scale)) + 3, h = int(std::ceil((y1 - y0) * scale)) + 3;
+    QImage image(w, h, QImage::Format_Grayscale8);
+    image.fill(0);
+    {
+        QPainter painter(&image);
+        painter.setPen(QPen(Qt::white, 0)); // edge-on faces still leave their line
+        painter.setBrush(Qt::white);
+        auto at = [&](quint32 i) { return QPointF((flat[i].x() - x0) * scale + 1, (flat[i].y() - y0) * scale + 1); };
+        for (qsizetype t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+            const QPointF tri[3] = {at(mesh.triangles[t]), at(mesh.triangles[t + 1]), at(mesh.triangles[t + 2])};
+            painter.drawPolygon(tri, 3);
+        }
+    }
+    // The covered pixels' edges onto uncovered ones, each turning the same way
+    // round, joined into closed loops: the outline and its holes.
+    auto covered = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && image.constScanLine(y)[x] >= 128; };
+    const int stride = w + 1;
+    QList<int> out1((w + 1) * (h + 1), -1), out2((w + 1) * (h + 1), -1);
+    auto edge = [&](int ax, int ay, int bx, int by) {
+        const int a = ay * stride + ax, b = by * stride + bx;
+        (out1[a] < 0 ? out1[a] : out2[a]) = b;
+    };
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (!covered(x, y))
+                continue;
+            if (!covered(x, y - 1))
+                edge(x, y, x + 1, y);
+            if (!covered(x + 1, y))
+                edge(x + 1, y, x + 1, y + 1);
+            if (!covered(x, y + 1))
+                edge(x + 1, y + 1, x, y + 1);
+            if (!covered(x - 1, y))
+                edge(x, y + 1, x, y);
+        }
+    QPainterPath path;
+    path.setFillRule(Qt::OddEvenFill);
+    auto meters = [&](int v) { return QPointF(x0 + (v % stride - 1) / scale, y0 + (v / stride - 1) / scale); };
+    for (int start = 0; start < out1.size(); ++start) {
+        while (out1[start] >= 0) {
+            QList<int> loop;
+            int v = start;
+            do {
+                loop.append(v);
+                int &next = out2[v] >= 0 ? out2[v] : out1[v];
+                const int n = next;
+                next = -1;
+                v = n;
+            } while (v != start && v >= 0 && loop.size() < 4 * (w + 1) * (h + 1));
+            // Only its corners: points on a straight run add nothing.
+            QPolygonF polygon;
+            for (qsizetype k = 0; k < loop.size(); ++k) {
+                const int a = loop[(k + loop.size() - 1) % loop.size()], b = loop[k], c = loop[(k + 1) % loop.size()];
+                const int dx1 = b % stride - a % stride, dy1 = b / stride - a / stride;
+                const int dx2 = c % stride - b % stride, dy2 = c / stride - b / stride;
+                if (dx1 != dx2 || dy1 != dy2)
+                    polygon.append(meters(b));
+            }
+            if (polygon.size() >= 3) {
+                path.addPolygon(polygon);
+                path.closeSubpath();
+            }
+        }
+    }
+    return path;
+}
+
+// Each part's outline from above, level: from its model where it has one, its
+// box where not. Nothing if a model is far from its part's size (in other
+// units, or turned), as the boxes are right then.
+QList<QPainterPath> silhouette(const QString &path, const QList<GdtfPart> &parts) {
+    QList<QPainterPath> out;
     bool anyModel = false;
     for (const GdtfPart &part : parts) {
         QList<QPointF> box;
         for (int i = 0; i < 8; ++i) {
             const QVector3D c((i & 1 ? 0.5f : -0.5f) * part.size.x(), (i & 2 ? 0.5f : -0.5f) * part.size.y(),
                               (i & 4 ? 0.5f : -0.5f) * part.size.z());
-            const QVector3D p = part.world.map(c);
+            const QVector3D p = part.plan.map(c);
             box.append(QPointF(p.x(), p.y()));
         }
-        const QPolygonF boxHull = hull(box);
-        QPolygonF shape;
+        QPainterPath boxPath;
+        boxPath.addPolygon(hull(box));
+        boxPath.closeSubpath();
+        QPainterPath shape;
         if (!part.gltfEntry.isEmpty()) {
             const QByteArray data = Zip::read(path, part.gltfEntry);
-            if (data.size() < 8 * 1024 * 1024) {
-                const Glb::Mesh mesh = Glb::parse(data);
-                QList<QPointF> points;
-                points.reserve(mesh.points.size());
-                // glTF is Y up, GDTF Z up.
-                for (const QVector3D &g : mesh.points) {
-                    const QVector3D p = part.world.map(QVector3D(g.x(), -g.z(), g.y()));
-                    points.append(QPointF(p.x(), p.y()));
-                }
-                shape = hull(points);
-            }
-            if (shape.size() < 3)
+            if (data.size() < 8 * 1024 * 1024)
+                shape = outlineFromAbove(Glb::parse(data), part.plan);
+            if (shape.isEmpty())
                 return {};
-            const QRectF a = shape.boundingRect(), b = boxHull.boundingRect();
+            const QRectF a = shape.boundingRect(), b = boxPath.boundingRect();
             if (b.width() > 0.01 && b.height() > 0.01
                 && (a.width() / b.width() < 0.5 || a.width() / b.width() > 1.6 || a.height() / b.height() < 0.5
                     || a.height() / b.height() > 1.6))
                 return {};
             anyModel = true;
         }
-        out.append(shape.size() >= 3 ? shape : boxHull);
+        out.append(shape.isEmpty() ? boxPath : shape);
     }
-    return anyModel ? out : QList<QPolygonF>();
+    return anyModel ? out : QList<QPainterPath>();
 }
 
 } // namespace

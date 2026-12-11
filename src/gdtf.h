@@ -6,6 +6,7 @@
 #include <QVector3D>
 #include <QMetaType>
 #include <QPointF>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QRectF>
 #include <QString>
@@ -28,6 +29,9 @@ struct GdtfPart {
     QString gltfEntry;  // "models/gltf/<file>.glb" when the archive has it
     QVector3D size;     // length (X), width (Y), height (Z), in meters
     QMatrix4x4 world;   // in the fixture, meters
+    // The same with the body level: a body tipped on its yoke (a profile
+    // focused down, say) set straight, as a plan draws it.
+    QMatrix4x4 plan;
 };
 
 struct GdtfBeam {
@@ -53,10 +57,11 @@ struct GdtfType {
     QString beamType;
     double luminousFlux = 0;
     bool moving = false;   // has a pan or tilt axis
-    QList<QRectF> outline; // the parts as seen from above, in meters around the fixture's origin
-    // The same drawn from its 3D models, each part's shape seen from above
-    // (its convex hull); empty when its models are missing or off in size.
-    QList<QPolygonF> silhouette;
+    QList<QRectF> outline; // the parts as seen from above, level, in meters around the fixture's origin
+    // The same drawn from its 3D models: each part's outline seen from above,
+    // level, its pieces' shapes joined; empty when its models are missing or
+    // off in size.
+    QList<QPainterPath> silhouette;
     QList<QPointF> emitters; // where the beams leave, in the same coordinates
     QList<GdtfPart> parts;
     QList<GdtfBeam> beams;

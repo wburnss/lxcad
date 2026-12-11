@@ -47,17 +47,20 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
     } else {
         // Parts are drawn biggest first, so a lens on a head stays visible: as
         // their 3D models' shapes from above, or their boxes.
-        QList<QPolygonF> parts = type->silhouette;
+        QList<QPainterPath> parts = type->silhouette;
         if (parts.isEmpty())
-            for (const QRectF &r : type->outline)
-                parts.append(QPolygonF(r));
-        auto area = [](const QPolygonF &p) {
+            for (const QRectF &r : type->outline) {
+                QPainterPath box;
+                box.addRect(r);
+                parts.append(box);
+            }
+        auto area = [](const QPainterPath &p) {
             const QRectF b = p.boundingRect();
             return b.width() * b.height();
         };
-        std::sort(parts.begin(), parts.end(), [&](const QPolygonF &a, const QPolygonF &b) { return area(a) > area(b); });
-        for (const QPolygonF &p : parts)
-            painter.drawPolygon(p);
+        std::sort(parts.begin(), parts.end(), [&](const QPainterPath &a, const QPainterPath &b) { return area(a) > area(b); });
+        for (const QPainterPath &p : parts)
+            painter.drawPath(p);
     }
     if (type) {
         // Its front, where GDTF draws it facing the viewer (-Y): a small

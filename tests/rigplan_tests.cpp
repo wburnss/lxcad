@@ -1260,12 +1260,22 @@ private slots:
             QCOMPARE(t->silhouette.size(), 3);
             for (const GdtfPart &part : t->parts)
                 QVERIFY(!part.gltfEntry.isEmpty());
-            // Tipped toward the front: longer front to back than across, on the plan.
+            // Longer front to back than across, on the plan.
             QVERIFY2(t->bounds().height() > t->bounds().width(), qPrintable(name));
         }
         // A profile is longer than a PAR.
-        QVERIFY(library.type("Generic@Profile_714@Rig_Plan_1.gdtf")->bounds().height()
-                > library.type("Generic@PAR_64_CP62@Rig_Plan_1.gdtf")->bounds().height());
+        const GdtfType *profile = library.type("Generic@Profile_714@Rig_Plan_1.gdtf");
+        QVERIFY(profile->bounds().height() > library.type("Generic@PAR_64_CP62@Rig_Plan_1.gdtf")->bounds().height());
+        // The plan draws it level, its whole length, though it hangs tipped 45 degrees:
+        // its body and lens, 0.42 + 0.52 m tipped, are near a metre long from above.
+        QVERIFY2(profile->bounds().height() > 0.85, qPrintable(QString::number(profile->bounds().height())));
+        QVERIFY(std::abs(profile->parts[1].world.map(QVector3D(0, 0, 0)).z() - profile->parts[1].plan.map(QVector3D(0, 0, 0)).z()) < 1e-4);
+        QVERIFY(!qFuzzyCompare(profile->parts[2].world.mapVector(QVector3D(0, 1, 0)).z() + 1, 1.0f));
+        QVERIFY(qFuzzyCompare(profile->parts[2].plan.mapVector(QVector3D(0, 1, 0)).z() + 1, 1.0f));
+        // A level body's lens faces the front: no lens circle from above.
+        QVERIFY(profile->emitters.isEmpty());
+        // Its outline holds the yoke's and the body's real shapes: not just boxes.
+        QVERIFY(profile->silhouette[1].elementCount() > 8);
         // One already there (changed, or taken from GDTF Share) is left as it is.
         QFile mine(library.folder() + "/Generic@PC_1_kW@Rig_Plan_1.gdtf");
         QVERIFY(mine.open(QIODevice::WriteOnly | QIODevice::Truncate));
