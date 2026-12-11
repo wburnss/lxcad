@@ -44,14 +44,33 @@ void SheetView::setPage(int page) {
 }
 
 void SheetView::countPages() {
-    // The plan, the 3D drawing, then the report's pages.
-    const int n = 2 + (m_plan ? m_plan->reportPageCount() : 0);
-    if (n != m_pageCount) {
-        m_pageCount = n;
+    // The pages chosen, the report's as many as it takes. Shown again: the
+    // same kind where it went.
+    const QString was = kind();
+    const QStringList pages = m_plan ? m_plan->sheetPageList() : QStringList{QStringLiteral("top")};
+    const bool changed = pages != m_pages;
+    m_pages = pages;
+    if (int(m_pages.size()) != m_pageCount) {
+        m_pageCount = int(m_pages.size());
         emit pageCountChanged();
     }
+    if (changed && !was.isEmpty() && m_pages.value(m_page) != was && m_pages.contains(was))
+        m_page = int(m_pages.indexOf(was));
     if (m_page >= m_pageCount)
-        setPage(m_pageCount - 1);
+        m_page = std::max(0, m_pageCount - 1);
+    if (changed)
+        emit pageChanged();
+}
+
+bool SheetView::drawing() const {
+    const QString k = kind();
+    return k == QLatin1String("top") || k == QLatin1String("front") || k == QLatin1String("side");
+}
+
+void SheetView::show(const QString &kind) {
+    const qsizetype i = m_pages.indexOf(kind);
+    if (i >= 0)
+        setPage(int(i));
 }
 
 void SheetView::zoomAt(double factor, double x, double y) {
@@ -95,7 +114,7 @@ QRectF SheetView::content(double *dpmmOut) const {
 QVariantMap SheetView::labelAt(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
-    if (m_page != 0 || page.isEmpty())
+    if (kind() != QLatin1String("top") || page.isEmpty())
         return {};
     QRectF drawing;
     const QTransform t = m_plan->sheetTransform(page, dpmm, nullptr, &drawing);
@@ -113,12 +132,12 @@ QVariantMap SheetView::labelAt(double x, double y) const {
 QString SheetView::legendAt(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
-    if (m_page != 0 || page.isEmpty())
+    if (!drawing() || page.isEmpty())
         return {};
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     QList<QPair<QString, QRectF>> entries;
-    m_plan->paintSheet(painter, page, dpmm, &entries);
+    m_plan->paintSheet(painter, page, dpmm, &entries, kind());
     for (const auto &[key, rect] : std::as_const(entries))
         if (rect.contains(QPointF(x, y)))
             return key;
@@ -128,19 +147,19 @@ QString SheetView::legendAt(double x, double y) const {
 bool SheetView::blockAt(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
-    if (m_page != 0 || page.isEmpty() || !m_plan->blockOnPlan())
+    if (!drawing() || page.isEmpty() || !m_plan->blockOnPlan())
         return false;
-    return m_plan->sheetBlock(page, dpmm).contains(QPointF(x, y));
+    return m_plan->sheetBlock(page, dpmm, nullptr, kind()).contains(QPointF(x, y));
 }
 
 void SheetView::moveBlockBy(double dx, double dy) {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
-    if (page.isEmpty() || !m_plan->blockOnPlan())
+    if (page.isEmpty() || !m_plan->blockOnPlan() || !this->drawing())
         return;
     QRectF drawing;
-    m_plan->sheetTransform(page, dpmm, nullptr, &drawing);
-    const QRectF block = m_plan->sheetBlock(page, dpmm);
+    m_plan->sheetTransform(page, dpmm, nullptr, &drawing, kind());
+    const QRectF block = m_plan->sheetBlock(page, dpmm, nullptr, kind());
     // Its share of the room left, as sheetBlock places it.
     const double roomX = drawing.width() - block.width() - 4 * dpmm, roomY = drawing.height() - block.height() - 4 * dpmm;
     const QPointF place = m_plan->blockPlace();
@@ -153,7 +172,7 @@ QPointF SheetView::toPlan(double x, double y) const {
     const QRectF page = content(&dpmm);
     if (page.isEmpty())
         return {};
-    return m_plan->sheetTransform(page, dpmm).inverted().map(QPointF(x, y));
+    return m_plan->sheetTransform(page, dpmm, nullptr, nullptr, drawing() ? kind() : QStringLiteral("top")).inverted().map(QPointF(x, y));
 }
 
 void SheetView::paint(QPainter *painter) {
@@ -168,12 +187,7 @@ void SheetView::paint(QPainter *painter) {
     painter->drawRect(sheet.translated(3, 4));
     painter->setBrush(Qt::white);
     painter->drawRect(sheet);
-    if (m_page == 0)
-        m_plan->paintSheet(*painter, page, dpmm);
-    else if (m_page == 1)
-        m_plan->paintSketchPage(*painter, page, dpmm);
-    else
-        m_plan->paintReport(*painter, page, dpmm, m_page - 2);
+    m_plan->paintSheetPage(*painter, page, dpmm, kind(), reportIndex());
 }
 
 namespace {

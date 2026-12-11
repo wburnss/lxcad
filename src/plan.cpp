@@ -500,6 +500,51 @@ void Plan::setBlockOnPlan(bool on) {
     commit();
 }
 
+namespace {
+const QStringList &sheetKinds() {
+    static const QStringList kinds{QStringLiteral("top"), QStringLiteral("front"), QStringLiteral("side"), QStringLiteral("3d"),
+                                   QStringLiteral("report")};
+    return kinds;
+}
+} // namespace
+
+void Plan::setSheetPage(const QString &kind, bool on) {
+    if (!sheetKinds().contains(kind) || m_sheetPages.contains(kind) == on || (!on && m_sheetPages.size() == 1))
+        return;
+    checkpoint();
+    QStringList pages;
+    for (const QString &k : sheetKinds())
+        if (k == kind ? on : m_sheetPages.contains(k))
+            pages.append(k);
+    m_sheetPages = pages;
+    commit();
+}
+
+QStringList Plan::sheetPageList() const {
+    QStringList out;
+    for (const QString &kind : m_sheetPages) {
+        if (kind == QLatin1String("report")) {
+            for (int i = 0, n = reportPageCount(); i < n; ++i)
+                out.append(kind);
+        } else {
+            out.append(kind);
+        }
+    }
+    // Only the report, and no fixture in it: the plan, so there is a page.
+    if (out.isEmpty())
+        out.append(QStringLiteral("top"));
+    return out;
+}
+
+void Plan::paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int report) const {
+    if (kind == QLatin1String("3d"))
+        paintSketchPage(painter, page, dpmm);
+    else if (kind == QLatin1String("report"))
+        paintReport(painter, page, dpmm, report);
+    else
+        paintSheet(painter, page, dpmm, nullptr, kind);
+}
+
 void Plan::beginBlockMove() {
     checkpoint();
 }
@@ -3242,6 +3287,7 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
         {QStringLiteral("paper"), m_paper},
+        {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
         {QStringLiteral("sketchCamera"), m_sketchLook.isNull() ? QJsonValue() : QJsonValue(QJsonArray{
              m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
         {QStringLiteral("sheetArea"), !m_sheetArea.isValid() ? QJsonValue() : QJsonValue(QJsonArray{
@@ -3291,6 +3337,13 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_sheetArea = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
         if (!m_sheetArea.isValid())
             m_sheetArea = QRectF();
+        // The pages kept, in their order; the plan, 3D and report when none are.
+        QStringList pages;
+        const QJsonArray kept = json.value(QStringLiteral("sheetPages")).toArray();
+        for (const QString &kind : sheetKinds())
+            if (kept.contains(QJsonValue(kind)))
+                pages.append(kind);
+        m_sheetPages = pages.isEmpty() ? QStringList{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")} : pages;
         const QJsonArray block = json.value(QStringLiteral("blockOnPlan")).toArray();
         m_blockOnPlan = block.size() == 2;
         m_blockPlace = m_blockOnPlan ? QPointF(std::clamp(block[0].toDouble(), 0.0, 1.0), std::clamp(block[1].toDouble(), 0.0, 1.0))
@@ -3329,6 +3382,7 @@ void Plan::clear() {
     m_title.clear();
     m_venue.clear();
     m_paper = QStringLiteral("A3");
+    m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
     m_blockOnPlan = false;
     m_blockPlace = QPointF(1, 1);
     m_pipes.clear();

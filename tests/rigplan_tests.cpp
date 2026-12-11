@@ -426,6 +426,41 @@ private slots:
         QCOMPARE(f.plan.blockPlace(), QPointF(1, 1));
     }
 
+    void sheetPagesAreChosen() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
+        QCOMPARE(f.plan.sheetPages(), QStringList({"top", "3d", "report"}));
+        // Added in their own order, whatever order they are ticked in.
+        f.plan.setSheetPage("side", true);
+        f.plan.setSheetPage("front", true);
+        QCOMPARE(f.plan.sheetPages(), QStringList({"top", "front", "side", "3d", "report"}));
+        f.plan.setSheetPage("3d", false);
+        f.plan.setSheetPage("report", false);
+        f.plan.setSheetPage("top", false);
+        f.plan.setSheetPage("side", false);
+        // The last one stays.
+        f.plan.setSheetPage("front", false);
+        QCOMPARE(f.plan.sheetPages(), QStringList({"front"}));
+        // An elevation stands on the sheet's bottom, from the floor up.
+        const QRectF page(0, 0, 400, 277);
+        QRectF drawing;
+        const QTransform t = f.plan.sheetTransform(page, 1, nullptr, &drawing, "front");
+        QVERIFY(t.map(QPointF(0, 0)).y() > drawing.center().y());
+        QVERIFY(t.map(QPointF(0, 6000)).y() > drawing.top());
+        // Kept through a save, and in the PDF as one page.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.sheetPages(), QStringList({"front"}));
+        const QString pdf = f.dir.path() + "/front.pdf";
+        QVERIFY(f.plan.exportPdf(pdf));
+        QFile file(pdf);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll().count("/Type /Page\n"), 1);
+        f.plan.undo();
+        QCOMPARE(f.plan.sheetPages(), QStringList({"front", "side"}));
+    }
+
     void stagesRaiseWhatStandsOnThem() {
         Fixture_ f;
         const QString deck = f.plan.addShape("box", -2000, -1000, 2000, 1000);

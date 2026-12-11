@@ -336,43 +336,72 @@ QPolygonF hull(QList<QPointF> points) {
 
 // A mesh's outline from above, holes and all: its triangles drawn flat at a
 // millimetre or two a pixel, the covered pixels joined into one shape.
-QPainterPath outlineFromAbove(const Glb::Mesh &mesh, const QMatrix4x4 &m) {
-    QList<QPointF> flat;
-    flat.reserve(mesh.points.size());
-    QRectF box;
-    for (const QVector3D &g : mesh.points) {
-        // glTF is Y up, GDTF Z up.
-        const QVector3D p = m.map(QVector3D(g.x(), -g.z(), g.y()));
-        flat.append(QPointF(p.x(), p.y()));
-    }
-    if (flat.isEmpty())
-        return {};
-    double x0 = flat[0].x(), x1 = x0, y0 = flat[0].y(), y1 = y0;
-    for (const QPointF &p : std::as_const(flat)) {
-        x0 = std::min(x0, p.x());
-        x1 = std::max(x1, p.x());
-        y0 = std::min(y0, p.y());
-        y1 = std::max(y1, p.y());
-    }
-    const double size = std::max(x1 - x0, y1 - y0);
-    if (size <= 0)
-        return {};
-    const double scale = std::min(1000.0, 500.0 / size); // pixels a meter
-    const int w = int(std::ceil((x1 - x0) * scale)) + 3, h = int(std::ceil((y1 - y0) * scale)) + 3;
-    QImage image(w, h, QImage::Format_Grayscale8);
-    image.fill(0);
-    {
-        QPainter painter(&image);
-        painter.setPen(QPen(Qt::white, 0)); // edge-on faces still leave their line
-        painter.setBrush(Qt::white);
-        auto at = [&](quint32 i) { return QPointF((flat[i].x() - x0) * scale + 1, (flat[i].y() - y0) * scale + 1); };
-        for (qsizetype t = 0; t + 2 < mesh.triangles.size(); t += 3) {
-            const QPointF tri[3] = {at(mesh.triangles[t]), at(mesh.triangles[t + 1]), at(mesh.triangles[t + 2])};
-            painter.drawPolygon(tri, 3);
+// A chain of points with those off the line by less than `tolerance` taken
+// out (Douglas-Peucker), its ends kept.
+void simplifyChain(const QPolygonF &points, int first, int last, double tolerance, QList<bool> &keep) {
+    if (last <= first + 1)
+        return;
+    const QPointF a = points[first], b = points[last % points.size()];
+    const QPointF d = b - a;
+    const double len = std::hypot(d.x(), d.y());
+    double worst = -1;
+    int at = -1;
+    for (int i = first + 1; i < last; ++i) {
+        const QPointF v = points[i] - a;
+        const double off = len > 0 ? std::abs(v.x() * d.y() - v.y() * d.x()) / len : std::hypot(v.x(), v.y());
+        if (off > worst) {
+            worst = off;
+            at = i;
         }
     }
-    // The covered pixels' edges onto uncovered ones, each turning the same way
-    // round, joined into closed loops: the outline and its holes.
+    if (worst <= tolerance)
+        return;
+    keep[at] = true;
+    simplifyChain(points, first, at, tolerance, keep);
+    simplifyChain(points, at, last, tolerance, keep);
+}
+
+// A closed outline, its pixel steps smoothed into straight runs.
+QPolygonF simplifyLoop(const QPolygonF &loop, double tolerance) {
+    const int n = int(loop.size());
+    if (n < 4)
+        return loop;
+    // Split where it is widest: from the first point to the one farthest off.
+    int far = 0;
+    double best = -1;
+    for (int i = 1; i < n; ++i) {
+        const QPointF v = loop[i] - loop[0];
+        if (v.x() * v.x() + v.y() * v.y() > best) {
+            best = v.x() * v.x() + v.y() * v.y();
+            far = i;
+        }
+    }
+    QList<bool> keep(n, false);
+    keep[0] = keep[far] = true;
+    simplifyChain(loop, 0, far, tolerance, keep);
+    simplifyChain(loop, far, n, tolerance, keep);
+    QPolygonF out;
+    for (int i = 0; i < n; ++i)
+        if (keep[i])
+            out.append(loop[i]);
+    return out;
+}
+
+double loopArea(const QPolygonF &p) {
+    double a = 0;
+    for (qsizetype i = 0; i < p.size(); ++i) {
+        const QPointF &u = p[i], &v = p[(i + 1) % p.size()];
+        a += u.x() * v.y() - v.x() * u.y();
+    }
+    return std::abs(a) / 2;
+}
+
+// The covered (white) pixels of `image` as an outline in meters, `scale`
+// pixels a meter from (x0, y0) less a pixel's margin: each covered pixel's
+// edges onto uncovered ones, turning the same way round, joined into closed
+// loops (the outline and its holes), their steps smoothed and specks left out.
+QPainterPath traceImage(const QImage &image, double x0, double y0, double scale) {
+    const int w = image.width(), h = image.height();
     auto covered = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && image.constScanLine(y)[x] >= 128; };
     const int stride = w + 1;
     QList<int> out1((w + 1) * (h + 1), -1), out2((w + 1) * (h + 1), -1);
@@ -416,13 +445,77 @@ QPainterPath outlineFromAbove(const Glb::Mesh &mesh, const QMatrix4x4 &m) {
                 if (dx1 != dx2 || dy1 != dy2)
                     polygon.append(meters(b));
             }
-            if (polygon.size() >= 3) {
+            // A pixel's steps become straight lines; a speck of a few pixels goes.
+            polygon = simplifyLoop(polygon, 1.1 / scale);
+            if (polygon.size() >= 3 && loopArea(polygon) >= 6 / (scale * scale)) {
                 path.addPolygon(polygon);
                 path.closeSubpath();
             }
         }
     }
     return path;
+}
+
+QPainterPath outlineFromAbove(const Glb::Mesh &mesh, const QMatrix4x4 &m) {
+    QList<QPointF> flat;
+    flat.reserve(mesh.points.size());
+    for (const QVector3D &g : mesh.points) {
+        // glTF is Y up, GDTF Z up.
+        const QVector3D p = m.map(QVector3D(g.x(), -g.z(), g.y()));
+        flat.append(QPointF(p.x(), p.y()));
+    }
+    if (flat.isEmpty())
+        return {};
+    double x0 = flat[0].x(), x1 = x0, y0 = flat[0].y(), y1 = y0;
+    for (const QPointF &p : std::as_const(flat)) {
+        x0 = std::min(x0, p.x());
+        x1 = std::max(x1, p.x());
+        y0 = std::min(y0, p.y());
+        y1 = std::max(y1, p.y());
+    }
+    const double size = std::max(x1 - x0, y1 - y0);
+    if (size <= 0)
+        return {};
+    const double scale = std::min(1000.0, 500.0 / size); // pixels a meter
+    const int w = int(std::ceil((x1 - x0) * scale)) + 3, h = int(std::ceil((y1 - y0) * scale)) + 3;
+    QImage image(w, h, QImage::Format_Grayscale8);
+    image.fill(0);
+    {
+        QPainter painter(&image);
+        painter.setPen(QPen(Qt::white, 0)); // edge-on faces still leave their line
+        painter.setBrush(Qt::white);
+        auto at = [&](quint32 i) { return QPointF((flat[i].x() - x0) * scale + 1, (flat[i].y() - y0) * scale + 1); };
+        for (qsizetype t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+            const QPointF tri[3] = {at(mesh.triangles[t]), at(mesh.triangles[t + 1]), at(mesh.triangles[t + 2])};
+            painter.drawPolygon(tri, 3);
+        }
+    }
+    return traceImage(image, x0, y0, scale);
+}
+
+// All the parts together, from above: the one outline a symbol is drawn round.
+QPainterPath unionOutline(const QList<QPainterPath> &parts) {
+    QRectF all;
+    for (const QPainterPath &p : parts)
+        all = all.isNull() ? p.boundingRect() : all.united(p.boundingRect());
+    const double size = std::max(all.width(), all.height());
+    if (parts.isEmpty() || size <= 0)
+        return {};
+    const double scale = std::min(1000.0, 600.0 / size);
+    const int w = int(std::ceil(all.width() * scale)) + 3, h = int(std::ceil(all.height() * scale)) + 3;
+    QImage image(w, h, QImage::Format_Grayscale8);
+    image.fill(0);
+    {
+        QPainter painter(&image);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Qt::white);
+        painter.translate(1, 1);
+        painter.scale(scale, scale);
+        painter.translate(-all.left(), -all.top());
+        for (const QPainterPath &p : parts)
+            painter.drawPath(p);
+    }
+    return traceImage(image, all.left(), all.top(), scale);
 }
 
 // Each part's outline from above, level: from its model where it has one, its
@@ -458,7 +551,22 @@ QList<QPainterPath> silhouette(const QString &path, const QList<GdtfPart> &parts
         }
         out.append(shape.isEmpty() ? boxPath : shape);
     }
-    return anyModel ? out : QList<QPainterPath>();
+    if (!anyModel)
+        return {};
+    // Bits too small to read at a plan's scale (a knob, a fin) left off, so the
+    // symbol shows the fixture's main parts clearly.
+    auto area = [](const QPainterPath &p) {
+        const QRectF b = p.boundingRect();
+        return b.width() * b.height();
+    };
+    double biggest = 0;
+    for (const QPainterPath &p : std::as_const(out))
+        biggest = std::max(biggest, area(p));
+    QList<QPainterPath> kept;
+    for (const QPainterPath &p : std::as_const(out))
+        if (area(p) >= biggest * 0.005)
+            kept.append(p);
+    return kept;
 }
 
 } // namespace
@@ -485,6 +593,17 @@ GdtfType load(const QString &path, QString *error) {
             part.gltfEntry = entry;
     }
     type.silhouette = silhouette(path, type.parts);
+    // Its outline round everything, drawn heavier than the parts inside.
+    {
+        QList<QPainterPath> parts = type.silhouette;
+        if (parts.isEmpty())
+            for (const QRectF &r : type.outline) {
+                QPainterPath box;
+                box.addRect(r);
+                parts.append(box);
+            }
+        type.silhouetteOutline = unionOutline(parts);
+    }
 
     const QString thumb = type.thumbnailName;
     if (!thumb.isEmpty()) {

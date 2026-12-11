@@ -11,9 +11,16 @@ class Plan;
 class SheetView : public QQuickPaintedItem {
     Q_OBJECT
     Q_PROPERTY(Plan *plan READ plan WRITE setPlan NOTIFY planChanged)
-    // 0 is the plan, 1 the 3D drawing; 2 and on are the report's pages.
+    // Which of the plan's sheet pages (Plan::sheetPageList) is shown.
     Q_PROPERTY(int page READ page WRITE setPage NOTIFY pageChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pageCountChanged)
+    // What it is: "top", "front", "side", "3d" or "report"; a drawing is
+    // one of the first three, with the title block.
+    Q_PROPERTY(QString kind READ kind NOTIFY pageChanged)
+    Q_PROPERTY(bool drawing READ drawing NOTIFY pageChanged)
+    // On the report: which of its pages, and how many it has.
+    Q_PROPERTY(int reportIndex READ reportIndex NOTIFY pageChanged)
+    Q_PROPERTY(int reportCount READ reportCount NOTIFY pageChanged)
 
 public:
     explicit SheetView(QQuickItem *parent = nullptr);
@@ -23,6 +30,12 @@ public:
     int page() const { return m_page; }
     void setPage(int page);
     int pageCount() const { return m_pageCount; }
+    QString kind() const { return m_pages.value(m_page); }
+    bool drawing() const;
+    int reportIndex() const { return std::max(0, int(m_page - m_pages.indexOf(QStringLiteral("report")))); }
+    int reportCount() const { return int(m_pages.count(QStringLiteral("report"))); }
+    // The first page of that kind.
+    Q_INVOKABLE void show(const QString &kind);
     void paint(QPainter *painter) override;
     // Zooming keeps the sheet point under (x, y) in place; reset fits it again.
     Q_INVOKABLE void zoomAt(double factor, double x, double y);
@@ -59,4 +72,5 @@ private:
     QPointF m_pan;
     int m_page = 0;
     int m_pageCount = 1;
+    QStringList m_pages;
 };

@@ -33,6 +33,10 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
     pen.setCosmetic(true);
     painter.setPen(pen);
     painter.setBrush(fill);
+    // Lines inside the outline: between the ink and the fill, so they read
+    // as detail under the outline.
+    const QColor inner = QColor::fromRgbF(ink.redF() * 0.6 + fill.redF() * 0.4, ink.greenF() * 0.6 + fill.greenF() * 0.4,
+                                          ink.blueF() * 0.6 + fill.blueF() * 0.4, ink.alphaF());
     if (!type || type->outline.isEmpty()) {
         // Without dimensions: a circle for a known type, a crossed box for a missing one.
         const QRectF box = type ? QRectF(-0.14, -0.14, 0.28, 0.28) : QRectF(-0.15, -0.15, 0.3, 0.3);
@@ -59,8 +63,24 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
             return b.width() * b.height();
         };
         std::sort(parts.begin(), parts.end(), [&](const QPainterPath &a, const QPainterPath &b) { return area(a) > area(b); });
+        // The parts inside with a fine line, the fixture's outline round them
+        // heavier, so its shape reads first.
+        QPen fine = pen;
+        fine.setWidthF(lineWidth * 0.6);
+        fine.setColor(inner);
+        painter.setPen(fine);
         for (const QPainterPath &p : parts)
             painter.drawPath(p);
+        if (!type->silhouetteOutline.isEmpty()) {
+            QPen bold = pen;
+            bold.setWidthF(lineWidth * 1.6);
+            bold.setJoinStyle(Qt::RoundJoin);
+            painter.setPen(bold);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawPath(type->silhouetteOutline);
+            painter.setBrush(fill);
+        }
+        painter.setPen(pen);
     }
     if (type) {
         // Its front, where GDTF draws it facing the viewer (-Y): a small
@@ -75,9 +95,22 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
         // The lenses: one circle per beam, sized by the beam's radius.
         const double radius = std::clamp(type->emitterRadius, 0.012, 0.2);
         painter.setBrush(Qt::NoBrush);
-        if (type->emitters.size() <= 64)
+        QPen lens = pen;
+        lens.setWidthF(lineWidth * 0.6);
+        lens.setColor(inner);
+        painter.setPen(lens);
+        if (type->emitters.size() <= 12) {
             for (const QPointF &e : type->emitters)
                 painter.drawEllipse(e, radius, radius);
+        } else {
+            // Many: one circle round them all, a grid of dots would be a blur.
+            QRectF all;
+            for (const QPointF &e : type->emitters)
+                all = all.isNull() ? QRectF(e, QSizeF(0.0001, 0.0001)) : all.united(QRectF(e, QSizeF(0.0001, 0.0001)));
+            const double r = std::max(all.width(), all.height()) / 2 + radius;
+            painter.drawEllipse(all.center(), r, r);
+        }
+        painter.setPen(pen);
         if (type->moving) {
             // A moving head gets a cross through its center.
             const QRectF b = type->bounds();

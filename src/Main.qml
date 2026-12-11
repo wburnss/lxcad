@@ -990,7 +990,7 @@ ApplicationWindow {
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                 onWheel: (event) => {
                                     // On the 3D page the wheel brings its camera nearer or farther.
-                                    if (sheetView.page === 1) {
+                                    if (sheetView.kind === "3d") {
                                         if (!sketchWheel.running) plan.beginSketchMove()
                                         sketchWheel.restart()
                                         sheetView.zoomSketch(Math.pow(0.999, event.angleDelta.y))
@@ -1020,17 +1020,17 @@ ApplicationWindow {
                                 property point last
                                 property point pressPlan
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                                cursorShape: turning ? Qt.ClosedHandCursor : sheetView.page === 1 ? Qt.OpenHandCursor
+                                cursorShape: turning ? Qt.ClosedHandCursor : sheetView.kind === "3d" ? Qt.OpenHandCursor
                                            : labelDragging || blockDragging ? Qt.ClosedHandCursor
-                                           : (sheetView.page === 0 && containsMouse && plan.revision >= 0 && sheetView.blockAt(mouseX, mouseY))
+                                           : (sheetView.drawing && containsMouse && plan.revision >= 0 && sheetView.blockAt(mouseX, mouseY))
                                              ? Qt.OpenHandCursor
-                                           : (sheetView.page === 0 && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
+                                           : (sheetView.kind === "top" && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
                                              ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 onPressed: (mouse) => {
                                     win.leaveFields() // the arrows and keys go to the plan again, not a field
                                     last = Qt.point(mouse.x, mouse.y)
                                     // A right click on a label: its size on the sheet.
-                                    if (sheetView.page === 0 && mouse.button === Qt.RightButton) {
+                                    if (sheetView.drawing && mouse.button === Qt.RightButton) {
                                         const hit = sheetView.labelAt(mouse.x, mouse.y)
                                         if (hit.uuid !== undefined) {
                                             if (plan.selection.indexOf(hit.uuid) < 0) plan.select(hit.uuid, false, true)
@@ -1048,19 +1048,19 @@ ApplicationWindow {
                                         return
                                     }
                                     // The 3D page: drag to turn round the rig, right drag (or Shift) to move it across.
-                                    if (sheetView.page === 1) {
+                                    if (sheetView.kind === "3d") {
                                         plan.beginSketchMove()
                                         turning = true
                                         return
                                     }
                                     pressedAt = Qt.point(mouse.x, mouse.y)
-                                    if (sheetView.page === 0 && zoomArea.checked && mouse.button === Qt.LeftButton) {
+                                    if (sheetView.kind === "top" && zoomArea.checked && mouse.button === Qt.LeftButton) {
                                         framing = true
                                         frameBand = Qt.rect(mouse.x, mouse.y, 0, 0)
                                         return
                                     }
                                     // The title block on the plan: dragged where it is out of the way.
-                                    if (sheetView.page === 0 && mouse.button === Qt.LeftButton && sheetView.blockAt(mouse.x, mouse.y)) {
+                                    if (sheetView.drawing && mouse.button === Qt.LeftButton && sheetView.blockAt(mouse.x, mouse.y)) {
                                         plan.beginBlockMove()
                                         blockDragging = true
                                         return
@@ -1127,7 +1127,7 @@ ApplicationWindow {
                                         return
                                     }
                                     // A click (not a drag) on the plan's page: the fixture or pipe under it, or nothing.
-                                    if (!labelDragging && !turning && !picked && sheetView.page === 0 && mouse.button === Qt.LeftButton
+                                    if (!labelDragging && !turning && !picked && sheetView.kind === "top" && mouse.button === Qt.LeftButton
                                             && Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < 4) {
                                         const p = sheetView.toPlan(mouse.x, mouse.y), q = sheetView.toPlan(mouse.x + 8, mouse.y)
                                         const hit = plan.itemAt(p.x, p.y, Math.hypot(q.x - p.x, q.y - p.y))
@@ -1139,7 +1139,7 @@ ApplicationWindow {
                                     turning = false
                                     picked = false
                                 }
-                                onDoubleClicked: if (sheetView.page !== 1) sheetView.reset()
+                                onDoubleClicked: if (sheetView.kind !== "3d") sheetView.reset()
                             }
                             // The area being dragged out to zoom to.
                             Rectangle {
@@ -1170,42 +1170,49 @@ ApplicationWindow {
                                 MenuItem { text: qsTr("Usual size"); onTriggered: plan.scaleLabel(labelMenu.uuid, labelMenu.part, 0) }
                             }
                         }
-                        // The plan's page, or the fixture report's.
-                        Row {
+                        // The pages there are, one tab a kind, on as many lines as it takes
+                        // beside the export button.
+                        Flow {
+                            id: sheetTabs
                             objectName: "sheetPages"
                             anchors.top: parent.top
                             anchors.left: parent.left
+                            anchors.right: sheetButtons.left
                             anchors.margins: 10
                             spacing: 6
                             Repeater {
                                 model: [
-                                    { text: qsTr("Plan"), page: 0, on: sheetView.page === 0 },
-                                    { text: qsTr("3D"), page: 1, on: sheetView.page === 1 },
-                                    { text: qsTr("Fixture report"), page: 2, on: sheetView.page > 1 }
+                                    { text: qsTr("Plan"), kind: "top" },
+                                    { text: qsTr("Front"), kind: "front" },
+                                    { text: qsTr("Side"), kind: "side" },
+                                    { text: qsTr("3D"), kind: "3d" },
+                                    { text: qsTr("Fixture report"), kind: "report" }
                                 ]
                                 Button {
                                     required property var modelData
-                                    objectName: "sheetPage" + modelData.page
+                                    readonly property bool on: sheetView.kind === modelData.kind
+                                    objectName: "sheetPage_" + modelData.kind
                                     text: modelData.text
-                                    visible: modelData.page < sheetView.pageCount
-                                    highlighted: modelData.on
-                                    flat: !modelData.on
+                                    visible: plan.sheetPages.indexOf(modelData.kind) >= 0
+                                             && (modelData.kind !== "report" || sheetView.reportCount > 0)
+                                    highlighted: on
+                                    flat: !on
                                     focusPolicy: Qt.NoFocus
                                     font.pixelSize: 12
                                     implicitHeight: 36
                                     topInset: 0
                                     bottomInset: 0
                                     Material.roundedScale: theme.radius
-                                    Material.foreground: modelData.on ? theme.accentForeground : theme.foreground
-                                    onClicked: { sheetView.page = modelData.page; sheetView.reset() }
+                                    Material.foreground: on ? theme.accentForeground : theme.foreground
+                                    onClicked: { sheetView.show(modelData.kind); sheetView.reset() }
                                 }
                             }
                             // Through the report's pages when it takes more than one.
                             Button {
-                                visible: sheetView.page > 1 && sheetView.pageCount > 3
+                                visible: sheetView.kind === "report" && sheetView.reportCount > 1
                                 text: "‹"
                                 flat: true
-                                enabled: sheetView.page > 2
+                                enabled: sheetView.reportIndex > 0
                                 focusPolicy: Qt.NoFocus
                                 implicitHeight: 36
                                 topInset: 0
@@ -1213,17 +1220,18 @@ ApplicationWindow {
                                 onClicked: sheetView.page = sheetView.page - 1
                             }
                             Label {
-                                visible: sheetView.page > 1 && sheetView.pageCount > 3
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("%1 of %2").arg(sheetView.page - 1).arg(sheetView.pageCount - 2)
+                                visible: sheetView.kind === "report" && sheetView.reportCount > 1
+                                height: 36
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("%1 of %2").arg(sheetView.reportIndex + 1).arg(sheetView.reportCount)
                                 color: theme.foreground
                                 font.pixelSize: 12
                             }
                             Button {
-                                visible: sheetView.page > 1 && sheetView.pageCount > 3
+                                visible: sheetView.kind === "report" && sheetView.reportCount > 1
                                 text: "›"
                                 flat: true
-                                enabled: sheetView.page < sheetView.pageCount - 1
+                                enabled: sheetView.reportIndex < sheetView.reportCount - 1
                                 focusPolicy: Qt.NoFocus
                                 implicitHeight: 36
                                 topInset: 0
@@ -1236,13 +1244,46 @@ ApplicationWindow {
                         Flow {
                             id: sheetOptions
                             objectName: "sheetOptions"
-                            anchors.top: sheetButtons.bottom
+                            anchors.top: sheetTabs.bottom
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
                             anchors.topMargin: 4
                             spacing: 6
+                            // What goes in the PDF, and in the tabs above.
+                            Label {
+                                height: 36
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("In the PDF:")
+                                color: win.muted
+                                font.pixelSize: 12
+                            }
+                            Repeater {
+                                model: [
+                                    { text: qsTr("Plan"), kind: "top" },
+                                    { text: qsTr("Front"), kind: "front" },
+                                    { text: qsTr("Side"), kind: "side" },
+                                    { text: qsTr("3D"), kind: "3d" },
+                                    { text: qsTr("Report"), kind: "report" }
+                                ]
+                                CheckBox {
+                                    required property var modelData
+                                    objectName: "pdfPage_" + modelData.kind
+                                    text: modelData.text
+                                    height: 36
+                                    font.pixelSize: 12
+                                    focusPolicy: Qt.NoFocus
+                                    checked: plan.sheetPages.indexOf(modelData.kind) >= 0
+                                    // The last one stays: a PDF has a page.
+                                    enabled: !checked || plan.sheetPages.length > 1
+                                    onToggled: {
+                                        plan.setSheetPage(modelData.kind, checked)
+                                        if (checked) { sheetView.show(modelData.kind); sheetView.reset() }
+                                    }
+                                }
+                            }
+                            Item { width: 12; height: 36 }
                             Repeater {
                                 model: ["A3", "A4"]
                                 Button {
@@ -1265,7 +1306,7 @@ ApplicationWindow {
                             }
                             Button {
                                 objectName: "blockOnPlan"
-                                visible: sheetView.page === 0
+                                visible: sheetView.drawing
                                 text: qsTr("Title block on the plan")
                                 checkable: true
                                 checked: plan.blockOnPlan
@@ -1285,7 +1326,7 @@ ApplicationWindow {
                             }
                             Button {
                                 id: zoomArea
-                                visible: sheetView.page === 0
+                                visible: sheetView.kind === "top"
                                 objectName: "zoomArea"
                                 text: qsTr("Zoom to an area")
                                 checkable: true
@@ -1304,7 +1345,7 @@ ApplicationWindow {
                             }
                             Button {
                                 objectName: "wholePlan"
-                                visible: sheetView.page === 0 && plan.revision >= 0 && plan.hasSheetArea()
+                                visible: sheetView.kind === "top" && plan.revision >= 0 && plan.hasSheetArea()
                                 text: qsTr("Whole plan")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
@@ -1316,7 +1357,7 @@ ApplicationWindow {
                             }
                             Button {
                                 objectName: "sketchHouse"
-                                visible: sheetView.page === 1 && plan.revision >= 0 && plan.hasSketchCamera()
+                                visible: sheetView.kind === "3d" && plan.revision >= 0 && plan.hasSketchCamera()
                                 text: qsTr("From the house")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
@@ -1353,7 +1394,7 @@ ApplicationWindow {
                             elide: Text.ElideRight
                             color: win.muted
                             font.pixelSize: 12
-                            text: sheetView.page === 1
+                            text: sheetView.kind === "3d"
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
                                   : zoomArea.checked ? qsTr("Drag a box round the part of the plan to print · Esc to stop")
                                   : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole")

@@ -440,5 +440,9 @@
   "Stage": "Scène",
   "Title block on the plan": "Cartouche sur le plan",
   "The plan takes the whole sheet, a smaller title block over it: drag it where it is out of the way": "Le plan prend toute la feuille, un cartouche plus petit par-dessus : fais-le glisser là où il ne gêne pas",
-  "All files (*)": "Tous les fichiers (*)"
+  "All files (*)": "Tous les fichiers (*)",
+  "In the PDF:": "Dans le PDF :",
+  "Report": "Rapport",
+  "Front view, from the audience": "Vue de face, depuis le public",
+  "Side view, from stage left": "Vue de côté, depuis le côté cour"
 }

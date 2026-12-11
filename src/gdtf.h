@@ -62,6 +62,8 @@ struct GdtfType {
     // level, its pieces' shapes joined; empty when its models are missing or
     // off in size.
     QList<QPainterPath> silhouette;
+    // Round all of them together: the symbol's own outline.
+    QPainterPath silhouetteOutline;
     QList<QPointF> emitters; // where the beams leave, in the same coordinates
     QList<GdtfPart> parts;
     QList<GdtfBeam> beams;

@@ -29,12 +29,15 @@ double insetMm(const QString &paper) { return paper == QLatin1String("A4") ? 48 
 constexpr double kInsetScale = 0.72;
 } // namespace
 
-QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut) const {
+QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut, const QString &view) const {
     // Beside the title block, or the whole sheet when the block is on it.
     const double sidebar = m_blockOnPlan ? 0 : sidebarMm(m_paper) * dpmm + 6 * dpmm;
     const QRectF drawing(page.left(), page.top(), page.width() - sidebar, page.height());
-    // The largest standard scale the whole plan fits at, or the part of it chosen.
-    const QRectF extent = m_sheetArea.isValid() ? m_sheetArea : this->extent().adjusted(-1000, -1500, 1000, 1500);
+    // The largest standard scale the whole plan fits at, or the part of it
+    // chosen; an elevation all of it, from the floor up.
+    const bool top = view == QLatin1String("top");
+    const QRectF extent = !top ? extentInView(view).adjusted(-1000, -800, 1000, 1200)
+                        : m_sheetArea.isValid() ? m_sheetArea : this->extent().adjusted(-1000, -1500, 1000, 1500);
     int scale = 500;
     for (int s : {10, 20, 25, 50, 75, 100, 150, 200, 250, 500}) {
         if (extent.width() / s * dpmm <= drawing.width() && extent.height() / s * dpmm <= drawing.height()) {
@@ -46,13 +49,18 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
         *scaleOut = scale;
     if (drawingOut)
         *drawingOut = drawing;
-    return PlanRenderer::transform(drawing, extent.center(), 1000.0 / scale * dpmm);
+    QPointF center = extent.center();
+    // An elevation stands on the bottom of the sheet: the room left over goes
+    // above the rig, not under the floor.
+    if (!top)
+        center.setY(extent.top() + drawing.height() / 2 / (dpmm / scale));
+    return PlanRenderer::transform(drawing, center, 1000.0 / scale * dpmm);
 }
 
-QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut) const {
+QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut, const QString &view) const {
     int scale = 100;
     QRectF drawing;
-    sheetTransform(page, dpmm, &scale, &drawing);
+    sheetTransform(page, dpmm, &scale, &drawing, view);
     if (!m_blockOnPlan) {
         if (roomOut)
             *roomOut = page.height();
@@ -62,7 +70,7 @@ QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut) const 
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     const double w = insetMm(m_paper) * dpmm, room = drawing.height() - 4 * dpmm;
-    const double h = std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale, scale, false, nullptr));
+    const double h = std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale, scale, false, nullptr, view));
     if (roomOut)
         *roomOut = room;
     const double x = drawing.left() + 2 * dpmm + m_blockPlace.x() * std::max(0.0, drawing.width() - w - 4 * dpmm);
@@ -70,20 +78,29 @@ QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut) const 
     return QRectF(x, y, w, h);
 }
 
-void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<QPair<QString, QRectF>> *legendBoxes) const {
+void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<QPair<QString, QRectF>> *legendBoxes,
+                      const QString &view) const {
     painter.save();
     int scale = 100;
     QRectF drawing;
-    const QTransform t = sheetTransform(page, dpmm, &scale, &drawing);
+    const QTransform t = sheetTransform(page, dpmm, &scale, &drawing, view);
 
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
-    PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")));
+    if (view == QLatin1String("top"))
+        PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")));
+    else {
+        painter.save();
+        painter.setClipRect(drawing);
+        PlanRenderer::paintElevation(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")),
+                                     view);
+        painter.restore();
+    }
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
 
     double room = 0;
-    const QRectF block = sheetBlock(page, dpmm, &room);
+    const QRectF block = sheetBlock(page, dpmm, &room, view);
     const double k = m_blockOnPlan ? kInsetScale : 1;
     if (m_blockOnPlan) {
         // Over the plan: on white, so the plan under it doesn't show through.
@@ -91,7 +108,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
         painter.setBrush(Qt::white);
         painter.drawRect(block);
     }
-    const double h = titleBlock(painter, block.topLeft(), block.width(), room, dpmm, k, scale, true, legendBoxes);
+    const double h = titleBlock(painter, block.topLeft(), block.width(), room, dpmm, k, scale, true, legendBoxes, view);
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(QRectF(block.left(), block.top(), block.width(), std::min(block.height(), h)));
@@ -99,7 +116,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
 }
 
 double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,
-                        bool draw, QList<QPair<QString, QRectF>> *legendBoxes) const {
+                        bool draw, QList<QPair<QString, QRectF>> *legendBoxes, const QString &view) const {
     painter.save();
     // The same type whatever it is measured or drawn on.
     painter.setFont(QGuiApplication::font());
@@ -122,6 +139,9 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
         write(m_venue, 4.2, false);
     write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
     write(tr("Scale 1:%1 on %2").arg(scale).arg(m_paper), 3.2, false, Qt::darkGray);
+    if (view != QLatin1String("top"))
+        write(view == QLatin1String("front") ? tr("Front view, from the audience") : tr("Side view, from stage left"), 3.2,
+              true);
     y += 4 * mm;
 
     // One entry per fixture type and mode, its name on as many lines as it takes.
@@ -332,14 +352,13 @@ bool Plan::exportPdf(const QString &path) {
         QPainter painter(&pdf);
         const double dpmm = 300 / 25.4; // device pixels per millimetre of paper
         const QRectF page(0, 0, pdf.width(), pdf.height());
-        paintSheet(painter, page, dpmm);
-        // Then the rig drawn in 3D.
-        pdf.newPage();
-        paintSketchPage(painter, page, dpmm);
-        // Then the fixture report, on as many pages as it takes.
-        for (int i = 0, n = reportPageCount(); i < n; ++i) {
-            pdf.newPage();
-            paintReport(painter, page, dpmm, i);
+        // The pages chosen, in order, the report on as many as it takes.
+        const QStringList pages = sheetPageList();
+        int report = 0;
+        for (int i = 0; i < pages.size(); ++i) {
+            if (i > 0)
+                pdf.newPage();
+            paintSheetPage(painter, page, dpmm, pages[i], pages[i] == QLatin1String("report") ? report++ : 0);
         }
     }
     buffer.close();

@@ -213,6 +213,9 @@ class Plan : public QObject {
     // The title block on the plan, smaller, where it is put (the drawing then
     // takes the whole sheet), instead of beside it.
     Q_PROPERTY(bool blockOnPlan READ blockOnPlan WRITE setBlockOnPlan NOTIFY changed)
+    // The sheet's pages, in the PDF and the preview, in this order: "top"
+    // the plan, "front" and "side" elevations, "3d" the drawing, "report".
+    Q_PROPERTY(QStringList sheetPages READ sheetPages NOTIFY changed)
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
     Q_PROPERTY(QString displayName READ displayName NOTIFY filePathChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
@@ -239,6 +242,13 @@ public:
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
     bool blockOnPlan() const { return m_blockOnPlan; }
+    QStringList sheetPages() const { return m_sheetPages; }
+    // One kind of page in or out; the last one stays.
+    Q_INVOKABLE void setSheetPage(const QString &kind, bool on);
+    // Every page in order, the report's once a page: "top", "front", "side", "3d", "report".
+    QStringList sheetPageList() const;
+    // One of them, by its kind (`report` the report page's number).
+    void paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int report = 0) const;
     void setBlockOnPlan(bool on);
     void setPaper(const QString &paper);
     // Its size in millimetres, landscape.
@@ -478,7 +488,7 @@ public:
     // `dpmm` device pixels per millimetre of paper.
     // The sheet; `legend`, if given, gets each legend entry's key and box.
     void paintSheet(QPainter &painter, const QRectF &page, double dpmm,
-                    QList<QPair<QString, QRectF>> *legend = nullptr) const;
+                    QList<QPair<QString, QRectF>> *legend = nullptr, const QString &view = QStringLiteral("top")) const;
     // The legend's entries (type, mode and color of the fixtures shown), in the
     // order the title block lists them.
     QStringList legendKeys() const;
@@ -487,7 +497,8 @@ public:
     // Where the plan goes on the sheet's `page` (inside its margins): the
     // drawing's frame, plan mm to device pixels, and the scale (1:scale).
     // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
-    QTransform sheetTransform(const QRectF &page, double dpmm, int *scale = nullptr, QRectF *drawing = nullptr) const;
+    QTransform sheetTransform(const QRectF &page, double dpmm, int *scale = nullptr, QRectF *drawing = nullptr,
+                              const QString &view = QStringLiteral("top")) const;
     // The fixture report after the sheet: a table of every fixture shown, its
     // ID, type, mode, patch, position and layer, as many pages as it takes.
     int reportPageCount() const;
@@ -512,7 +523,7 @@ public:
     Q_INVOKABLE void endBlockMove();
     // The title block's frame on the sheet's `page`.
     // `room` gets the height it may take.
-    QRectF sheetBlock(const QRectF &page, double dpmm, double *room = nullptr) const;
+    QRectF sheetBlock(const QRectF &page, double dpmm, double *room = nullptr, const QString &view = QStringLiteral("top")) const;
     Q_INVOKABLE bool hasSheetArea() const { return m_sheetArea.isValid(); }
     // Moves the whole plan so (x, y) becomes its 0: the middle of the stage, say.
     Q_INVOKABLE void setOrigin(double x, double y);
@@ -619,11 +630,12 @@ private:
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QRectF m_sheetArea;
     bool m_blockOnPlan = false;
+    QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
     QPointF m_blockPlace{1, 1};
     // Writes the title block from `at`, `width` wide and at most `room` high,
     // `k` times the usual size; draws it only when `draw`. Its height.
     double titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,
-                      bool draw, QList<QPair<QString, QRectF>> *legend) const;
+                      bool draw, QList<QPair<QString, QRectF>> *legend, const QString &view) const;
     // The selection as clicks (and Shift+clicks) made it, in their order; while
     // it is still the selection, numbering and patching follow that order.
     QStringList m_clicked;
