@@ -13,7 +13,8 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 build="$root/build-macos"
-version=0.1.0
+# The version set in CMakeLists.txt's project().
+version="$(sed -n 's/^project(rigplan VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
 arch="$(uname -m)"
 
 brew_prefix() { brew --prefix "$1" 2>/dev/null || { echo "Missing: brew install $1" >&2; exit 1; }; }

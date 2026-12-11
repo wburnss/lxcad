@@ -42,7 +42,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
 #endif
     app.setApplicationName("rigplan");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(QStringLiteral(RIGPLAN_VERSION));
 
     // Matches the window to rigplan.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers

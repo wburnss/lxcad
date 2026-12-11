@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(rigplan LANGUAGES CXX)
+project(rigplan VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,13 +56,15 @@ if(APPLE)
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/packaging/macos/Info.plist.in
     MACOSX_BUNDLE_GUI_IDENTIFIER org.rigplan.RigPlan
     MACOSX_BUNDLE_BUNDLE_NAME "Rig Plan"
-    MACOSX_BUNDLE_SHORT_VERSION_STRING 0.1.0
-    MACOSX_BUNDLE_BUNDLE_VERSION 0.1.0
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_ICON_FILE rigplan.icns)
 else()
   add_executable(rigplan src/main.cpp src/resources.qrc)
 endif()
 target_link_libraries(rigplan PRIVATE rigplan_core)
+# The version, set once in project() above.
+target_compile_definitions(rigplan PRIVATE RIGPLAN_VERSION="${PROJECT_VERSION}")
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
