@@ -407,5 +407,7 @@
   "Z base": "Z base",
   "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole",
   "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.",
-  "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes."
+  "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.",
+  "Make its middle the 0": "Make its middle the 0",
+  "Moves the whole plan so the middle of this box is X 0, Y 0": "Moves the whole plan so the middle of this box is X 0, Y 0"
 }

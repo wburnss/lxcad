@@ -491,6 +491,28 @@ void Plan::setSheetArea(double x1, double y1, double x2, double y2) {
     commit();
 }
 
+void Plan::setOrigin(double x, double y) {
+    const QPointF d(-x, -y);
+    if (d.manhattanLength() < 0.5)
+        return;
+    checkpoint();
+    for (Fixture &f : m_fixtures)
+        f.pos += d;
+    for (Pipe &p : m_pipes) {
+        p.a += d;
+        p.b += d;
+    }
+    for (Tape &t : m_tapes) {
+        t.a += d;
+        t.b += d;
+    }
+    if (m_sheetArea.isValid())
+        m_sheetArea.translate(d);
+    if (!m_sketchLook.isNull())
+        m_sketchEye += QVector3D(float(d.x()), float(d.y()), 0);
+    commit();
+}
+
 QStringList Plan::legendKeys() const {
     QStringList keys;
     for (const Fixture &f : m_fixtures) {

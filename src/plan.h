@@ -476,6 +476,8 @@ public:
     // largest scale it fits at; none (a zero size) shows it all.
     Q_INVOKABLE void setSheetArea(double x1, double y1, double x2, double y2);
     Q_INVOKABLE bool hasSheetArea() const { return m_sheetArea.isValid(); }
+    // Moves the whole plan so (x, y) becomes its 0: the middle of the stage, say.
+    Q_INVOKABLE void setOrigin(double x, double y);
     // Where it looks from now, for moving it on the preview: {eye, look, middle}
     // (middle is the rig's, to turn about); moved live between begin and end.
     Q_INVOKABLE QVariantMap sketchCamera() const;

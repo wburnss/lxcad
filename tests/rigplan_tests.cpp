@@ -1241,6 +1241,25 @@ private slots:
         QVERIFY(!t.plan.hasSheetArea());
     }
 
+    void theStageMiddleCanBeTheZero() {
+        Fixture_ t;
+        const QString deck = t.plan.addShape("box", -5000, 4000, 5000, 10000);
+        const QString hung = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 1500);
+        t.plan.addPipe(-3000, 1500, 3000, 1500, 6000);
+        t.plan.select(deck);
+        const QVariantMap info = t.plan.selectionInfo();
+        t.plan.setOrigin(info.value("x").toDouble(), info.value("y").toDouble());
+        // The deck's middle is 0 now; everything moved with it, heights kept.
+        t.plan.select(deck);
+        QCOMPARE(t.plan.selectionInfo().value("x").toInt(), 0);
+        QCOMPARE(t.plan.selectionInfo().value("y").toInt(), 0);
+        const Fixture &f = *std::find_if(t.plan.fixtures().begin(), t.plan.fixtures().end(), [&](const Fixture &x) { return x.uuid == hung; });
+        QCOMPARE(f.pos, QPointF(1000, -5500));
+        QCOMPARE(t.plan.pipes().first().a, QPointF(-3000, -5500));
+        t.plan.undo();
+        QCOMPARE(t.plan.pipes().first().a, QPointF(-3000, 1500));
+    }
+
     void numbersAndPatchesFollowTheClicks() {
         Fixture_ t;
         const QString a = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);

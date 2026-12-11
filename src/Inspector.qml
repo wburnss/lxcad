@@ -647,6 +647,21 @@ Rectangle {
                         onCommitted: (t) => inspector.setMeters("tall", t)
                     }
                 }
+                // The stage's middle as the plan's 0, everything moved with it.
+                Button {
+                    objectName: "boxOrigin"
+                    visible: inspector.info.tapes === 1 && parent.shape === "box"
+                    Layout.fillWidth: true
+                    text: qsTr("Make its middle the 0")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    Material.roundedScale: theme.radius
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Moves the whole plan so the middle of this box is X 0, Y 0")
+                    ToolTip.delay: 600
+                    onClicked: plan.setOrigin(inspector.info.x, inspector.info.y)
+                }
                 CheckBox {
                     objectName: "boxHeightShown"
                     visible: inspector.info.tapes === 1 && parent.shape === "box"
