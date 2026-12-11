@@ -43,7 +43,7 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
     return PlanRenderer::transform(drawing, extent.center(), 1000.0 / scale * dpmm);
 }
 
-void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const {
+void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<QPair<QString, QRectF>> *legendBoxes) const {
     painter.save();
     // The title block is narrower on the smaller sheet.
     const double sidebar = sidebarMm(m_paper) * dpmm;
@@ -53,7 +53,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
     const QRectF block(drawing.right() + 6 * dpmm, page.top(), sidebar, page.height());
 
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
-    PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm));
+    PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")));
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
@@ -95,7 +95,10 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         ++it->count;
     }
     const double tx = x + 17 * dpmm, tw = w - 17 * dpmm;
-    for (const Entry &e : std::as_const(legend)) {
+    for (const QString &key : legendKeys()) {
+        if (!legend.contains(key))
+            continue;
+        const Entry &e = legend[key];
         QFont name = painter.font();
         name.setPixelSize(int(3.2 * dpmm));
         name.setBold(true);
@@ -118,13 +121,16 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         const double symbolPxPerMeter = e.type ? std::min(11 * dpmm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * dpmm)
                                                : 30 * dpmm;
         PlanRenderer::paintSymbol(painter, e.type, QPointF(x + 7 * dpmm, y + 7 * dpmm), symbolPxPerMeter, 0,
-                                  e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black), 0.18 * dpmm);
+                                  e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black),
+                                  (m_paper == QLatin1String("A4") ? 0.12 : 0.18) * dpmm);
         painter.setFont(name);
         painter.setPen(Qt::black);
         painter.drawText(QRectF(tx, y, tw, titleBox.height()), Qt::TextWordWrap, title);
         painter.setFont(small);
         painter.setPen(Qt::darkGray);
         painter.drawText(QRectF(tx, y + titleBox.height() + 0.5 * dpmm, tw, detailBox.height()), Qt::TextWordWrap, detail);
+        if (legendBoxes)
+            legendBoxes->append({key, QRectF(x, y, w, height)});
         y += height;
     }
 

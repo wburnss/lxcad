@@ -491,6 +491,35 @@ void Plan::setSheetArea(double x1, double y1, double x2, double y2) {
     commit();
 }
 
+QStringList Plan::legendKeys() const {
+    QStringList keys;
+    for (const Fixture &f : m_fixtures) {
+        if (!isVisible(f))
+            continue;
+        const QString key = f.type + QLatin1Char('\n') + f.mode + QLatin1Char('\n') + colorOf(f);
+        if (!keys.contains(key))
+            keys.append(key);
+    }
+    std::sort(keys.begin(), keys.end());
+    // Those put in order first, as they were put; the others after, as they come.
+    std::stable_sort(keys.begin(), keys.end(), [this](const QString &a, const QString &b) {
+        const qsizetype ia = m_legendOrder.indexOf(a), ib = m_legendOrder.indexOf(b);
+        return (ia < 0 ? INT_MAX : ia) < (ib < 0 ? INT_MAX : ib);
+    });
+    return keys;
+}
+
+void Plan::moveLegendEntry(const QString &key, int delta) {
+    QStringList keys = legendKeys();
+    const qsizetype i = keys.indexOf(key), j = i + delta;
+    if (i < 0 || j < 0 || j >= keys.size())
+        return;
+    keys.swapItemsAt(i, j);
+    checkpoint();
+    m_legendOrder = keys;
+    commit();
+}
+
 QSizeF Plan::paperSize() const {
     return m_paper == QLatin1String("A4") ? QSizeF(297, 210) : QSizeF(420, 297);
 }
@@ -1855,6 +1884,12 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             t.base = std::max(0.0, value.toDouble());
         } else if (key == QLatin1String("tall") && t.hasVolume() && value.toDouble() > 0) {
             t.tall = value.toDouble();
+        } else if ((key == QLatin1String("x") || key == QLatin1String("y")) && m_selection.size() == 1) {
+            // Its middle put there; it keeps its size and turn.
+            const QPointF c = t.middle();
+            const QPointF d = key == QLatin1String("x") ? QPointF(value.toDouble() - c.x(), 0) : QPointF(0, value.toDouble() - c.y());
+            t.a += d;
+            t.b += d;
         } else if ((key == QLatin1String("width") || key == QLatin1String("height")) && t.isArea() && value.toDouble() > 0) {
             const QSizeF s = t.size();
             if (key == QLatin1String("width"))
@@ -2351,6 +2386,12 @@ void Plan::nudgeSelection(double dx, double dy) {
     endMove();
 }
 
+void Plan::nudgeSelection3d(double dx, double dy, double dz) {
+    beginMove();
+    moveSelection3d(dx, dy, dz);
+    endMove();
+}
+
 // ---------------------------------------------------------------- selection
 
 QString Plan::itemAt(double x, double y, double tolerance) const {
@@ -2376,7 +2417,16 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     for (const Tape &t : m_tapes) {
         if (!isVisible(t) || !t.isTape())
             continue;
-        const double d = distanceToSegment(p, t.a, t.b, nullptr);
+        double d = distanceToSegment(p, t.a, t.b, nullptr);
+        // Or on its ticks and numbers, which stand on its left (upstage of one drawn left to right).
+        const double len = QLineF(t.a, t.b).length();
+        if (d > tolerance && len > 0) {
+            const QPointF dir = (t.b - t.a) / len, left(-dir.y(), dir.x());
+            const QPointF v = p - t.a;
+            const double along = v.x() * dir.x() + v.y() * dir.y(), side = v.x() * left.x() + v.y() * left.y();
+            if (along >= -tolerance && along <= len + tolerance && side >= 0 && side <= tolerance * 4)
+                d = tolerance;
+        }
         if (d <= tolerance && d < bestDistance) {
             bestDistance = d;
             best = t.uuid;
@@ -2814,6 +2864,8 @@ void Plan::updateSelectionInfo() {
     if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty()) {
         const Tape *t = tapes.first();
         info.insert(QStringLiteral("shape"), t->kind);
+        info.insert(QStringLiteral("x"), qRound(t->middle().x()));
+        info.insert(QStringLiteral("y"), qRound(t->middle().y()));
         if (t->isArea()) {
             info.insert(QStringLiteral("width"), qRound(t->size().width()));
             info.insert(QStringLiteral("height"), qRound(t->size().height()));
@@ -2944,6 +2996,7 @@ QJsonObject Plan::toJson() const {
              m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
         {QStringLiteral("sheetArea"), !m_sheetArea.isValid() ? QJsonValue() : QJsonValue(QJsonArray{
              m_sheetArea.x(), m_sheetArea.y(), m_sheetArea.width(), m_sheetArea.height()})},
+        {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
@@ -2980,6 +3033,9 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         const QJsonArray c = json.value(QStringLiteral("sketchCamera")).toArray();
         m_sketchEye = c.size() == 6 ? QVector3D(float(c[0].toDouble()), float(c[1].toDouble()), float(c[2].toDouble())) : QVector3D();
         m_sketchLook = c.size() == 6 ? QVector3D(float(c[3].toDouble()), float(c[4].toDouble()), float(c[5].toDouble())) : QVector3D();
+        m_legendOrder.clear();
+        for (const QJsonValue &k : json.value(QStringLiteral("legendOrder")).toArray())
+            m_legendOrder.append(k.toString());
         const QJsonArray a = json.value(QStringLiteral("sheetArea")).toArray();
         m_sheetArea = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
         if (!m_sheetArea.isValid())

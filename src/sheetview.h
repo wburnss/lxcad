@@ -31,6 +31,8 @@ public:
     // On the plan's page: the label under (x, y), {uuid, part} or empty; and
     // the plan point there, in mm.
     Q_INVOKABLE QVariantMap labelAt(double x, double y) const;
+    // The legend entry in the title block there (its key), or nothing.
+    Q_INVOKABLE QString legendAt(double x, double y) const;
     Q_INVOKABLE QPointF toPlan(double x, double y) const;
     // On the 3D page, its camera: turned about the rig by a drag of (dx, dy)
     // pixels, moved sideways with it, or brought nearer (factor < 1).

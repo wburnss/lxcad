@@ -64,7 +64,7 @@ struct LabelBox {
 };
 
 // The look of the printed sheet, `dpmm` device pixels to a paper millimetre.
-PlanStyle sheetStyle(double dpmm);
+PlanStyle sheetStyle(double dpmm, bool small = false);
 // Draws the plan; `labels`, when given, collects where its labels went.
 void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
            const PlanStyle &style, QList<LabelBox> *labels = nullptr);

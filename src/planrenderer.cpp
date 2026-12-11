@@ -439,10 +439,11 @@ void paintGrid(QPainter &painter, const QTransform &t, const QRectF &viewport, c
 
 } // namespace
 
-PlanStyle sheetStyle(double dpmm) {
+PlanStyle sheetStyle(double dpmm, bool small) {
     PlanStyle style;
     style.labelPx = 2.6 * dpmm;
-    style.lineWidth = 0.18 * dpmm;
+    // Finer on the smaller sheet, where the drawing is smaller too.
+    style.lineWidth = (small ? 0.12 : 0.18) * dpmm;
     style.showSelection = false;
     style.grid = QColor(232, 232, 232);
     style.sheet = true;

@@ -107,6 +107,8 @@ struct Tape {
     }
     // A rect's or an ellipse's width and height, before it is turned.
     QSizeF size() const;
+    // Its middle: of its outline for an area, else halfway along it.
+    QPointF middle() const { return isArea() ? outline().boundingRect().center() : (a + b) / 2; }
     // Sets them, about its middle.
     void setSize(double width, double height);
     // Its outline as drawn: two points for a line, four corners, or the ellipse as a polygon.
@@ -414,6 +416,7 @@ public:
     Q_INVOKABLE bool isFixture(const QString &uuid) const;
     // Arrow keys: one step, undoable.
     Q_INVOKABLE void nudgeSelection(double dx, double dy);
+    Q_INVOKABLE void nudgeSelection3d(double dx, double dy, double dz);
 
     // Selection.
     Q_INVOKABLE QString itemAt(double x, double y, double tolerance) const;
@@ -441,7 +444,14 @@ public:
     // The printed sheet: the drawing at a standard scale beside the title
     // block, inside `page` (the A3 landscape sheet within its margins), with
     // `dpmm` device pixels per millimetre of paper.
-    void paintSheet(QPainter &painter, const QRectF &page, double dpmm) const;
+    // The sheet; `legend`, if given, gets each legend entry's key and box.
+    void paintSheet(QPainter &painter, const QRectF &page, double dpmm,
+                    QList<QPair<QString, QRectF>> *legend = nullptr) const;
+    // The legend's entries (type, mode and color of the fixtures shown), in the
+    // order the title block lists them.
+    QStringList legendKeys() const;
+    // A legend entry one place up (-1) or down (+1).
+    Q_INVOKABLE void moveLegendEntry(const QString &key, int delta);
     // Where the plan goes on the sheet's `page` (inside its margins): the
     // drawing's frame, plan mm to device pixels, and the scale (1:scale).
     // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
@@ -549,6 +559,7 @@ private:
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QRectF m_sheetArea;
+    QStringList m_legendOrder; // legend keys as put in order by hand
     QVector3D m_sketchEye, m_sketchLook;
     QString m_labelUuid, m_labelPart;
     bool m_labelSheet = false;

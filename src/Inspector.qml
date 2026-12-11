@@ -29,6 +29,40 @@ Rectangle {
     }
     function asText(v) { return v === undefined || v === null ? "" : String(v) }
 
+    // Where something is: X across, Y upstage, Z up (its own meaning of up: a
+    // fixture's height, a pipe's trim, a box's base, a drape's hem).
+    component Position: RowLayout {
+        property string zKey: ""
+        property string zLabel: qsTr("Z height")
+        Layout.fillWidth: true
+        spacing: 8
+        InspectorField {
+            Layout.fillWidth: true
+            label: qsTr("X across")
+            suffix: "m"
+            numeric: true
+            value: inspector.meters(inspector.info.x)
+            onCommitted: (t) => inspector.setMeters("x", t)
+        }
+        InspectorField {
+            Layout.fillWidth: true
+            label: qsTr("Y upstage")
+            suffix: "m"
+            numeric: true
+            value: inspector.meters(inspector.info.y)
+            onCommitted: (t) => inspector.setMeters("y", t)
+        }
+        InspectorField {
+            Layout.fillWidth: true
+            visible: parent.zKey !== ""
+            label: parent.zLabel
+            suffix: "m"
+            numeric: true
+            value: inspector.meters(inspector.info[parent.zKey])
+            onCommitted: (t) => inspector.setMeters(parent.zKey, t)
+        }
+    }
+
     // The layer of what is selected; "—" when it spans several.
     component LayerPicker: ComboBox {
         implicitHeight: 40
@@ -279,14 +313,6 @@ Rectangle {
                     spacing: 8
                     InspectorField {
                         Layout.fillWidth: true
-                        label: qsTr("Height")
-                        suffix: "m"
-                        numeric: true
-                        value: inspector.meters(inspector.info.z)
-                        onCommitted: (t) => inspector.setMeters("z", t)
-                    }
-                    InspectorField {
-                        Layout.fillWidth: true
                         label: qsTr("Rotation")
                         suffix: "°"
                         numeric: true
@@ -329,26 +355,10 @@ Rectangle {
                     checked: inspector.info.fixedAim === true
                     onToggled: plan.setSelected("fixedAim", checked)
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
+                Position {
+                    objectName: "fixturePosition"
                     visible: inspector.info.fixtures === 1
-                    InspectorField {
-                        Layout.fillWidth: true
-                        label: qsTr("Across")
-                        suffix: "m"
-                        numeric: true
-                        value: inspector.meters(inspector.info.x)
-                        onCommitted: (t) => inspector.setMeters("x", t)
-                    }
-                    InspectorField {
-                        Layout.fillWidth: true
-                        label: qsTr("Upstage")
-                        suffix: "m"
-                        numeric: true
-                        value: inspector.meters(inspector.info.y)
-                        onCommitted: (t) => inspector.setMeters("y", t)
-                    }
+                    zKey: "z"
                 }
                 Label {
                     Layout.fillWidth: true
@@ -493,6 +503,10 @@ Rectangle {
                         }
                     }
                 }
+                Position {
+                    objectName: "tapePosition"
+                    visible: inspector.info.tapes === 1
+                }
                 // Where 0 is: where it was started, or its middle.
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -612,6 +626,12 @@ Rectangle {
                         }
                     }
                 }
+                Position {
+                    objectName: "shapePosition"
+                    visible: inspector.info.tapes === 1
+                    zKey: parent.volume ? "base" : ""
+                    zLabel: parent.shape === "drape" ? qsTr("Z hem") : qsTr("Z base")
+                }
                 // A box stands on its base; a drape hangs from its top to its hem.
                 RowLayout {
                     Layout.fillWidth: true
@@ -625,14 +645,6 @@ Rectangle {
                         numeric: true
                         value: inspector.meters(inspector.info.tall)
                         onCommitted: (t) => inspector.setMeters("tall", t)
-                    }
-                    InspectorField {
-                        Layout.fillWidth: true
-                        label: parent.parent.shape === "drape" ? qsTr("Hem above the floor") : qsTr("Standing at")
-                        suffix: "m"
-                        numeric: true
-                        value: inspector.meters(inspector.info.base)
-                        onCommitted: (t) => inspector.setMeters("base", t)
                     }
                 }
                 CheckBox {
@@ -758,14 +770,6 @@ Rectangle {
                             value: inspector.meters(inspector.info.length)
                             onCommitted: (t) => inspector.setMeters("length", t)
                         }
-                        InspectorField {
-                            Layout.fillWidth: true
-                            label: qsTr("Trim height")
-                            suffix: "m"
-                            numeric: true
-                            value: inspector.meters(inspector.info.height)
-                            onCommitted: (t) => inspector.setMeters("height", t)
-                        }
                         // Turned on its own length: a square truss on its edge.
                         InspectorField {
                             objectName: "pipeRoll"
@@ -778,25 +782,10 @@ Rectangle {
                             onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setSelected("roll", n) }
                         }
                     }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        InspectorField {
-                            Layout.fillWidth: true
-                            label: qsTr("Across")
-                            suffix: "m"
-                            numeric: true
-                            value: inspector.meters(inspector.info.x)
-                            onCommitted: (t) => inspector.setMeters("x", t)
-                        }
-                        InspectorField {
-                            Layout.fillWidth: true
-                            label: qsTr("Upstage")
-                            suffix: "m"
-                            numeric: true
-                            value: inspector.meters(inspector.info.y)
-                            onCommitted: (t) => inspector.setMeters("y", t)
-                        }
+                    Position {
+                        objectName: "pipePosition"
+                        zKey: "height"
+                        zLabel: qsTr("Z trim")
                     }
                     Label {
                         font.pixelSize: 12

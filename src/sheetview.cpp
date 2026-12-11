@@ -103,10 +103,25 @@ QVariantMap SheetView::labelAt(double x, double y) const {
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     QList<PlanRenderer::LabelBox> labels;
-    PlanRenderer::paint(painter, *m_plan, t, drawing, PlanRenderer::sheetStyle(dpmm), &labels);
+    PlanRenderer::paint(painter, *m_plan, t, drawing, PlanRenderer::sheetStyle(dpmm, m_plan->paper() == QLatin1String("A4")), &labels);
     for (int i = int(labels.size()) - 1; i >= 0; --i)
         if (labels[i].rect.adjusted(-2, -2, 2, 2).contains(QPointF(x, y)))
             return {{QStringLiteral("uuid"), labels[i].uuid}, {QStringLiteral("part"), labels[i].part}};
+    return {};
+}
+
+QString SheetView::legendAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (m_page != 0 || page.isEmpty())
+        return {};
+    QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&scratch);
+    QList<QPair<QString, QRectF>> entries;
+    m_plan->paintSheet(painter, page, dpmm, &entries);
+    for (const auto &[key, rect] : std::as_const(entries))
+        if (rect.contains(QPointF(x, y)))
+            return key;
     return {};
 }
 

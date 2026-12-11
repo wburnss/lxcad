@@ -196,14 +196,24 @@ ApplicationWindow {
     Shortcut { sequences: ["/", StandardKey.Find]; onActivated: libraryPane.focusSearch() }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: shareDialog.open() }
     Shortcut { sequence: "I"; enabled: !win.typing; onActivated: backend.chooseGdtf() }
-    Shortcut { sequence: "Left"; enabled: !win.typing; onActivated: plan.nudgeSelection(-100, 0) }
-    Shortcut { sequence: "Right"; enabled: !win.typing; onActivated: plan.nudgeSelection(100, 0) }
-    Shortcut { sequence: "Up"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, 100) }
-    Shortcut { sequence: "Down"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, -100) }
-    Shortcut { sequence: "Shift+Left"; enabled: !win.typing; onActivated: plan.nudgeSelection(-1000, 0) }
-    Shortcut { sequence: "Shift+Right"; enabled: !win.typing; onActivated: plan.nudgeSelection(1000, 0) }
-    Shortcut { sequence: "Shift+Up"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, 1000) }
-    Shortcut { sequence: "Shift+Down"; enabled: !win.typing; onActivated: plan.nudgeSelection(0, -1000) }
+    // Arrows move what is selected: 10 cm, 1 m with Shift, 1 cm with Alt. On
+    // the plan across and up/downstage; in the front and side views across (or
+    // up/downstage) and up and down.
+    function nudge(h, v, step) {
+        const view = win.mode === 4 ? win.activeView : "top"
+        if (view === "front") plan.nudgeSelection3d(h * step, 0, v * step)
+        else if (view === "side") plan.nudgeSelection3d(0, h * step, v * step)
+        else plan.nudgeSelection(h * step, v * step)
+    }
+    Repeater {
+        model: [{ key: "Left", h: -1, v: 0 }, { key: "Right", h: 1, v: 0 }, { key: "Up", h: 0, v: 1 }, { key: "Down", h: 0, v: -1 }]
+        Item {
+            required property var modelData
+            Shortcut { sequence: modelData.key; enabled: !win.typing; onActivated: win.nudge(modelData.h, modelData.v, 100) }
+            Shortcut { sequence: "Shift+" + modelData.key; enabled: !win.typing; onActivated: win.nudge(modelData.h, modelData.v, 1000) }
+            Shortcut { sequence: "Alt+" + modelData.key; enabled: !win.typing; onActivated: win.nudge(modelData.h, modelData.v, 10) }
+        }
+    }
 
     Item {
         anchors.fill: parent
@@ -1009,6 +1019,13 @@ ApplicationWindow {
                                             labelMenu.uuid = hit.uuid
                                             labelMenu.part = hit.part
                                             labelMenu.popup()
+                                        } else {
+                                            // A legend entry: up or down the list.
+                                            const key = sheetView.legendAt(mouse.x, mouse.y)
+                                            if (key !== "") {
+                                                legendMenu.key = key
+                                                legendMenu.popup()
+                                            }
                                         }
                                         return
                                     }
@@ -1100,6 +1117,13 @@ ApplicationWindow {
                                 color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.12)
                                 border.color: theme.accent
                                 border.width: 1
+                            }
+                            Menu {
+                                id: legendMenu
+                                objectName: "legendMenu"
+                                property string key
+                                MenuItem { text: qsTr("Move up"); onTriggered: plan.moveLegendEntry(legendMenu.key, -1) }
+                                MenuItem { text: qsTr("Move down"); onTriggered: plan.moveLegendEntry(legendMenu.key, 1) }
                             }
                             // A label's size on the sheet (with the same label of the rest of the selection).
                             Menu {
@@ -1277,7 +1301,7 @@ ApplicationWindow {
                             text: sheetView.page === 1
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
                                   : zoomArea.checked ? qsTr("Drag a box round the part of the plan to print · Esc to stop")
-                                  : qsTr("Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole")
+                                  : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole")
                         }
                     }
                 }

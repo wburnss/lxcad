@@ -1241,6 +1241,31 @@ private slots:
         QVERIFY(!t.plan.hasSheetArea());
     }
 
+    void theLegendKeepsItsOrderAndTapesPickOnTheirTicks() {
+        Fixture_ t;
+        t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        const QString red = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 0);
+        t.plan.select(red);
+        t.plan.setSelected("color", "#ff0000");
+        const QStringList before = t.plan.legendKeys();
+        QCOMPARE(before.size(), 2);
+        // The second one up: first now, saved with the plan, undone.
+        t.plan.moveLegendEntry(before[1], -1);
+        QCOMPARE(t.plan.legendKeys(), (QStringList{before[1], before[0]}));
+        t.plan.moveLegendEntry(before[1], -1); // already first: nothing
+        QCOMPARE(t.plan.legendKeys().first(), before[1]);
+        Plan copy(&t.library);
+        QVERIFY(copy.fromJson(t.plan.toJson()));
+        QCOMPARE(copy.legendKeys(), (QStringList{before[1], before[0]}));
+        t.plan.undo();
+        QCOMPARE(t.plan.legendKeys(), before);
+        // A tape is picked on its line, and on the ticks and numbers upstage of it, not downstage.
+        const QString tape = t.plan.addTape(-4000, 3000, 4000, 3000);
+        QCOMPARE(t.plan.itemAt(0, 3005, 20), tape);
+        QCOMPARE(t.plan.itemAt(500, 3060, 20), tape);
+        QVERIFY(t.plan.itemAt(500, 2900, 20) != tape);
+    }
+
     void elevationsShowAndPick() {
         Fixture_ t;
         const QString pipe = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
@@ -2085,6 +2110,20 @@ private slots:
         // Ctrl+Z takes the patch back.
         QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(backend.plan()->fixtures().first().address, 0);
+
+        // The arrows move it: 10 cm, 1 m with Shift, 1 cm with Alt; each one undo.
+        {
+            const QPointF was = backend.plan()->fixtures().first().pos;
+            QTest::keyClick(window, Qt::Key_Right);
+            QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+            QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+            const QPointF now = backend.plan()->fixtures().first().pos;
+            QVERIFY2(std::abs(now.x() - was.x() - 90) < 0.5 && std::abs(now.y() - was.y() - 1000) < 0.5,
+                     qPrintable(QString("%1 %2").arg(now.x() - was.x()).arg(now.y() - was.y())));
+            for (int i = 0; i < 3; ++i)
+                QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+            QCOMPARE(backend.plan()->fixtures().first().pos, was);
+        }
 
         // R alone turns a quarter; held down, scrolling turns freely, undone in one go.
         {
