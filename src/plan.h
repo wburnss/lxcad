@@ -375,9 +375,13 @@ public:
     // stage) or "z" (height), on the middle of what is selected; fixtures,
     // pipes with what hangs on them, and shapes.
     Q_INVOKABLE void alignSelection(const QString &axis);
-    // Numbers the selected fixtures (all when none are) from `first`,
-    // downstage pipe first, then from stage left to stage right as the plan reads.
+    // Numbers the selected fixtures (all when none are) from `first`: in the
+    // order they were clicked, else downstage pipe first, then from stage left
+    // to stage right as the plan reads.
     Q_INVOKABLE void autoNumber(int first);
+    // The selected fixtures in the order they were clicked, when the selection
+    // was made one click at a time; else nothing.
+    QList<Fixture *> clickedFixtures();
     // Patches the selected fixtures (all when none are) in Fixture ID order,
     // from universe.address on, skipping addresses already taken and never
     // splitting a fixture across universes.
@@ -559,6 +563,9 @@ private:
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QRectF m_sheetArea;
+    // The selection as clicks (and Shift+clicks) made it, in their order; while
+    // it is still the selection, numbering and patching follow that order.
+    QStringList m_clicked;
     QStringList m_legendOrder; // legend keys as put in order by hand
     QVector3D m_sketchEye, m_sketchLook;
     QString m_labelUuid, m_labelPart;

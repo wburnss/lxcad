@@ -1391,7 +1391,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 color: win.muted
                 font.pixelSize: 12
-                text: qsTr("Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.")
+                text: qsTr("In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.")
             }
         }
     }
@@ -1429,7 +1429,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 color: win.muted
                 font.pixelSize: 12
-                text: qsTr("In Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.")
+                text: qsTr("In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.")
             }
         }
     }

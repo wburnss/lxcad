@@ -107,7 +107,6 @@
   "Download": "Télécharger",
   "Downloading %1…": "Téléchargement de %1…",
   "Downloading the fixture list…": "Téléchargement de la liste des projecteurs…",
-  "Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "Les perches de face d’abord, puis de gauche à droite comme se lit le plan. Les numéros d’unité repartent de 1 sur chaque perche.",
   "Draw a pipe": "Dessiner une perche",
   "Draw pipe": "Perche",
   "Duplicate": "Dupliquer",
@@ -138,7 +137,6 @@
   "Hangs on %1": "Accroché à %1",
   "Height": "Hauteur",
   "ID": "ID",
-  "In Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "Dans l’ordre des Fixture ID. Les adresses déjà prises sont sautées, et aucun projecteur n’est coupé entre deux univers.",
   "In the library": "Dans la bibliothèque",
   "LX %1": "LX %1",
   "Length": "Longueur",
@@ -430,5 +428,7 @@
   "Z trim": "Z hauteur",
   "Z hem": "Z ourlet",
   "Z base": "Z base",
-  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole": "Fais glisser une étiquette pour la placer sur la feuille seulement, clic droit pour sa taille (ou sur une entrée de la légende pour la monter ou la descendre) · les calques masqués n'y figurent pas · molette pour zoomer, double clic pour la voir en entier"
+  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole": "Fais glisser une étiquette pour la placer sur la feuille seulement, clic droit pour sa taille (ou sur une entrée de la légende pour la monter ou la descendre) · les calques masqués n'y figurent pas · molette pour zoomer, double clic pour la voir en entier",
+  "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "Dans l'ordre où tu les as cliqués ; sélectionnés au cadre (ou aucun), les pipes de face d'abord, puis de gauche à droite comme on lit le plan. Les numéros d'unité repartent à chaque pipe.",
+  "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "Dans l'ordre où tu les as cliqués, sinon par Fixture ID. Les adresses prises par d'autres projecteurs sont sautées, et aucun projecteur n'est coupé entre deux univers."
 }

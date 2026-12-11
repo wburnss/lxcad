@@ -94,7 +94,6 @@
   "Download": "Download",
   "Downloading %1…": "Downloading %1…",
   "Downloading the fixture list…": "Downloading the fixture list…",
-  "Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "Downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.",
   "Draw a pipe": "Draw a pipe",
   "Draw pipe": "Draw pipe",
   "Duplicate": "Duplicate",
@@ -125,7 +124,6 @@
   "Hangs on %1": "Hangs on %1",
   "Height": "Height",
   "ID": "ID",
-  "In Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "In Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.",
   "In the library": "In the library",
   "LX %1": "LX %1",
   "Length": "Length",
@@ -409,5 +407,7 @@
   "Z trim": "Z trim",
   "Z hem": "Z hem",
   "Z base": "Z base",
-  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole"
+  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole",
+  "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.",
+  "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes."
 }

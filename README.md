@@ -52,7 +52,7 @@ Powered by GDTF.
 | D | Spread the selected fixtures along their pipe |
 | T | Select all of the same type |
 | Ctrl+A | Select everything |
-| N | Number fixtures (downstage pipe first, left to right) |
+| N | Number fixtures: in the order they were clicked (Shift+click to add each), else downstage pipe first, left to right; patching (A) follows the clicks too, else the Fixture IDs |
 | A | Patch fixtures from a universe.address |
 | U | Unpatch |
 | L | Show or hide addresses |

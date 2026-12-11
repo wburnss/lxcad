@@ -1241,6 +1241,37 @@ private slots:
         QVERIFY(!t.plan.hasSheetArea());
     }
 
+    void numbersAndPatchesFollowTheClicks() {
+        Fixture_ t;
+        const QString a = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        const QString b = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 0);
+        const QString c = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 2000, 0);
+        auto find = [&](const QString &u) {
+            return *std::find_if(t.plan.fixtures().begin(), t.plan.fixtures().end(), [&](const Fixture &f) { return f.uuid == u; });
+        };
+        // Clicked c, then a, then b: numbered and patched in that order.
+        t.plan.select(c);
+        t.plan.select(a, true);
+        t.plan.select(b, true);
+        t.plan.autoNumber(101);
+        QCOMPARE(find(c).fixtureId, 101);
+        QCOMPARE(find(a).fixtureId, 102);
+        QCOMPARE(find(b).fixtureId, 103);
+        t.plan.autoNumber(1); // ids now 1 c, 2 a, 3 b; patch b first by clicking it first
+        t.plan.select(b);
+        t.plan.select(c, true);
+        t.plan.select(a, true);
+        t.plan.autoPatch(1, 1);
+        QVERIFY(find(b).address < find(c).address);
+        QVERIFY(find(c).address < find(a).address);
+        // Picked with a band: left to right, as before.
+        t.plan.selectIn(-500, -500, 2500, 500);
+        t.plan.autoNumber(1);
+        QCOMPARE(find(a).fixtureId, 1);
+        QCOMPARE(find(b).fixtureId, 2);
+        QCOMPARE(find(c).fixtureId, 3);
+    }
+
     void theLegendKeepsItsOrderAndTapesPickOnTheirTicks() {
         Fixture_ t;
         t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);

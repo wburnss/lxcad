@@ -2174,7 +2174,9 @@ void Plan::autoNumber(int first) {
     if (list.isEmpty())
         return;
     checkpoint();
-    // Downstage pipes first; along a pipe, from left to right as the plan reads.
+    // In the order they were clicked; else downstage pipes first, and along a
+    // pipe from left to right as the plan reads.
+    const QList<Fixture *> clicked = clickedFixtures();
     auto pipeY = [this](const Fixture *f) {
         const Pipe *p = pipe(f->pipe);
         return p ? p->center().y() : f->pos.y();
@@ -2192,6 +2194,8 @@ void Plan::autoNumber(int first) {
             return a->pos.x() < b->pos.x();
         return a->pos.y() < b->pos.y();
     });
+    if (!clicked.isEmpty())
+        list = clicked;
     QHash<QString, int> units;
     int id = std::max(1, first);
     for (Fixture *f : list) {
@@ -2207,10 +2211,13 @@ void Plan::autoPatch(int universe, int address) {
         return;
     checkpoint();
     QSet<Fixture *> patching(list.cbegin(), list.cend());
+    // In the order they were clicked; else by Fixture ID.
     std::stable_sort(list.begin(), list.end(), [](Fixture *a, Fixture *b) {
         const int ia = a->fixtureId > 0 ? a->fixtureId : INT_MAX, ib = b->fixtureId > 0 ? b->fixtureId : INT_MAX;
         return ia < ib;
     });
+    if (const QList<Fixture *> clicked = clickedFixtures(); !clicked.isEmpty())
+        list = clicked;
     // Addresses held by fixtures that keep their patch.
     auto taken = [&](int u, int from, int to) {
         for (const Fixture &f : m_fixtures) {
@@ -2625,6 +2632,8 @@ void Plan::select(const QString &uuid, bool additive, bool alone) {
                     next.append(u);
         }
     }
+    // Clicks carry on a selection clicks made; anything else starts again.
+    m_clicked = next;
     if (next == m_selection)
         return;
     m_selection = next;
@@ -2632,6 +2641,17 @@ void Plan::select(const QString &uuid, bool additive, bool alone) {
     updateSelectionInfo();
     ++m_revision;
     emit changed();
+}
+
+QList<Fixture *> Plan::clickedFixtures() {
+    QList<Fixture *> list;
+    if (m_selection != m_clicked)
+        return list;
+    for (const QString &uuid : std::as_const(m_selection))
+        for (Fixture &f : m_fixtures)
+            if (f.uuid == uuid)
+                list.append(&f);
+    return list.size() > 1 ? list : QList<Fixture *>();
 }
 
 void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
