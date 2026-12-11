@@ -37,6 +37,11 @@ struct Prim {
     bool tile = false;   // a piece of a big face, so it sorts right against what is near it
     bool border = false; // a piece of a big face's outline
     QVector3D faceNormal;
+    // A truss tube's point on the truss's middle line: seen from under it,
+    // the tube sorts as there, so what hangs under the truss covers it.
+    QVector3D axis;
+    bool hasAxis = false;
+    double behind = 0;   // and that much farther: a pipe's fixtures hang right under it
     // Filled in by the projection.
     QPolygonF shape;
     double depth = 0;
@@ -325,7 +330,15 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
             auto at = [&](const QVector3D &l) { return from + d * l.x() + n * l.y() + up * float(l.z() - half); };
             if (!truss) {
                 const QVector3D a = from, b = from + d * float(length);
-                prims.append({{a, b}, fill, true, 48});
+                const int pieces = std::max(1, int(length / 400));
+                for (int i = 0; i < pieces; ++i) {
+                    const QVector3D s = a + (b - a) * (float(i) / pieces), e = a + (b - a) * (float(i + 1) / pieces);
+                    Prim tube{{s, e}, fill, true, 48};
+                    tube.axis = (s + e) / 2;
+                    tube.hasAxis = true;
+                    tube.behind = 120;
+                    prims.append(tube);
+                }
                 all.append({a, b});
                 return;
             }
@@ -335,7 +348,10 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
                 const int pieces = std::max(1, int((b - a).length() / 400));
                 for (int i = 0; i < pieces; ++i) {
                     const QVector3D s = a + (b - a) * (float(i) / pieces), e = a + (b - a) * (float(i + 1) / pieces);
-                    prims.append({{s, e}, fill, true, bar.diameter});
+                    Prim tube{{s, e}, fill, true, bar.diameter};
+                    tube.axis = from + d * QVector3D::dotProduct((s + e) / 2 - from, d);
+                    tube.hasAxis = true;
+                    prims.append(tube);
                 }
                 all.append({a, b});
             }
@@ -491,6 +507,8 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
             prim.fill = shade(prim.fill, normal);
         } else if (prim.tube) {
             prim.width = prim.diameter / prim.depth; // in projected units for now
+            if (prim.hasAxis && prim.axis.z() > eye.z())
+                prim.depth = std::max(50.0, double(QVector3D::dotProduct(prim.axis - eye, forward)) + prim.behind);
         } else {
             QVector3D normal = QVector3D::crossProduct(prim.points[1] - prim.points[0], prim.points[2] - prim.points[0]);
             if (normal.length() < 1e-6f)
