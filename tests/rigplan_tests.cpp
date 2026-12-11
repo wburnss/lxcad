@@ -448,15 +448,28 @@ private slots:
         const QTransform t = f.plan.sheetTransform(page, 1, nullptr, &drawing, "front");
         QVERIFY(t.map(QPointF(0, 0)).y() > drawing.center().y());
         QVERIFY(t.map(QPointF(0, 6000)).y() > drawing.top());
+        // Zoomed to an area of its own, apart from the plan's.
+        f.plan.setSheetArea(-2000, 4000, 2000, 7000, "front");
+        QVERIFY(f.plan.hasSheetArea("front") && !f.plan.hasSheetArea("top") && !f.plan.hasSheetArea("side"));
+        int whole = 0, zoomed = 0;
+        f.plan.sheetTransform(page, 1, &zoomed, nullptr, "front");
+        f.plan.sheetTransform(page, 1, &whole, nullptr, "side");
+        QVERIFY(zoomed < whole);
         // Kept through a save, and in the PDF as one page.
         Plan copy(&f.library);
         QVERIFY(copy.fromJson(f.plan.toJson()));
         QCOMPARE(copy.sheetPages(), QStringList({"front"}));
+        QVERIFY(copy.hasSheetArea("front") && !copy.hasSheetArea("top"));
+        f.plan.setSheetArea(0, 0, 0, 0, "front");
+        QVERIFY(!f.plan.hasSheetArea("front"));
+        f.plan.undo();
         const QString pdf = f.dir.path() + "/front.pdf";
         QVERIFY(f.plan.exportPdf(pdf));
         QFile file(pdf);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll().count("/Type /Page\n"), 1);
+        QVERIFY(f.plan.hasSheetArea("front"));
+        f.plan.undo(); // the area
         f.plan.undo();
         QCOMPARE(f.plan.sheetPages(), QStringList({"front", "side"}));
     }
@@ -2331,9 +2344,15 @@ private slots:
         QVERIFY(list);
         QTRY_COMPARE(list->property("count").toInt(), 1);
         list->setProperty("currentIndex", 0);
-        QTest::mouseMove(window, origin + QPoint(250, 202));
-        // A slow machine takes the pointer's place in on a later frame.
+        // Over the pipe's middle where the view shows it, once it has settled
+        // (a slow machine moves the view on a later frame).
         QTest::qWait(150);
+        auto *shown = item(window->contentItem(), "planView");
+        QVERIFY(shown);
+        QPointF middle;
+        QMetaObject::invokeMethod(shown, "toView", Q_RETURN_ARG(QPointF, middle), Q_ARG(double, (pipe.a.x() + pipe.b.x()) / 2),
+                                  Q_ARG(double, pipe.a.y()));
+        QTest::mouseMove(window, shown->mapToScene(middle).toPoint());
         QTest::keyClick(window, Qt::Key_Space);
         QCOMPARE(backend.plan()->fixtureCount(), 1);
         QCOMPARE(backend.plan()->fixtures().first().pipe, pipe.uuid);

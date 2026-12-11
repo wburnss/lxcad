@@ -418,8 +418,6 @@
   "Save under another name": "Enregistrer sous un autre nom",
   "Zoom to an area": "Zoomer sur une zone",
   "Whole plan": "Plan entier",
-  "Drag a box round the part of the plan to print, at the largest scale it fits": "Trace un cadre autour de la partie du plan à imprimer, à la plus grande échelle où elle tient",
-  "Drag a box round the part of the plan to print · Esc to stop": "Trace un cadre autour de la partie du plan à imprimer · Échap pour arrêter",
   "X across": "X travers",
   "Y upstage": "Y lointain",
   "Z height": "Z hauteur",
@@ -444,5 +442,8 @@
   "In the PDF:": "Dans le PDF :",
   "Report": "Rapport",
   "Front view, from the audience": "Vue de face, depuis le public",
-  "Side view, from stage left": "Vue de côté, depuis le côté cour"
+  "Side view, from stage left": "Vue de côté, depuis le côté cour",
+  "Drag a box round the part of this view to print, at the largest scale it fits": "Trace un cadre autour de la partie de cette vue à imprimer, à la plus grande échelle où elle tient",
+  "Whole view": "Vue entière",
+  "Drag a box round the part of this view to print · Esc to stop": "Trace un cadre autour de la partie de cette vue à imprimer · Échap pour arrêter"
 }

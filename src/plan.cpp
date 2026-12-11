@@ -501,6 +501,10 @@ void Plan::setBlockOnPlan(bool on) {
 }
 
 namespace {
+QJsonValue rectJson(const QRectF &r) {
+    return QJsonArray{r.x(), r.y(), r.width(), r.height()};
+}
+
 const QStringList &sheetKinds() {
     static const QStringList kinds{QStringLiteral("top"), QStringLiteral("front"), QStringLiteral("side"), QStringLiteral("3d"),
                                    QStringLiteral("report")};
@@ -573,15 +577,20 @@ void Plan::setSketchCamera(const QVector3D &eye, const QVector3D &look) {
     commit();
 }
 
-void Plan::setSheetArea(double x1, double y1, double x2, double y2) {
+void Plan::setSheetArea(double x1, double y1, double x2, double y2, const QString &view) {
+    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+        return;
     QRectF area = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
-    // Too small to mean anything: the whole plan again.
+    // Too small to mean anything: the whole view again.
     if (area.width() < 200 && area.height() < 200)
         area = QRectF();
-    if (area == m_sheetArea)
+    if (area == m_sheetAreas.value(view))
         return;
     checkpoint();
-    m_sheetArea = area;
+    if (area.isValid())
+        m_sheetAreas.insert(view, area);
+    else
+        m_sheetAreas.remove(view);
     commit();
 }
 
@@ -600,8 +609,11 @@ void Plan::setOrigin(double x, double y) {
         t.a += d;
         t.b += d;
     }
-    if (m_sheetArea.isValid())
-        m_sheetArea.translate(d);
+    // The areas printed move with it: across on an elevation, up never.
+    for (auto it = m_sheetAreas.begin(); it != m_sheetAreas.end(); ++it)
+        it.value().translate(it.key() == QLatin1String("top") ? d
+                             : it.key() == QLatin1String("front") ? QPointF(d.x(), 0)
+                                                                  : QPointF(d.y(), 0));
     if (!m_sketchLook.isNull())
         m_sketchEye += QVector3D(float(d.x()), float(d.y()), 0);
     commit();
@@ -3290,8 +3302,9 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
         {QStringLiteral("sketchCamera"), m_sketchLook.isNull() ? QJsonValue() : QJsonValue(QJsonArray{
              m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
-        {QStringLiteral("sheetArea"), !m_sheetArea.isValid() ? QJsonValue() : QJsonValue(QJsonArray{
-             m_sheetArea.x(), m_sheetArea.y(), m_sheetArea.width(), m_sheetArea.height()})},
+        {QStringLiteral("sheetArea"), !m_sheetAreas.contains(QStringLiteral("top")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("top")))},
+        {QStringLiteral("sheetAreaFront"), !m_sheetAreas.contains(QStringLiteral("front")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("front")))},
+        {QStringLiteral("sheetAreaSide"), !m_sheetAreas.contains(QStringLiteral("side")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("side")))},
         {QStringLiteral("blockOnPlan"), m_blockOnPlan ? QJsonValue(QJsonArray{m_blockPlace.x(), m_blockPlace.y()}) : QJsonValue()},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("layers"), layers},
@@ -3333,10 +3346,13 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_legendOrder.clear();
         for (const QJsonValue &k : json.value(QStringLiteral("legendOrder")).toArray())
             m_legendOrder.append(k.toString());
-        const QJsonArray a = json.value(QStringLiteral("sheetArea")).toArray();
-        m_sheetArea = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
-        if (!m_sheetArea.isValid())
-            m_sheetArea = QRectF();
+        m_sheetAreas.clear();
+        for (const auto &[key, view] : {std::pair{"sheetArea", "top"}, {"sheetAreaFront", "front"}, {"sheetAreaSide", "side"}}) {
+            const QJsonArray a = json.value(QLatin1String(key)).toArray();
+            const QRectF r = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
+            if (r.isValid())
+                m_sheetAreas.insert(QLatin1String(view), r);
+        }
         // The pages kept, in their order; the plan, 3D and report when none are.
         QStringList pages;
         const QJsonArray kept = json.value(QStringLiteral("sheetPages")).toArray();

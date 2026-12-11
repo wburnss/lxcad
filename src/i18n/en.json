@@ -397,8 +397,6 @@
   "Save under another name": "Save under another name",
   "Zoom to an area": "Zoom to an area",
   "Whole plan": "Whole plan",
-  "Drag a box round the part of the plan to print, at the largest scale it fits": "Drag a box round the part of the plan to print, at the largest scale it fits",
-  "Drag a box round the part of the plan to print · Esc to stop": "Drag a box round the part of the plan to print · Esc to stop",
   "X across": "X across",
   "Y upstage": "Y upstage",
   "Z height": "Z height",
@@ -423,5 +421,8 @@
   "In the PDF:": "In the PDF:",
   "Report": "Report",
   "Front view, from the audience": "Front view, from the audience",
-  "Side view, from stage left": "Side view, from stage left"
+  "Side view, from stage left": "Side view, from stage left",
+  "Drag a box round the part of this view to print, at the largest scale it fits": "Drag a box round the part of this view to print, at the largest scale it fits",
+  "Whole view": "Whole view",
+  "Drag a box round the part of this view to print · Esc to stop": "Drag a box round the part of this view to print · Esc to stop"
 }

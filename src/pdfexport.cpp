@@ -36,8 +36,9 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
     // The largest standard scale the whole plan fits at, or the part of it
     // chosen; an elevation all of it, from the floor up.
     const bool top = view == QLatin1String("top");
-    const QRectF extent = !top ? extentInView(view).adjusted(-1000, -800, 1000, 1200)
-                        : m_sheetArea.isValid() ? m_sheetArea : this->extent().adjusted(-1000, -1500, 1000, 1500);
+    const QRectF extent = m_sheetAreas.contains(view) ? m_sheetAreas.value(view)
+                        : !top ? extentInView(view).adjusted(-1000, -800, 1000, 1200)
+                               : this->extent().adjusted(-1000, -1500, 1000, 1500);
     int scale = 500;
     for (int s : {10, 20, 25, 50, 75, 100, 150, 200, 250, 500}) {
         if (extent.width() / s * dpmm <= drawing.width() && extent.height() / s * dpmm <= drawing.height()) {
@@ -52,7 +53,7 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
     QPointF center = extent.center();
     // An elevation stands on the bottom of the sheet: the room left over goes
     // above the rig, not under the floor.
-    if (!top)
+    if (!top && !m_sheetAreas.contains(view))
         center.setY(extent.top() + drawing.height() / 2 / (dpmm / scale));
     return PlanRenderer::transform(drawing, center, 1000.0 / scale * dpmm);
 }

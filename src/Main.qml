@@ -1054,7 +1054,7 @@ ApplicationWindow {
                                         return
                                     }
                                     pressedAt = Qt.point(mouse.x, mouse.y)
-                                    if (sheetView.kind === "top" && zoomArea.checked && mouse.button === Qt.LeftButton) {
+                                    if (sheetView.drawing && zoomArea.checked && mouse.button === Qt.LeftButton) {
                                         framing = true
                                         frameBand = Qt.rect(mouse.x, mouse.y, 0, 0)
                                         return
@@ -1113,7 +1113,7 @@ ApplicationWindow {
                                         if (frameBand.width > 8 && frameBand.height > 8) {
                                             const a = sheetView.toPlan(frameBand.x, frameBand.y)
                                             const b = sheetView.toPlan(frameBand.x + frameBand.width, frameBand.y + frameBand.height)
-                                            plan.setSheetArea(a.x, a.y, b.x, b.y)
+                                            plan.setSheetArea(a.x, a.y, b.x, b.y, sheetView.kind)
                                             zoomArea.checked = false
                                         }
                                         frameBand = Qt.rect(0, 0, 0, 0)
@@ -1204,7 +1204,7 @@ ApplicationWindow {
                                     bottomInset: 0
                                     Material.roundedScale: theme.radius
                                     Material.foreground: on ? theme.accentForeground : theme.foreground
-                                    onClicked: { sheetView.show(modelData.kind); sheetView.reset() }
+                                    onClicked: { zoomArea.checked = false; sheetView.show(modelData.kind); sheetView.reset() }
                                 }
                             }
                             // Through the report's pages when it takes more than one.
@@ -1326,7 +1326,7 @@ ApplicationWindow {
                             }
                             Button {
                                 id: zoomArea
-                                visible: sheetView.kind === "top"
+                                visible: sheetView.drawing
                                 objectName: "zoomArea"
                                 text: qsTr("Zoom to an area")
                                 checkable: true
@@ -1340,20 +1340,20 @@ ApplicationWindow {
                                 Material.roundedScale: theme.radius
                                 Material.foreground: checked ? theme.accentForeground : theme.foreground
                                 ToolTip.visible: hovered
-                                ToolTip.text: qsTr("Drag a box round the part of the plan to print, at the largest scale it fits")
+                                ToolTip.text: qsTr("Drag a box round the part of this view to print, at the largest scale it fits")
                                 ToolTip.delay: 600
                             }
                             Button {
                                 objectName: "wholePlan"
-                                visible: sheetView.kind === "top" && plan.revision >= 0 && plan.hasSheetArea()
-                                text: qsTr("Whole plan")
+                                visible: sheetView.drawing && plan.revision >= 0 && plan.hasSheetArea(sheetView.kind)
+                                text: sheetView.kind === "top" ? qsTr("Whole plan") : qsTr("Whole view")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
                                 implicitHeight: 36
                                 topInset: 0
                                 bottomInset: 0
-                                onClicked: plan.setSheetArea(0, 0, 0, 0)
+                                onClicked: plan.setSheetArea(0, 0, 0, 0, sheetView.kind)
                             }
                             Button {
                                 objectName: "sketchHouse"
@@ -1396,7 +1396,7 @@ ApplicationWindow {
                             font.pixelSize: 12
                             text: sheetView.kind === "3d"
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
-                                  : zoomArea.checked ? qsTr("Drag a box round the part of the plan to print · Esc to stop")
+                                  : zoomArea.checked ? qsTr("Drag a box round the part of this view to print · Esc to stop")
                                   : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole")
                         }
                     }

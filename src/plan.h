@@ -513,7 +513,9 @@ public:
     Q_INVOKABLE bool hasSketchCamera() const { return !m_sketchLook.isNull(); }
     // The part of the plan the sheet shows, corner to corner in plan mm, at the
     // largest scale it fits at; none (a zero size) shows it all.
-    Q_INVOKABLE void setSheetArea(double x1, double y1, double x2, double y2);
+    // The part of a view printed (on the plan x and y, on an elevation across
+    // and up), each view its own; empty the whole of it.
+    Q_INVOKABLE void setSheetArea(double x1, double y1, double x2, double y2, const QString &view = QStringLiteral("top"));
     // Where the title block is on the plan: its share of the room left
     // across and down (0 0 the top left corner, 1 1 the bottom right).
     QPointF blockPlace() const { return m_blockPlace; }
@@ -524,7 +526,7 @@ public:
     // The title block's frame on the sheet's `page`.
     // `room` gets the height it may take.
     QRectF sheetBlock(const QRectF &page, double dpmm, double *room = nullptr, const QString &view = QStringLiteral("top")) const;
-    Q_INVOKABLE bool hasSheetArea() const { return m_sheetArea.isValid(); }
+    Q_INVOKABLE bool hasSheetArea(const QString &view = QStringLiteral("top")) const { return m_sheetAreas.contains(view); }
     // Moves the whole plan so (x, y) becomes its 0: the middle of the stage, say.
     Q_INVOKABLE void setOrigin(double x, double y);
     // Where it looks from now, for moving it on the preview: {eye, look, middle}
@@ -628,7 +630,7 @@ private:
     // house (toward stage left, the audience's right) and up; or from where
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
-    QRectF m_sheetArea;
+    QHash<QString, QRectF> m_sheetAreas;
     bool m_blockOnPlan = false;
     QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
     QPointF m_blockPlace{1, 1};
