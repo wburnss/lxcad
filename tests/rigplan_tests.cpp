@@ -367,7 +367,16 @@ private slots:
         QCOMPARE(qRound(f.plan.fixtures().first().z), 2500);
         f.plan.setSelected("standTop", 900);
         QCOMPARE(qRound(f.plan.fixtures().first().z), 1250);
+        // The fixture's Z sets the stand's top, in the same bounds.
+        f.plan.select(f.plan.fixtures().first().uuid);
+        QVERIFY(f.plan.selectionInfo().value("onStand").toBool());
+        f.plan.setSelected("z", 1800);
+        QCOMPARE(qRound(f.plan.pipes().first().standTop()), 1800);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 1800);
+        f.plan.setSelected("z", 4000);
+        QCOMPARE(qRound(f.plan.fixtures().first().z), 2500);
         // Moved, it takes the fixture along.
+        f.plan.select(stand);
         f.plan.setSelected("x", 3000);
         QCOMPARE(f.plan.fixtures().first().pos, QPointF(3000, 1000));
         // Kept through a save.

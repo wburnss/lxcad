@@ -363,9 +363,11 @@ Rectangle {
                 Label {
                     Layout.fillWidth: true
                     visible: inspector.info.fixtures === 1
+                    wrapMode: Text.Wrap
                     font.pixelSize: 12
                     color: win.muted
-                    text: inspector.info.pipeName ? qsTr("Hangs on %1").arg(inspector.info.pipeName) : qsTr("Not on a pipe")
+                    text: inspector.info.onStand === true ? qsTr("On %1 · Z sets its top, 1.25 to 2.5 m above what it stands on").arg(inspector.info.pipeName)
+                          : inspector.info.pipeName ? qsTr("Hangs on %1").arg(inspector.info.pipeName) : qsTr("Not on a pipe")
                 }
                 Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
                 LayerPicker { objectName: "layerCombo"; Layout.fillWidth: true }
@@ -666,7 +668,10 @@ Rectangle {
                 CheckBox {
                     objectName: "boxStage"
                     visible: inspector.info.tapes === 1 && parent.shape === "box"
-                    text: qsTr("Stage: fixtures and stands on it stand on its top")
+                    text: qsTr("Stage")
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Fixtures and stands put on the floor over it stand on its top")
+                    ToolTip.delay: 600
                     checked: inspector.info.stage === true
                     onToggled: plan.setSelected("stage", checked)
                 }
@@ -783,6 +788,8 @@ Rectangle {
                     }
                     Label {
                         visible: inspector.info.stand === true
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
                         font.pixelSize: 12
                         color: win.muted
                         text: qsTr("Stand: EX 50 tube on a %1 round base · its top 1.25 to 2.5 m above it").arg(inspector.info.baseName || "")

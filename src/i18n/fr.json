@@ -435,5 +435,7 @@
   "Stand %1": "Pied %1",
   "Click where the stand goes · fixtures put on its base stand on its top · Esc to stop": "Clique où va le pied · un projecteur posé sur son embase se met à son sommet · Échap pour arrêter",
   "Stand: EX 50 tube on a %1 round base · its top 1.25 to 2.5 m above it": "Pied : tube EX 50 sur embase ronde %1 · sommet de 1,25 à 2,5 m au-dessus",
-  "Stage: fixtures and stands on it stand on its top": "Scène : projecteurs et pieds posés dessus se mettent sur son dessus"
+  "On %1 · Z sets its top, 1.25 to 2.5 m above what it stands on": "Sur %1 · Z règle son sommet, de 1,25 à 2,5 m au-dessus de ce sur quoi il est posé",
+  "Fixtures and stands put on the floor over it stand on its top": "Les projecteurs et pieds posés au sol par-dessus se mettent sur son dessus",
+  "Stage": "Scène"
 }

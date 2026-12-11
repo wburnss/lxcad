@@ -1470,6 +1470,17 @@ void Plan::attachToPipe(Fixture &f, double tolerance) {
     f.z = z;
 }
 
+void Plan::setStandTop(Pipe &p, double top) {
+    // Its tube made longer or shorter, its top 1.25 to 2.5 m above what its
+    // base stands on: what is on it goes up or down.
+    const double floor = p.height - StandBase::find(p.base)->thickness;
+    p.rise = floor + std::clamp(top - floor, Pipe::kStandLowest, Pipe::kStandHighest) - p.height - p.halfSection();
+    p.parts.clear();
+    for (Fixture &f : m_fixtures)
+        if (f.pipe == p.uuid)
+            rehang(f, p);
+}
+
 QString Plan::addStand(double x, double y, double top) {
     checkpoint();
     Pipe p;
@@ -2004,7 +2015,14 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         else if (key == QLatin1String("unit")) f->unit = std::max(0, value.toInt());
         else if (key == QLatin1String("universe")) f->universe = std::clamp(value.toInt(), 1, 63999);
         else if (key == QLatin1String("address")) f->address = std::clamp(value.toInt(), 0, 512);
-        else if (key == QLatin1String("z")) f->z = value.toDouble();
+        else if (key == QLatin1String("z")) {
+            // On a stand: its top goes there, and the fixture with it.
+            const auto stand = std::find_if(m_pipes.begin(), m_pipes.end(), [&](const Pipe &p) { return p.uuid == f->pipe; });
+            if (stand != m_pipes.end() && stand->isStand())
+                setStandTop(*stand, value.toDouble());
+            else
+                f->z = value.toDouble();
+        }
         else if (key == QLatin1String("rotation")) f->rotation = std::fmod(value.toDouble() + 360, 360);
         else if (key == QLatin1String("tilt")) f->tilt = std::remainder(value.toDouble(), 360.0);
         else if (key == QLatin1String("roll")) f->roll = std::remainder(value.toDouble(), 360.0);
@@ -2153,14 +2171,7 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
                 if (f.pipe == p.uuid)
                     rehang(f, p);
         } else if (key == QLatin1String("standTop") && p.isStand()) {
-            // Its tube made longer or shorter: what is on it goes up or down.
-            // From 1.25 to 2.5 m above what its base stands on.
-            const double floor = p.height - StandBase::find(p.base)->thickness;
-            p.rise = floor + std::clamp(value.toDouble() - floor, Pipe::kStandLowest, Pipe::kStandHighest) - p.height - p.halfSection();
-            p.parts.clear();
-            for (Fixture &f : m_fixtures)
-                if (f.pipe == p.uuid)
-                    rehang(f, p);
+            setStandTop(p, value.toDouble());
         } else if (key == QLatin1String("length") && value.toDouble() > 0 && !p.isCorner()) {
             // Keeps the pipe's center and direction, slope and all.
             const double len = p.trueLength();
@@ -3041,6 +3052,7 @@ void Plan::updateSelectionInfo() {
             info.insert(QStringLiteral("y"), qRound(f->pos.y()));
             const Pipe *p = pipe(f->pipe);
             info.insert(QStringLiteral("pipeName"), p ? p->name : QString());
+            info.insert(QStringLiteral("onStand"), p && p->isStand());
         }
         const QString type = info.value(QStringLiteral("type")).toString();
         if (!type.isEmpty() && m_library) {

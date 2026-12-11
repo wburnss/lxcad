@@ -561,6 +561,7 @@ private:
     void attachToPipe(Fixture &f, double tolerance);
     // Onto the nearest rail of its own pipe again, after the pipe changed.
     void rehang(Fixture &f, const Pipe &p);
+    void setStandTop(Pipe &p, double top);
     void fail(const QString &message);
     // At least one layer, every fixture in one of them, and a current one.
     void ensureLayers();
