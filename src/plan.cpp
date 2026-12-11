@@ -3360,6 +3360,7 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("venue"), m_venue},
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
+        {QStringLiteral("sheetLabelUnits"), QStringLiteral("paper")},
         {QStringLiteral("sheetLabels"), QJsonArray::fromStringList([this] {
              QStringList l(m_sheetLabels.cbegin(), m_sheetLabels.cend());
              l.sort();
@@ -3476,6 +3477,19 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     for (const QJsonValue &v : json.value(QStringLiteral("tapes")).toArray())
         m_tapes.append(tapeFromJson(v.toObject()));
     ensureLayers();
+    // Labels moved on the sheet were once kept in the plan's millimetres, at
+    // the sheet's scale then: now in the paper's, so a zoom keeps them by their fixture.
+    if (json.value(QStringLiteral("sheetLabelUnits")).toString() != QLatin1String("paper")) {
+        const QSizeF paper = paperSize();
+        int scale = 100;
+        sheetTransform(QRectF(0, 0, paper.width() - 20, paper.height() - 20), 1, &scale);
+        for (Fixture &f : m_fixtures) {
+            f.sheetIdOffset /= scale;
+            f.sheetPatchOffset /= scale;
+        }
+        for (Pipe &p : m_pipes)
+            p.sheetLabelOffset /= scale;
+    }
     return true;
 }
 

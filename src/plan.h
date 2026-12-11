@@ -448,6 +448,7 @@ public:
     // fixture's). Begin once, move by the total offset since then, end once.
     // On the sheet (`sheet`), the labels move by their own offsets.
     Q_INVOKABLE void beginLabelMove(const QString &uuid, const QString &part, bool sheet = false);
+    // By plan millimetres; a label on the sheet by the paper's.
     Q_INVOKABLE void moveLabelBy(double dx, double dy);
     Q_INVOKABLE void endLabelMove();
     // The selection's labels back where they go.

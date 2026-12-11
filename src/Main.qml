@@ -1074,7 +1074,7 @@ ApplicationWindow {
                                     }
                                     if (label.uuid !== undefined) {
                                         if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
-                                        pressPlan = sheetView.toPlan(mouse.x, mouse.y)
+                                        pressPlan = sheetView.toPaper(mouse.x, mouse.y)
                                         plan.beginLabelMove(label.uuid, label.part, true)
                                         labelDragging = true
                                     }
@@ -1100,7 +1100,7 @@ ApplicationWindow {
                                         return
                                     }
                                     if (labelDragging) {
-                                        const p = sheetView.toPlan(mouse.x, mouse.y)
+                                        const p = sheetView.toPaper(mouse.x, mouse.y)
                                         plan.moveLabelBy(p.x - pressPlan.x, p.y - pressPlan.y)
                                         return
                                     }

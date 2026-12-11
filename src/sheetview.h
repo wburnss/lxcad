@@ -47,6 +47,8 @@ public:
     // The legend entry in the title block there (its key), or nothing.
     Q_INVOKABLE QString legendAt(double x, double y) const;
     Q_INVOKABLE QPointF toPlan(double x, double y) const;
+    // A point on the paper, mm, +y up: what a label on the sheet moves by.
+    Q_INVOKABLE QPointF toPaper(double x, double y) const;
     // On the plan's page, the title block when it is on the plan: whether
     // (x, y) is on it, and moving it by (dx, dy) pixels.
     Q_INVOKABLE bool blockAt(double x, double y) const;

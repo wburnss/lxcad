@@ -1696,18 +1696,25 @@ private slots:
         f.plan.setSelected("fixtureId", 3);
         // Moved on the sheet, the label stays put on the plan; saved; put back.
         f.plan.beginLabelMove(uuid, "id", true);
-        f.plan.moveLabelBy(300, -200);
+        f.plan.moveLabelBy(6, -4); // paper mm
         f.plan.endLabelMove();
         const auto find = [&](const Plan &plan) {
             for (const Fixture &x : plan.fixtures())
                 if (x.uuid == uuid) return x;
             return Fixture();
         };
-        QCOMPARE(find(f.plan).sheetIdOffset, QPointF(300, -200));
+        QCOMPARE(find(f.plan).sheetIdOffset, QPointF(6, -4));
         QVERIFY(find(f.plan).idOffset.isNull());
         Plan copy(&f.library);
         QVERIFY(copy.fromJson(f.plan.toJson()));
-        QCOMPARE(find(copy).sheetIdOffset, QPointF(300, -200));
+        QCOMPARE(find(copy).sheetIdOffset, QPointF(6, -4));
+        // An older file's, in the plan's mm at the sheet's scale then, read as the paper's.
+        QJsonObject old = f.plan.toJson();
+        old.remove("sheetLabelUnits");
+        int scale = 0;
+        f.plan.sheetTransform(QRectF(0, 0, 400, 277), 1, &scale);
+        QVERIFY(copy.fromJson(old));
+        QCOMPARE(find(copy).sheetIdOffset, QPointF(6, -4) / scale);
         // The sheet draws it there, the plan view where it was.
         QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
         QPainter painter(&scratch);
@@ -1723,6 +1730,7 @@ private slots:
                 if (l.uuid == uuid && l.part == "id") return l.rect;
             return QRectF();
         };
+        // 6 mm right and 4 mm down the paper, at 3 pixels a millimetre, whatever the plan's scale.
         QCOMPARE(idBox(onSheet).center() - idBox(onPlan).center(), QPointF(18, 12));
         f.plan.select(uuid);
         f.plan.resetLabels();

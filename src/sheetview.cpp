@@ -171,6 +171,12 @@ void SheetView::moveBlockBy(double dx, double dy) {
                       kind());
 }
 
+QPointF SheetView::toPaper(double x, double y) const {
+    double dpmm = 1;
+    content(&dpmm);
+    return QPointF(x / dpmm, -y / dpmm);
+}
+
 QPointF SheetView::toPlan(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);

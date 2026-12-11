@@ -492,6 +492,7 @@ PlanStyle sheetStyle(double dpmm, bool small) {
     style.showSelection = false;
     style.grid = QColor(232, 232, 232);
     style.sheet = true;
+    style.dpmm = dpmm;
     style.solidSymbols = true;
     style.patchTags = true;
     return style;
@@ -504,7 +505,13 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             labels->append({uuid, QString::fromLatin1(part), rect});
     };
     // A label moved off its place in plan millimetres, in device pixels.
-    auto shift = [&t](const QPointF &mm) { return mm.isNull() ? QPointF() : t.map(mm) - t.map(QPointF()); };
+    // A moved label's offset: plan millimetres on screen, the paper's on the sheet
+    // (so a zoom keeps it by what it belongs to); +y is up, upstage.
+    auto shift = [&t, &style](const QPointF &mm) {
+        if (mm.isNull())
+            return QPointF();
+        return style.sheet ? QPointF(mm.x() * style.dpmm, -mm.y() * style.dpmm) : t.map(mm) - t.map(QPointF());
+    };
     // A thin line back to what a moved label belongs to.
     auto leader = [&painter, &style](const QPointF &from, const QRectF &to) {
         const QPointF c = to.center();

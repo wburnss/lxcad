@@ -30,7 +30,8 @@ struct PlanStyle {
     bool showSelection = true;
     bool showPatch = true;
     bool showIds = true;
-    bool sheet = false;    // the printed sheet: its labels have offsets of their own
+    bool sheet = false;    // the printed sheet: its labels have offsets of their own, in paper mm
+    double dpmm = 1;       // on the sheet: device pixels a millimetre of paper
     // As Capture prints: symbols filled with their full color, black outlined,
     // and the patch in a tag of that color against the symbol.
     bool solidSymbols = false;
