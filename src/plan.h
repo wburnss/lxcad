@@ -289,8 +289,14 @@ public:
     // Tipped off the vertical (tilted, rolled, or on a truss turned so): the
     // plan then draws it as it is seen from above, not by its flat symbol.
     static bool isTipped(const Fixture &f);
+    // One tube of a truss as a view shows it: its line, how thick, how near the eye.
+    struct TubeLine {
+        QLineF line;
+        double diameter;
+        double height;
+    };
     static QList<QPolygonF> pipeOutline(const Pipe &p, const QString &view, QList<QLineF> *lines = nullptr,
-                                        double *depth = nullptr);
+                                        double *depth = nullptr, QList<TubeLine> *tubes = nullptr);
     // The heights a pipe's fixtures hang at, one a rail (a pipe, or a truss's lowest chords).
     QList<double> railsOf(const QString &uuid) const;
     // One fixture or pipe for the 3D view. `revision` is only there so a
@@ -439,7 +445,6 @@ public:
     // Where the plan goes on the sheet's `page` (inside its margins): the
     // drawing's frame, plan mm to device pixels, and the scale (1:scale).
     // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
-    void paintRulers(QPainter &painter, const QTransform &t, const QRectF &drawing, double dpmm, int scale) const;
     QTransform sheetTransform(const QRectF &page, double dpmm, int *scale = nullptr, QRectF *drawing = nullptr) const;
     // The fixture report after the sheet: a table of every fixture shown, its
     // ID, type, mode, patch, position and layer, as many pages as it takes.

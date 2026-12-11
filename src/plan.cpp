@@ -3289,7 +3289,8 @@ QList<double> Plan::railsOf(const QString &uuid) const {
     return out;
 }
 
-QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLineF> *lines, double *depth) {
+QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLineF> *lines, double *depth,
+                                    QList<TubeLine> *tubes) {
     const bool top = view == QLatin1String("top"), side = view == QLatin1String("side");
     auto project = [&](const QVector3D &v) {
         return top ? QPointF(v.x(), v.y()) : side ? QPointF(v.y(), v.z()) : QPointF(v.x(), v.z());
@@ -3321,13 +3322,16 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
         far += -double(QVector3D::dotProduct(at(len / 2, 0, 0), toward));
         ++counted;
         // Every tube of it, as the 3D view builds it (bottom chords at z 0 there), cut by its mitre.
-        if (!truss || !lines || truss->shape == TrussModel::Tube)
+        if (!truss || (!lines && !tubes) || truss->shape == TrussModel::Tube)
             return;
         for (const TrussModel::Bar &bar : TrussModel::clipped(truss->bars(len, parts.isEmpty() ? QList<double>{len} : parts, plate),
                                                               clipAt, clipSlope)) {
-            const QLineF line(project(at(bar.a.x(), bar.a.y(), bar.a.z() - h / 2)), project(at(bar.b.x(), bar.b.y(), bar.b.z() - h / 2)));
-            if (line.length() > 1)
+            const QVector3D a3 = at(bar.a.x(), bar.a.y(), bar.a.z() - h / 2), b3 = at(bar.b.x(), bar.b.y(), bar.b.z() - h / 2);
+            const QLineF line(project(a3), project(b3));
+            if (line.length() > 1 && lines)
                 lines->append(line);
+            if (tubes)
+                tubes->append({line, bar.diameter, double(QVector3D::dotProduct((a3 + b3) / 2, toward))});
         }
     };
     if (p.isCorner()) {

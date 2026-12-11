@@ -22,50 +22,7 @@
 
 namespace {
 double sidebarMm(const QString &paper) { return paper == QLatin1String("A4") ? 64 : 80; }
-
-// Black and white blocks a metre (or a step) each, from `from` along `dir`
-// (a unit vector on the page), `count` of them, each `step` m long, `size`
-// device pixels on paper; labels beside each joint.
-void paintBar(QPainter &painter, const QPointF &from, const QPointF &dir, int count, double step, double pxPerMetre,
-              double thick, double dpmm, double firstMetre, bool labelsAcross) {
-    const QPointF normal(-dir.y(), dir.x());
-    QFont font = painter.font();
-    font.setPixelSize(int(2.2 * dpmm));
-    font.setBold(false);
-    painter.setFont(font);
-    for (int i = 0; i < count; ++i) {
-        const QPointF a = from + dir * (i * step * pxPerMetre), b = from + dir * ((i + 1) * step * pxPerMetre);
-        QPolygonF block{a - normal * (thick / 2), b - normal * (thick / 2), b + normal * (thick / 2), a + normal * (thick / 2)};
-        painter.setPen(QPen(Qt::black, 0.15 * dpmm));
-        painter.setBrush(i % 2 ? QColor(Qt::white) : QColor(Qt::black));
-        painter.drawPolygon(block);
-    }
-    painter.setPen(Qt::black);
-    for (int i = 0; i <= count; ++i) {
-        const QPointF at = from + dir * (i * step * pxPerMetre);
-        const QString text = QLocale().toString(firstMetre + i * step, 'g', 4) + QStringLiteral(" m");
-        if (labelsAcross) // beside a bar that goes up the page
-            painter.drawText(QRectF(at.x() + thick, at.y() - 2 * dpmm, 14 * dpmm, 4 * dpmm), Qt::AlignLeft | Qt::AlignVCenter, text);
-        else
-            painter.drawText(QRectF(at.x() - 8 * dpmm, at.y() + thick * 0.7, 16 * dpmm, 3.5 * dpmm), Qt::AlignCenter, text);
-    }
-}
 } // namespace
-
-void Plan::paintRulers(QPainter &painter, const QTransform &, const QRectF &drawing, double dpmm, int scale) const {
-    painter.save();
-    painter.setClipRect(drawing);
-    const double pxPerMetre = 1000.0 / scale * dpmm;
-    // A metre is so many paper mm; a step is 1, 2 or 5 m, whatever is at least 8 mm.
-    double step = 1;
-    for (double s : {1.0, 2.0, 5.0, 10.0})
-        if (s * pxPerMetre >= 8 * dpmm) { step = s; break; }
-    // The scale, at the bottom left: about a quarter of the drawing's width.
-    const int count = std::max(2, int(drawing.width() * 0.25 / (step * pxPerMetre)));
-    paintBar(painter, QPointF(drawing.left() + 8 * dpmm, drawing.bottom() - 9 * dpmm), QPointF(1, 0), count, step, pxPerMetre,
-             1.6 * dpmm, dpmm, 0, false);
-    painter.restore();
-}
 
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut) const {
     const double sidebar = sidebarMm(m_paper) * dpmm;
@@ -97,7 +54,6 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
 
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
     PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm));
-    paintRulers(painter, t, drawing, dpmm, scale);
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
