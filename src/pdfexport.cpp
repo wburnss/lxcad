@@ -2,6 +2,8 @@
 
 #include <QDate>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
 #include <QFontMetricsF>
 #include <QLocale>
 #include <QMap>
@@ -22,11 +24,15 @@
 
 namespace {
 double sidebarMm(const QString &paper) { return paper == QLatin1String("A4") ? 64 : 80; }
+// On the plan it is smaller: narrower, its text this much smaller.
+double insetMm(const QString &paper) { return paper == QLatin1String("A4") ? 48 : 58; }
+constexpr double kInsetScale = 0.72;
 } // namespace
 
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut) const {
-    const double sidebar = sidebarMm(m_paper) * dpmm;
-    const QRectF drawing(page.left(), page.top(), page.width() - sidebar - 6 * dpmm, page.height());
+    // Beside the title block, or the whole sheet when the block is on it.
+    const double sidebar = m_blockOnPlan ? 0 : sidebarMm(m_paper) * dpmm + 6 * dpmm;
+    const QRectF drawing(page.left(), page.top(), page.width() - sidebar, page.height());
     // The largest standard scale the whole plan fits at, or the part of it chosen.
     const QRectF extent = m_sheetArea.isValid() ? m_sheetArea : this->extent().adjusted(-1000, -1500, 1000, 1500);
     int scale = 500;
@@ -43,14 +49,32 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
     return PlanRenderer::transform(drawing, extent.center(), 1000.0 / scale * dpmm);
 }
 
+QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut) const {
+    int scale = 100;
+    QRectF drawing;
+    sheetTransform(page, dpmm, &scale, &drawing);
+    if (!m_blockOnPlan) {
+        if (roomOut)
+            *roomOut = page.height();
+        return QRectF(drawing.right() + 6 * dpmm, page.top(), sidebarMm(m_paper) * dpmm, page.height());
+    }
+    // As tall as what is in it, where it was put in the room left.
+    QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&scratch);
+    const double w = insetMm(m_paper) * dpmm, room = drawing.height() - 4 * dpmm;
+    const double h = std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale, scale, false, nullptr));
+    if (roomOut)
+        *roomOut = room;
+    const double x = drawing.left() + 2 * dpmm + m_blockPlace.x() * std::max(0.0, drawing.width() - w - 4 * dpmm);
+    const double y = drawing.top() + 2 * dpmm + m_blockPlace.y() * std::max(0.0, drawing.height() - h - 4 * dpmm);
+    return QRectF(x, y, w, h);
+}
+
 void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<QPair<QString, QRectF>> *legendBoxes) const {
     painter.save();
-    // The title block is narrower on the smaller sheet.
-    const double sidebar = sidebarMm(m_paper) * dpmm;
     int scale = 100;
     QRectF drawing;
     const QTransform t = sheetTransform(page, dpmm, &scale, &drawing);
-    const QRectF block(drawing.right() + 6 * dpmm, page.top(), sidebar, page.height());
 
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
     PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")));
@@ -58,26 +82,47 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
 
-    // Title block, as tall as what is in it.
-    double y = block.top() + 6 * dpmm;
-    const double x = block.left() + 5 * dpmm, w = block.width() - 10 * dpmm;
+    double room = 0;
+    const QRectF block = sheetBlock(page, dpmm, &room);
+    const double k = m_blockOnPlan ? kInsetScale : 1;
+    if (m_blockOnPlan) {
+        // Over the plan: on white, so the plan under it doesn't show through.
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Qt::white);
+        painter.drawRect(block);
+    }
+    const double h = titleBlock(painter, block.topLeft(), block.width(), room, dpmm, k, scale, true, legendBoxes);
+    painter.setPen(QPen(Qt::black, 0.35 * dpmm));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(QRectF(block.left(), block.top(), block.width(), std::min(block.height(), h)));
+    painter.restore();
+}
+
+double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,
+                        bool draw, QList<QPair<QString, QRectF>> *legendBoxes) const {
+    painter.save();
+    // The same type whatever it is measured or drawn on.
+    painter.setFont(QGuiApplication::font());
+    const double mm = dpmm * k; // a millimetre of its text and spacing
+    double y = at.y() + 6 * mm;
+    const double x = at.x() + 5 * mm, w = width - 10 * mm, bottom = at.y() + room;
     auto write = [&](const QString &text, double sizeMm, bool bold, const QColor &color = Qt::black) {
         QFont font = painter.font();
-        font.setPixelSize(int(sizeMm * dpmm));
+        font.setPixelSize(std::max(1, int(sizeMm * mm)));
         font.setBold(bold);
         painter.setFont(font);
         painter.setPen(color);
         const QRectF r = painter.boundingRect(QRectF(x, y, w, 1e6), Qt::TextWordWrap, text);
-        painter.drawText(QRectF(x, y, w, r.height()), Qt::TextWordWrap, text);
-        y += r.height() + sizeMm * dpmm * 0.4;
+        if (draw)
+            painter.drawText(QRectF(x, y, w, r.height()), Qt::TextWordWrap, text);
+        y += r.height() + sizeMm * mm * 0.4;
     };
     write(m_title.isEmpty() ? displayName() : m_title, 7, true);
     if (!m_venue.isEmpty())
         write(m_venue, 4.2, false);
     write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
     write(tr("Scale 1:%1 on %2").arg(scale).arg(m_paper), 3.2, false, Qt::darkGray);
-    y += 4 * dpmm;
-
+    y += 4 * mm;
 
     // One entry per fixture type and mode, its name on as many lines as it takes.
     // Fixtures of one type in different colors get a line each, drawn in their color.
@@ -94,17 +139,18 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
             it = legend.insert(key, {t, t ? t->label() : typeLabel(f.type), f.mode, footprint(f), 0, QColor(color)});
         ++it->count;
     }
-    const double tx = x + 17 * dpmm, tw = w - 17 * dpmm;
+    const double tx = x + 17 * mm, tw = w - 17 * mm;
+    int listed = 0;
     for (const QString &key : legendKeys()) {
         if (!legend.contains(key))
             continue;
         const Entry &e = legend[key];
         QFont name = painter.font();
-        name.setPixelSize(int(3.2 * dpmm));
+        name.setPixelSize(std::max(1, int(3.2 * mm)));
         name.setBold(true);
         QFont small = name;
         small.setBold(false);
-        small.setPixelSize(int(2.7 * dpmm));
+        small.setPixelSize(std::max(1, int(2.7 * mm)));
         const QString title = QStringLiteral("%1 × %2").arg(e.count).arg(e.label);
         QString detail = tr("%1, %Ln channels", "", e.footprint).arg(e.mode);
         if (e.type && e.type->beamAngle > 0)
@@ -113,31 +159,31 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
         const QRectF titleBox = painter.boundingRect(QRectF(tx, y, tw, 1e6), Qt::TextWordWrap, title);
         painter.setFont(small);
         const QRectF detailBox = painter.boundingRect(QRectF(tx, y, tw, 1e6), Qt::TextWordWrap, detail);
-        const double height = std::max(14 * dpmm, titleBox.height() + detailBox.height() + 3 * dpmm);
-        if (y + height > block.bottom() - 8 * dpmm) {
-            write(tr("and %Ln more types, in the report", "", int(legend.size())), 2.7, false, Qt::darkGray);
+        const double height = std::max(14 * mm, titleBox.height() + detailBox.height() + 3 * mm);
+        if (y + height > bottom - 8 * mm) {
+            write(tr("and %Ln more types, in the report", "", int(legend.size()) - listed), 2.7, false, Qt::darkGray);
             break;
         }
-        const double symbolPxPerMeter = e.type ? std::min(11 * dpmm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * dpmm)
-                                               : 30 * dpmm;
-        PlanRenderer::paintSymbol(painter, e.type, QPointF(x + 7 * dpmm, y + 7 * dpmm), symbolPxPerMeter, 0,
-                                  e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black),
-                                  (m_paper == QLatin1String("A4") ? 0.12 : 0.18) * dpmm);
-        painter.setFont(name);
-        painter.setPen(Qt::black);
-        painter.drawText(QRectF(tx, y, tw, titleBox.height()), Qt::TextWordWrap, title);
-        painter.setFont(small);
-        painter.setPen(Qt::darkGray);
-        painter.drawText(QRectF(tx, y + titleBox.height() + 0.5 * dpmm, tw, detailBox.height()), Qt::TextWordWrap, detail);
+        if (draw) {
+            const double symbolPxPerMeter = e.type ? std::min(11 * mm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * mm)
+                                                   : 30 * mm;
+            PlanRenderer::paintSymbol(painter, e.type, QPointF(x + 7 * mm, y + 7 * mm), symbolPxPerMeter, 0,
+                                      e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black),
+                                      (m_paper == QLatin1String("A4") ? 0.12 : 0.18) * dpmm);
+            painter.setFont(name);
+            painter.setPen(Qt::black);
+            painter.drawText(QRectF(tx, y, tw, titleBox.height()), Qt::TextWordWrap, title);
+            painter.setFont(small);
+            painter.setPen(Qt::darkGray);
+            painter.drawText(QRectF(tx, y + titleBox.height() + 0.5 * mm, tw, detailBox.height()), Qt::TextWordWrap, detail);
+        }
         if (legendBoxes)
             legendBoxes->append({key, QRectF(x, y, w, height)});
         y += height;
+        ++listed;
     }
-
-    painter.setPen(QPen(Qt::black, 0.35 * dpmm));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawRect(QRectF(block.left(), block.top(), block.width(), std::min(block.height(), y - block.top() + 3 * dpmm)));
     painter.restore();
+    return y - at.y() + 3 * mm;
 }
 
 namespace {

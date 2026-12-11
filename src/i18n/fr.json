@@ -437,5 +437,7 @@
   "Stand: EX 50 tube on a %1 round base · its top 1.25 to 2.5 m above it": "Pied : tube EX 50 sur embase ronde %1 · sommet de 1,25 à 2,5 m au-dessus",
   "On %1 · Z sets its top, 1.25 to 2.5 m above what it stands on": "Sur %1 · Z règle son sommet, de 1,25 à 2,5 m au-dessus de ce sur quoi il est posé",
   "Fixtures and stands put on the floor over it stand on its top": "Les projecteurs et pieds posés au sol par-dessus se mettent sur son dessus",
-  "Stage": "Scène"
+  "Stage": "Scène",
+  "Title block on the plan": "Cartouche sur le plan",
+  "The plan takes the whole sheet, a smaller title block over it: drag it where it is out of the way": "Le plan prend toute la feuille, un cartouche plus petit par-dessus : fais-le glisser là où il ne gêne pas"
 }

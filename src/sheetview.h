@@ -34,6 +34,10 @@ public:
     // The legend entry in the title block there (its key), or nothing.
     Q_INVOKABLE QString legendAt(double x, double y) const;
     Q_INVOKABLE QPointF toPlan(double x, double y) const;
+    // On the plan's page, the title block when it is on the plan: whether
+    // (x, y) is on it, and moving it by (dx, dy) pixels.
+    Q_INVOKABLE bool blockAt(double x, double y) const;
+    Q_INVOKABLE void moveBlockBy(double dx, double dy);
     // On the 3D page, its camera: turned about the rig by a drag of (dx, dy)
     // pixels, moved sideways with it, or brought nearer (factor < 1).
     Q_INVOKABLE void orbitSketch(double dx, double dy);

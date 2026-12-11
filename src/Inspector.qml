@@ -78,7 +78,27 @@ Rectangle {
     }
 
     Flickable {
+        id: flick
         anchors.fill: parent
+        // A field given the focus (Tab, a click) is scrolled into view.
+        Connections {
+            target: win
+            function onActiveFocusItemChanged() {
+                const item = win.activeFocusItem
+                let up = item
+                while (up && up !== flick.contentItem)
+                    up = up.parent
+                if (!up)
+                    return
+                const top = item.mapToItem(flick.contentItem, 0, 0).y
+                if (top < flick.contentY)
+                    flick.contentY = Math.max(0, top - 8)
+                else if (top + item.height > flick.contentY + flick.height)
+                    flick.contentY = Math.min(flick.contentHeight - flick.height, top + item.height - flick.height + 8)
+            }
+        }
+        // Still while a number field has the focus: the wheel turns its number.
+        interactive: !(win.activeFocusItem && win.activeFocusItem.numberField === true)
         contentHeight: column.implicitHeight + 24
         clip: true
         ScrollBar.vertical: ScrollBar {}

@@ -388,6 +388,39 @@ private slots:
         QCOMPARE(f.plan.fixtures().last().z, 0.0);
     }
 
+    void titleBlockGoesOnThePlan() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
+        const QRectF page(0, 0, 400, 277);
+        QRectF beside;
+        f.plan.sheetTransform(page, 1, nullptr, &beside);
+        QVERIFY(beside.width() < page.width() - 80);
+        QVERIFY(f.plan.sheetBlock(page, 1).left() > beside.right());
+        // On the plan: the drawing takes the whole sheet, the block smaller, in a corner.
+        f.plan.setBlockOnPlan(true);
+        QRectF drawing;
+        f.plan.sheetTransform(page, 1, nullptr, &drawing);
+        QCOMPARE(drawing, page);
+        const QRectF block = f.plan.sheetBlock(page, 1);
+        QVERIFY(block.width() < 80);
+        QVERIFY(drawing.contains(block));
+        QVERIFY(block.bottom() > page.bottom() - 5 && block.right() > page.right() - 5);
+        // Moved to the top left, kept there, and through a save.
+        f.plan.beginBlockMove();
+        f.plan.moveBlock(QPointF(-1, 0));
+        f.plan.endBlockMove();
+        const QRectF moved = f.plan.sheetBlock(page, 1);
+        QVERIFY(moved.left() < 5 && moved.top() < 5);
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QVERIFY(copy.blockOnPlan());
+        QCOMPARE(copy.blockPlace(), QPointF(0, 0));
+        // One undo step back to the corner it was in.
+        f.plan.undo();
+        QCOMPARE(f.plan.blockPlace(), QPointF(1, 1));
+    }
+
     void stagesRaiseWhatStandsOnThem() {
         Fixture_ f;
         const QString deck = f.plan.addShape("box", -2000, -1000, 2000, 1000);
@@ -2313,8 +2346,27 @@ private slots:
             const QPointF was = backend.plan()->fixtures().first().pos;
             QTest::keyClick(window, Qt::Key_Right);
             QCOMPARE(backend.plan()->fixtures().first().pos, was);
+            // Up turns its number up a centimetre; two fingers on the trackpad too.
+            QTest::keyClick(window, Qt::Key_Up);
+            // From the centimetre it shows.
+            const int shown = qRound(was.x() / 10) * 10;
+            QTRY_COMPARE(qRound(backend.plan()->fixtures().first().pos.x()), shown + 10);
+            {
+                // Scrolled into view when it took the focus, it is under the pointer.
+                const QPointF at = field->mapToScene(QPointF(field->width() / 2, field->height() / 2));
+                QVERIFY(QRectF(QPointF(), window->size()).contains(at));
+                QWheelEvent wheel(at, window->mapToGlobal(at.toPoint()), QPoint(0, 28), QPoint(0, 0), Qt::NoButton, Qt::NoModifier,
+                                  Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(window, &wheel);
+            }
+            QTRY_COMPARE(qRound(backend.plan()->fixtures().first().pos.x()), shown + 30);
+            // Each a step undone on its own, once out of the field.
             QTest::keyClick(window, Qt::Key_Return);
             QTRY_VERIFY(!field->hasActiveFocus());
+            QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(qRound(backend.plan()->fixtures().first().pos.x()), shown + 10);
+            QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+            QTRY_COMPARE(backend.plan()->fixtures().first().pos, was);
             QTest::keyClick(window, Qt::Key_Right);
             QTRY_COMPARE(backend.plan()->fixtures().first().pos.x(), was.x() + 100);
             QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);

@@ -210,6 +210,9 @@ class Plan : public QObject {
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
     Q_PROPERTY(QString venue READ venue WRITE setVenue NOTIFY changed)
     Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
+    // The title block on the plan, smaller, where it is put (the drawing then
+    // takes the whole sheet), instead of beside it.
+    Q_PROPERTY(bool blockOnPlan READ blockOnPlan WRITE setBlockOnPlan NOTIFY changed)
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
     Q_PROPERTY(QString displayName READ displayName NOTIFY filePathChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
@@ -235,6 +238,8 @@ public:
     void setVenue(const QString &venue);
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
+    bool blockOnPlan() const { return m_blockOnPlan; }
+    void setBlockOnPlan(bool on);
     void setPaper(const QString &paper);
     // Its size in millimetres, landscape.
     QSizeF paperSize() const;
@@ -498,6 +503,16 @@ public:
     // The part of the plan the sheet shows, corner to corner in plan mm, at the
     // largest scale it fits at; none (a zero size) shows it all.
     Q_INVOKABLE void setSheetArea(double x1, double y1, double x2, double y2);
+    // Where the title block is on the plan: its share of the room left
+    // across and down (0 0 the top left corner, 1 1 the bottom right).
+    QPointF blockPlace() const { return m_blockPlace; }
+    // Moving it by hand: one undo step from begin to end.
+    Q_INVOKABLE void beginBlockMove();
+    void moveBlock(const QPointF &place);
+    Q_INVOKABLE void endBlockMove();
+    // The title block's frame on the sheet's `page`.
+    // `room` gets the height it may take.
+    QRectF sheetBlock(const QRectF &page, double dpmm, double *room = nullptr) const;
     Q_INVOKABLE bool hasSheetArea() const { return m_sheetArea.isValid(); }
     // Moves the whole plan so (x, y) becomes its 0: the middle of the stage, say.
     Q_INVOKABLE void setOrigin(double x, double y);
@@ -603,6 +618,12 @@ private:
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QRectF m_sheetArea;
+    bool m_blockOnPlan = false;
+    QPointF m_blockPlace{1, 1};
+    // Writes the title block from `at`, `width` wide and at most `room` high,
+    // `k` times the usual size; draws it only when `draw`. Its height.
+    double titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,
+                      bool draw, QList<QPair<QString, QRectF>> *legend) const;
     // The selection as clicks (and Shift+clicks) made it, in their order; while
     // it is still the selection, numbering and patching follow that order.
     QStringList m_clicked;

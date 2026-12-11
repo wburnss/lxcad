@@ -492,6 +492,32 @@ void Plan::setPaper(const QString &paper) {
     commit();
 }
 
+void Plan::setBlockOnPlan(bool on) {
+    if (on == m_blockOnPlan)
+        return;
+    checkpoint();
+    m_blockOnPlan = on;
+    commit();
+}
+
+void Plan::beginBlockMove() {
+    checkpoint();
+}
+
+void Plan::moveBlock(const QPointF &place) {
+    const QPointF p(std::clamp(place.x(), 0.0, 1.0), std::clamp(place.y(), 0.0, 1.0));
+    if (p == m_blockPlace)
+        return;
+    m_blockPlace = p;
+    commit();
+}
+
+void Plan::endBlockMove() {
+    if (!m_undo.isEmpty() && QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == m_undo.last())
+        m_undo.removeLast();
+    commit();
+}
+
 void Plan::setSketchCamera(const QVector3D &eye, const QVector3D &look) {
     const QVector3D l = look.length() > 1e-6f ? look.normalized() : QVector3D();
     if (eye == m_sketchEye && l == m_sketchLook)
@@ -3220,6 +3246,7 @@ QJsonObject Plan::toJson() const {
              m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
         {QStringLiteral("sheetArea"), !m_sheetArea.isValid() ? QJsonValue() : QJsonValue(QJsonArray{
              m_sheetArea.x(), m_sheetArea.y(), m_sheetArea.width(), m_sheetArea.height()})},
+        {QStringLiteral("blockOnPlan"), m_blockOnPlan ? QJsonValue(QJsonArray{m_blockPlace.x(), m_blockPlace.y()}) : QJsonValue()},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
@@ -3264,6 +3291,10 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_sheetArea = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
         if (!m_sheetArea.isValid())
             m_sheetArea = QRectF();
+        const QJsonArray block = json.value(QStringLiteral("blockOnPlan")).toArray();
+        m_blockOnPlan = block.size() == 2;
+        m_blockPlace = m_blockOnPlan ? QPointF(std::clamp(block[0].toDouble(), 0.0, 1.0), std::clamp(block[1].toDouble(), 0.0, 1.0))
+                                     : QPointF(1, 1);
     }
     m_pipes.clear();
     m_fixtures.clear();
@@ -3298,6 +3329,8 @@ void Plan::clear() {
     m_title.clear();
     m_venue.clear();
     m_paper = QStringLiteral("A3");
+    m_blockOnPlan = false;
+    m_blockPlace = QPointF(1, 1);
     m_pipes.clear();
     m_fixtures.clear();
     m_tapes.clear();

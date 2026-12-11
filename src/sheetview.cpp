@@ -125,6 +125,29 @@ QString SheetView::legendAt(double x, double y) const {
     return {};
 }
 
+bool SheetView::blockAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (m_page != 0 || page.isEmpty() || !m_plan->blockOnPlan())
+        return false;
+    return m_plan->sheetBlock(page, dpmm).contains(QPointF(x, y));
+}
+
+void SheetView::moveBlockBy(double dx, double dy) {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (page.isEmpty() || !m_plan->blockOnPlan())
+        return;
+    QRectF drawing;
+    m_plan->sheetTransform(page, dpmm, nullptr, &drawing);
+    const QRectF block = m_plan->sheetBlock(page, dpmm);
+    // Its share of the room left, as sheetBlock places it.
+    const double roomX = drawing.width() - block.width() - 4 * dpmm, roomY = drawing.height() - block.height() - 4 * dpmm;
+    const QPointF place = m_plan->blockPlace();
+    m_plan->moveBlock(QPointF(roomX > 0 ? (block.left() + dx - drawing.left() - 2 * dpmm) / roomX : place.x(),
+                              roomY > 0 ? (block.top() + dy - drawing.top() - 2 * dpmm) / roomY : place.y()));
+}
+
 QPointF SheetView::toPlan(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);

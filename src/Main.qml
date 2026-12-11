@@ -982,7 +982,7 @@ ApplicationWindow {
                             id: sheetView
                             objectName: "sheetView"
                             anchors.fill: parent
-                            anchors.topMargin: 44
+                            anchors.topMargin: sheetOptions.y + sheetOptions.height + 6
                             clip: true
                             plan: backend.plan
                             // Wheel to zoom, drag to move around, double click to see it whole.
@@ -1010,6 +1010,7 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 property bool labelDragging: false
+                                property bool blockDragging: false
                                 property bool picked: false
                                 property point pressedAt
                                 // Zoom to an area: the band dragged out, in this view's pixels.
@@ -1020,7 +1021,9 @@ ApplicationWindow {
                                 property point pressPlan
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                 cursorShape: turning ? Qt.ClosedHandCursor : sheetView.page === 1 ? Qt.OpenHandCursor
-                                           : labelDragging ? Qt.ClosedHandCursor
+                                           : labelDragging || blockDragging ? Qt.ClosedHandCursor
+                                           : (sheetView.page === 0 && containsMouse && plan.revision >= 0 && sheetView.blockAt(mouseX, mouseY))
+                                             ? Qt.OpenHandCursor
                                            : (sheetView.page === 0 && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
                                              ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 onPressed: (mouse) => {
@@ -1056,6 +1059,12 @@ ApplicationWindow {
                                         frameBand = Qt.rect(mouse.x, mouse.y, 0, 0)
                                         return
                                     }
+                                    // The title block on the plan: dragged where it is out of the way.
+                                    if (sheetView.page === 0 && mouse.button === Qt.LeftButton && sheetView.blockAt(mouse.x, mouse.y)) {
+                                        plan.beginBlockMove()
+                                        blockDragging = true
+                                        return
+                                    }
                                     const label = sheetView.labelAt(mouse.x, mouse.y)
                                     const additive = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
                                     if (label.uuid !== undefined && additive) {
@@ -1085,6 +1094,11 @@ ApplicationWindow {
                                                             Math.abs(mouse.x - pressedAt.x), Math.abs(mouse.y - pressedAt.y))
                                         return
                                     }
+                                    if (blockDragging) {
+                                        sheetView.moveBlockBy(mouse.x - last.x, mouse.y - last.y)
+                                        last = Qt.point(mouse.x, mouse.y)
+                                        return
+                                    }
                                     if (labelDragging) {
                                         const p = sheetView.toPlan(mouse.x, mouse.y)
                                         plan.moveLabelBy(p.x - pressPlan.x, p.y - pressPlan.y)
@@ -1107,6 +1121,11 @@ ApplicationWindow {
                                     }
                                     if (labelDragging) plan.endLabelMove()
                                     if (turning) plan.endSketchMove()
+                                    if (blockDragging) {
+                                        plan.endBlockMove()
+                                        blockDragging = false
+                                        return
+                                    }
                                     // A click (not a drag) on the plan's page: the fixture or pipe under it, or nothing.
                                     if (!labelDragging && !turning && !picked && sheetView.page === 0 && mouse.button === Qt.LeftButton
                                             && Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < 4) {
@@ -1212,66 +1231,17 @@ ApplicationWindow {
                                 onClicked: sheetView.page = sheetView.page + 1
                             }
                         }
-                        // On the plan's page: print only part of the plan, bigger; or all of it again.
-                        Row {
-                            objectName: "sheetZoom"
-                            anchors.top: parent.top
-                            anchors.right: sheetButtons.left
-                            anchors.margins: 10
-                            spacing: 6
-                            visible: sheetView.page === 0
-                            Button {
-                                id: zoomArea
-                                objectName: "zoomArea"
-                                text: qsTr("Zoom to an area")
-                                checkable: true
-                                highlighted: checked
-                                flat: !checked
-                                focusPolicy: Qt.NoFocus
-                                font.pixelSize: 12
-                                implicitHeight: 36
-                                topInset: 0
-                                bottomInset: 0
-                                Material.roundedScale: theme.radius
-                                Material.foreground: checked ? theme.accentForeground : theme.foreground
-                                ToolTip.visible: hovered
-                                ToolTip.text: qsTr("Drag a box round the part of the plan to print, at the largest scale it fits")
-                                ToolTip.delay: 600
-                            }
-                            Button {
-                                objectName: "wholePlan"
-                                visible: plan.revision >= 0 && plan.hasSheetArea()
-                                text: qsTr("Whole plan")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                font.pixelSize: 12
-                                implicitHeight: 36
-                                topInset: 0
-                                bottomInset: 0
-                                onClicked: plan.setSheetArea(0, 0, 0, 0)
-                            }
-                        }
-                        // On the 3D page: back to the view from the house, once one was taken from the 3D view.
-                        Button {
-                            objectName: "sketchHouse"
-                            anchors.top: parent.top
-                            anchors.right: sheetButtons.left
-                            anchors.margins: 10
-                            visible: sheetView.page === 1 && plan.revision >= 0 && plan.hasSketchCamera()
-                            text: qsTr("From the house")
-                            flat: true
-                            focusPolicy: Qt.NoFocus
-                            font.pixelSize: 12
-                            implicitHeight: 36
-                            topInset: 0
-                            bottomInset: 0
-                            onClicked: plan.setSketchCamera(Qt.vector3d(0, 0, 0), Qt.vector3d(0, 0, 0))
-                        }
-                        Row {
-                            id: sheetButtons
-                            anchors.top: parent.top
+                        // Under the pages: the paper, and what the page shown can do, on as
+                        // many lines as the pane's width takes.
+                        Flow {
+                            id: sheetOptions
+                            objectName: "sheetOptions"
+                            anchors.top: sheetButtons.bottom
+                            anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.margins: 10
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            anchors.topMargin: 4
                             spacing: 6
                             Repeater {
                                 model: ["A3", "A4"]
@@ -1293,6 +1263,76 @@ ApplicationWindow {
                                     onClicked: plan.paper = modelData
                                 }
                             }
+                            Button {
+                                objectName: "blockOnPlan"
+                                visible: sheetView.page === 0
+                                text: qsTr("Title block on the plan")
+                                checkable: true
+                                checked: plan.blockOnPlan
+                                highlighted: checked
+                                flat: !checked
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: checked ? theme.accentForeground : theme.foreground
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("The plan takes the whole sheet, a smaller title block over it: drag it where it is out of the way")
+                                ToolTip.delay: 600
+                                onClicked: plan.blockOnPlan = checked
+                            }
+                            Button {
+                                id: zoomArea
+                                visible: sheetView.page === 0
+                                objectName: "zoomArea"
+                                text: qsTr("Zoom to an area")
+                                checkable: true
+                                highlighted: checked
+                                flat: !checked
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: checked ? theme.accentForeground : theme.foreground
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Drag a box round the part of the plan to print, at the largest scale it fits")
+                                ToolTip.delay: 600
+                            }
+                            Button {
+                                objectName: "wholePlan"
+                                visible: sheetView.page === 0 && plan.revision >= 0 && plan.hasSheetArea()
+                                text: qsTr("Whole plan")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: plan.setSheetArea(0, 0, 0, 0)
+                            }
+                            Button {
+                                objectName: "sketchHouse"
+                                visible: sheetView.page === 1 && plan.revision >= 0 && plan.hasSketchCamera()
+                                text: qsTr("From the house")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: plan.setSketchCamera(Qt.vector3d(0, 0, 0), Qt.vector3d(0, 0, 0))
+                            }
+                        }
+                        Row {
+                            id: sheetButtons
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 10
+                            spacing: 6
                             Button {
                                 text: qsTr("Export PDF…")
                                 flat: true
