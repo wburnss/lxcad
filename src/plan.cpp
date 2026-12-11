@@ -51,6 +51,26 @@ QPointF rotated(const QPointF &p, const QPointF &around, double degrees) {
     return around + QPointF(d.x() * std::cos(r) - d.y() * std::sin(r), d.x() * std::sin(r) + d.y() * std::cos(r));
 }
 
+void putOffsets(QJsonObject &o, const QHash<QString, QPointF> &offsets) {
+    QJsonObject all;
+    for (auto it = offsets.cbegin(); it != offsets.cend(); ++it)
+        if (!it.value().isNull())
+            all.insert(it.key(), QJsonArray{it.value().x(), it.value().y()});
+    if (!all.isEmpty())
+        o.insert(QStringLiteral("viewOffsets"), all);
+}
+
+QHash<QString, QPointF> getOffsets(const QJsonObject &o) {
+    QHash<QString, QPointF> out;
+    const QJsonObject all = o.value(QStringLiteral("viewOffsets")).toObject();
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        const QJsonArray a = it.value().toArray();
+        if (a.size() == 2)
+            out.insert(it.key(), QPointF(a[0].toDouble(), a[1].toDouble()));
+    }
+    return out;
+}
+
 void putPoint(QJsonObject &o, const char *key, const QPointF &p) {
     if (!p.isNull())
         o.insert(QLatin1String(key), QJsonArray{p.x(), p.y()});
@@ -71,6 +91,7 @@ QJsonObject pipeToJson(const Pipe &p) {
         o.insert(QStringLiteral("labelHidden"), true);
     putPoint(o, "labelOffset", p.labelOffset);
     putPoint(o, "sheetLabelOffset", p.sheetLabelOffset);
+    putOffsets(o, p.viewOffsets);
     if (p.sheetLabelSize != 1)
         o.insert(QLatin1String("sheetLabelSize"), p.sheetLabelSize);
     if (p.roll != 0)
@@ -110,6 +131,7 @@ QJsonObject fixtureToJson(const Fixture &f) {
     putPoint(o, "patchOffset", f.patchOffset);
     putPoint(o, "sheetIdOffset", f.sheetIdOffset);
     putPoint(o, "sheetPatchOffset", f.sheetPatchOffset);
+    putOffsets(o, f.viewOffsets);
     if (f.sheetIdSize != 1)
         o.insert(QLatin1String("sheetIdSize"), f.sheetIdSize);
     if (f.sheetPatchSize != 1)
@@ -197,6 +219,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.labelHidden = o.value(QStringLiteral("labelHidden")).toBool();
     p.labelOffset = getPoint(o, "labelOffset");
     p.sheetLabelOffset = getPoint(o, "sheetLabelOffset");
+    p.viewOffsets = getOffsets(o);
     p.sheetLabelSize = std::clamp(o.value(QLatin1String("sheetLabelSize")).toDouble(1), 0.4, 5.0);
     p.roll = o.value(QStringLiteral("roll")).toDouble();
     p.rise = o.value(QStringLiteral("rise")).toDouble();
@@ -237,6 +260,7 @@ Fixture fixtureFromJson(const QJsonObject &o) {
     f.patchOffset = getPoint(o, "patchOffset");
     f.sheetIdOffset = getPoint(o, "sheetIdOffset");
     f.sheetPatchOffset = getPoint(o, "sheetPatchOffset");
+    f.viewOffsets = getOffsets(o);
     f.sheetIdSize = std::clamp(o.value(QLatin1String("sheetIdSize")).toDouble(1), 0.4, 5.0);
     f.sheetPatchSize = std::clamp(o.value(QLatin1String("sheetPatchSize")).toDouble(1), 0.4, 5.0);
     f.tilt = o.value(QStringLiteral("tilt")).toDouble();
@@ -2871,9 +2895,25 @@ bool Plan::ungroupSelection() {
     return true;
 }
 
-void Plan::beginLabelMove(const QString &uuid, const QString &part, bool sheet) {
+void Plan::beginLabelMove(const QString &uuid, const QString &part, bool sheet, const QString &view) {
     m_labelUuid.clear();
     m_labelSheet = sheet;
+    m_labelView = sheet && (view == QLatin1String("front") || view == QLatin1String("side")) ? view : QString();
+    if (!m_labelView.isEmpty()) {
+        // On an elevation of the sheet: that view's own place for it.
+        const QString key = m_labelView + QLatin1Char(':') + part;
+        for (const Fixture &f : m_fixtures)
+            if (f.uuid == uuid && (part == QLatin1String("id") || part == QLatin1String("patch")))
+                m_labelStart = f.viewOffsets.value(key), m_labelUuid = uuid;
+        for (const Pipe &p : m_pipes)
+            if (p.uuid == uuid && part == QLatin1String("name"))
+                m_labelStart = p.viewOffsets.value(key), m_labelUuid = uuid;
+        if (m_labelUuid.isEmpty())
+            return;
+        m_labelPart = part;
+        checkpoint();
+        return;
+    }
     for (const Fixture &f : m_fixtures)
         if (f.uuid == uuid && (part == QLatin1String("id") || part == QLatin1String("patch")))
             m_labelStart = part == QLatin1String("id") ? (sheet ? f.sheetIdOffset : f.idOffset)
@@ -2892,6 +2932,18 @@ void Plan::moveLabelBy(double dx, double dy) {
     if (m_labelUuid.isEmpty())
         return;
     const QPointF to = m_labelStart + QPointF(dx, dy);
+    if (!m_labelView.isEmpty()) {
+        const QString key = m_labelView + QLatin1Char(':') + m_labelPart;
+        for (Fixture &f : m_fixtures)
+            if (f.uuid == m_labelUuid)
+                f.viewOffsets.insert(key, to);
+        for (Pipe &p : m_pipes)
+            if (p.uuid == m_labelUuid)
+                p.viewOffsets.insert(key, to);
+        ++m_revision;
+        emit changed();
+        return;
+    }
     for (Fixture &f : m_fixtures)
         if (f.uuid == m_labelUuid)
             (m_labelPart == QLatin1String("id") ? (m_labelSheet ? f.sheetIdOffset : f.idOffset)
@@ -2943,18 +2995,26 @@ void Plan::resetLabels() {
     const auto moved = [&] {
         for (const Fixture &f : m_fixtures)
             if (m_selection.contains(f.uuid) && (!f.idOffset.isNull() || !f.patchOffset.isNull()
-                                                 || !f.sheetIdOffset.isNull() || !f.sheetPatchOffset.isNull())) return true;
+                                                 || !f.sheetIdOffset.isNull() || !f.sheetPatchOffset.isNull()
+                                                 || !f.viewOffsets.isEmpty())) return true;
         for (const Pipe &p : m_pipes)
-            if (m_selection.contains(p.uuid) && (!p.labelOffset.isNull() || !p.sheetLabelOffset.isNull())) return true;
+            if (m_selection.contains(p.uuid) && (!p.labelOffset.isNull() || !p.sheetLabelOffset.isNull() || !p.viewOffsets.isEmpty()))
+                return true;
         return false;
     };
     if (!moved())
         return;
     checkpoint();
     for (Fixture &f : m_fixtures)
-        if (m_selection.contains(f.uuid)) f.idOffset = f.patchOffset = f.sheetIdOffset = f.sheetPatchOffset = QPointF();
+        if (m_selection.contains(f.uuid)) {
+            f.idOffset = f.patchOffset = f.sheetIdOffset = f.sheetPatchOffset = QPointF();
+            f.viewOffsets.clear();
+        }
     for (Pipe &p : m_pipes)
-        if (m_selection.contains(p.uuid)) p.labelOffset = p.sheetLabelOffset = QPointF();
+        if (m_selection.contains(p.uuid)) {
+            p.labelOffset = p.sheetLabelOffset = QPointF();
+            p.viewOffsets.clear();
+        }
     commit();
 }
 
@@ -3113,9 +3173,9 @@ void Plan::updateSelectionInfo() {
         bool moved = false;
         for (const Fixture *f : std::as_const(fixtures))
             moved = moved || !f->idOffset.isNull() || !f->patchOffset.isNull() || !f->sheetIdOffset.isNull()
-                    || !f->sheetPatchOffset.isNull();
+                    || !f->sheetPatchOffset.isNull() || !f->viewOffsets.isEmpty();
         for (const Pipe *p : std::as_const(pipes))
-            moved = moved || !p->labelOffset.isNull() || !p->sheetLabelOffset.isNull();
+            moved = moved || !p->labelOffset.isNull() || !p->sheetLabelOffset.isNull() || !p->viewOffsets.isEmpty();
         info.insert(QStringLiteral("labelsMoved"), moved);
     }
     if (!pipes.isEmpty()) {
@@ -3685,6 +3745,8 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.uuid = p.uuid;
         item.kind = QStringLiteral("pipe");
         item.label = p.labelHidden ? QString() : p.name;
+        item.idOffset = p.viewOffsets.value(view + QStringLiteral(":name"));
+        item.idSize = p.sheetLabelSize;
         item.color = colorOf(p);
         item.selected = m_selection.contains(p.uuid);
         item.shapes = pipeOutline(p, view, &item.lines, &item.depth);
@@ -3726,6 +3788,10 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
             item.label = QString::number(f.fixtureId);
         if (f.address > 0)
             item.patch = QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0'));
+        item.idOffset = f.viewOffsets.value(view + QStringLiteral(":id"));
+        item.idSize = f.sheetIdSize;
+        item.patchSize = f.sheetPatchSize;
+        item.patchOffset = f.viewOffsets.value(view + QStringLiteral(":patch"));
         const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
         item.shapes = fixtureOutline(f, view, &item.beam, &item.beamSpread);
         item.depth = depthOf(origin);

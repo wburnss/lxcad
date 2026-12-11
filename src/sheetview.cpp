@@ -114,18 +114,22 @@ QRectF SheetView::content(double *dpmmOut) const {
 QVariantMap SheetView::labelAt(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
-    if (kind() != QLatin1String("top") || page.isEmpty())
+    if (!drawing() || page.isEmpty())
         return {};
+    const QString view = kind();
     QRectF drawing;
-    const QTransform t = m_plan->sheetTransform(page, dpmm, nullptr, &drawing);
+    const QTransform t = m_plan->sheetTransform(page, dpmm, nullptr, &drawing, view);
     // Drawn again where nothing shows, to see where the labels went.
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     QList<PlanRenderer::LabelBox> labels;
     PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_plan->paper() == QLatin1String("A4"));
-    style.showIds = m_plan->sheetLabelShown(QStringLiteral("top"), QStringLiteral("id"));
-    style.showPatch = m_plan->sheetLabelShown(QStringLiteral("top"), QStringLiteral("patch"));
-    PlanRenderer::paint(painter, *m_plan, t, drawing, style, &labels);
+    style.showIds = m_plan->sheetLabelShown(view, QStringLiteral("id"));
+    style.showPatch = m_plan->sheetLabelShown(view, QStringLiteral("patch"));
+    if (view == QLatin1String("top"))
+        PlanRenderer::paint(painter, *m_plan, t, drawing, style, &labels);
+    else
+        PlanRenderer::paintElevation(painter, *m_plan, t, drawing, style, view, [] {}, &labels);
     for (int i = int(labels.size()) - 1; i >= 0; --i)
         if (labels[i].rect.adjusted(-2, -2, 2, 2).contains(QPointF(x, y)))
             return {{QStringLiteral("uuid"), labels[i].uuid}, {QStringLiteral("part"), labels[i].part}};

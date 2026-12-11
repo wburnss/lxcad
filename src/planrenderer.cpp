@@ -784,7 +784,25 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 namespace PlanRenderer {
 
 void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport,
-                    const PlanStyle &style, const QString &view, const std::function<void()> &rig) {
+                    const PlanStyle &style, const QString &view, const std::function<void()> &rig,
+                    QList<LabelBox> *labels) {
+    auto record = [labels](const QString &uuid, const char *part, const QRectF &rect) {
+        if (labels)
+            labels->append({uuid, QString::fromLatin1(part), rect});
+    };
+    // A label moved on the sheet: by paper millimetres, +y up; a thin line back to what it names.
+    auto shift = [&style](const QPointF &mm) {
+        return style.sheet && !mm.isNull() ? QPointF(mm.x() * style.dpmm, -mm.y() * style.dpmm) : QPointF();
+    };
+    auto leader = [&painter, &style](const QRectF &from, const QRectF &to) {
+        const QPointF a = from.center(), c = to.center();
+        if (QLineF(a, c).length() < style.labelPx * 2.5)
+            return;
+        painter.save();
+        painter.setPen(QPen(style.muted, style.lineWidth * 0.6, Qt::DashLine));
+        painter.drawLine(a, c);
+        painter.restore();
+    };
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.fillRect(viewport, style.background);
@@ -841,25 +859,36 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                     painter.drawPolygon(t.map(poly));
             // On the sheet, its patch under it when asked for.
             if (style.sheet && style.showPatch && !item.patch.isEmpty()) {
-                    const QRectF bounds = t.mapRect(item.bounds());
-                    QFont small = painter.font();
-                    small.setPixelSize(int(std::max(6.0, style.labelPx * 0.8)));
-                    painter.setFont(small);
-                    painter.setPen(style.ink);
-                    painter.drawText(QRectF(bounds.center().x() - 100, bounds.bottom() + 2, 200, style.labelPx * 1.2),
-                                     Qt::AlignHCenter | Qt::AlignTop,
-                                     item.patch);
-                    painter.setFont(font);
-                }
+                const QRectF bounds = t.mapRect(item.bounds());
+                QFont small = painter.font();
+                small.setPixelSize(int(std::max(6.0, style.labelPx * 0.8 * item.patchSize)));
+                painter.setFont(small);
+                const QFontMetricsF m(small);
+                const double w = m.horizontalAdvance(item.patch) + 4, h = m.height();
+                const QRectF box = QRectF(bounds.center().x() - w / 2, bounds.bottom() + 2, w, h).translated(shift(item.patchOffset));
+                if (!item.patchOffset.isNull())
+                    leader(bounds, box);
+                painter.setPen(style.ink);
+                painter.drawText(box, Qt::AlignCenter, item.patch);
+                record(item.uuid, "patch", box);
+                painter.setFont(font);
+            }
             if (!item.label.isEmpty() && style.showIds) {
                 const QRectF bounds = t.mapRect(item.bounds());
-                const double r = style.labelPx * 0.85;
-                const QRectF bubble(bounds.center().x() - r, bounds.top() - 2 * r - 3, 2 * r, 2 * r);
+                const double r = style.labelPx * 0.85 * (style.sheet ? item.idSize : 1);
+                const QRectF bubble = QRectF(bounds.center().x() - r, bounds.top() - 2 * r - 3, 2 * r, 2 * r).translated(shift(item.idOffset));
+                if (!item.idOffset.isNull())
+                    leader(bounds, bubble);
+                record(item.uuid, "id", bubble);
                 painter.setPen(QPen(ink, lw));
                 painter.setBrush(style.background);
                 painter.drawEllipse(bubble);
                 painter.setPen(style.ink);
+                QFont idFont = font;
+                idFont.setPixelSize(std::max(1, int(std::round(font.pixelSize() * (style.sheet ? item.idSize : 1)))));
+                painter.setFont(idFont);
                 painter.drawText(bubble, Qt::AlignCenter, item.label);
+                painter.setFont(font);
             }
             continue;
         }
@@ -867,9 +896,17 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
             // Drawn already: only its name over it.
             if (!item.label.isEmpty()) {
                 const QRectF b = t.mapRect(item.bounds());
+                QFont nameFont = font;
+                nameFont.setPixelSize(std::max(1, int(std::round(font.pixelSize() * item.idSize))));
+                painter.setFont(nameFont);
+                const double w = QFontMetricsF(nameFont).horizontalAdvance(item.label) + 4, h = nameFont.pixelSize() * 1.6;
+                const QRectF box = QRectF(b.left(), b.top() - style.labelPx * 1.8, w, h).translated(shift(item.idOffset));
+                if (!item.idOffset.isNull())
+                    leader(b, box);
                 painter.setPen(style.ink);
-                painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 200.0), style.labelPx * 1.6),
-                                 Qt::AlignLeft | Qt::AlignBottom, item.label);
+                painter.drawText(box, Qt::AlignLeft | Qt::AlignBottom, item.label);
+                painter.setFont(font);
+                record(item.uuid, "name", box);
             }
             continue;
         }

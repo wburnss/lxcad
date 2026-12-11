@@ -43,6 +43,8 @@ struct Pipe {
     bool labelHidden = false; // its name and trim left off the plan
     QPointF labelOffset;      // its name and trim moved from where they go, mm
     QPointF sheetLabelOffset; // the same on the printed sheet, which has its own
+    // On the sheet's elevations, "front:name" and "side:name": paper mm, +y up.
+    QHash<QString, QPointF> viewOffsets;
     double sheetLabelSize = 1; // its text on the sheet, times the usual size
     QList<double> parts; // the truss lengths it was laid from, in order from a; empty: worked out
     // Turned about its own length, degrees (right hand round a -> b), about
@@ -181,6 +183,8 @@ struct Fixture {
     // The same on the printed sheet: its labels are bigger next to the drawing,
     // so they are laid out on their own.
     QPointF sheetIdOffset, sheetPatchOffset;
+    // On the sheet's elevations, "front:id", "side:patch"…: paper mm, +y up.
+    QHash<QString, QPointF> viewOffsets;
     // Their text on the sheet, times the usual size.
     double sheetIdSize = 1, sheetPatchSize = 1;
 };
@@ -198,6 +202,8 @@ struct ElevationItem {
     double depth = 0;        // farther from the viewer is larger
     QString label;           // a fixture's ID, a pipe's name
     QString patch;           // a fixture's "universe.address", or empty
+    double idSize = 1, patchSize = 1; // on the sheet: its labels' sizes, as the plan's (a pipe's name: idSize)
+    QPointF idOffset, patchOffset; // on the sheet: a fixture's labels moved, paper mm, +y up (a pipe's name: idOffset)
     QString color;           // as colorOf, or empty
     bool selected = false;
     bool conflict = false;
@@ -447,7 +453,9 @@ public:
     // Labels moved by hand: `part` is "name" (a pipe's), "id" or "patch" (a
     // fixture's). Begin once, move by the total offset since then, end once.
     // On the sheet (`sheet`), the labels move by their own offsets.
-    Q_INVOKABLE void beginLabelMove(const QString &uuid, const QString &part, bool sheet = false);
+    // On the sheet, `view` says which of its views: "top", "front" or "side".
+    Q_INVOKABLE void beginLabelMove(const QString &uuid, const QString &part, bool sheet = false,
+                                    const QString &view = QStringLiteral("top"));
     // By plan millimetres; a label on the sheet by the paper's.
     Q_INVOKABLE void moveLabelBy(double dx, double dy);
     Q_INVOKABLE void endLabelMove();
@@ -663,6 +671,7 @@ private:
     QVector3D m_sketchEye, m_sketchLook;
     QString m_labelUuid, m_labelPart;
     bool m_labelSheet = false;
+    QString m_labelView;
     QPointF m_labelStart;
     bool m_lifted = false;
     // The pipes, fixtures and tapes as they were when a turn began.

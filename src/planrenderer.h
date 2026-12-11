@@ -77,8 +77,11 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, cons
 // view's (u, v) millimetres to device pixels as `transform` does.
 // With `rig`, that draws the rig itself (the sheet's, from the 3D models),
 // and only the names and Fixture IDs go over it.
+// On the sheet its labels go where they were moved to, and `labels` gets
+// where each went, as `paint` gives them.
 void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport,
-                    const PlanStyle &style, const QString &view, const std::function<void()> &rig = {});
+                    const PlanStyle &style, const QString &view, const std::function<void()> &rig = {},
+                    QList<LabelBox> *labels = nullptr);
 
 // The body color for a fixture outlined in `c`: the color mixed 60 % of the
 // way to white, so the outline stands out on it.

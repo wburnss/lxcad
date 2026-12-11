@@ -466,6 +466,59 @@ private slots:
                  TrussModel::clipped(tri->bars(2000, {2000}, false), x0, slope).size() + 3);
     }
 
+    void labelsMoveOnEachView() {
+        Fixture_ f;
+        f.plan.addPipe(-3000, 3000, 3000, 3000, 6000, "LX1");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
+        const QString uuid = f.plan.fixtures().first().uuid;
+        f.plan.select(uuid);
+        f.plan.setSelected("fixtureId", 7);
+        const QRectF page(0, 0, 400, 277);
+        auto box = [&](const QString &view, const QString &part) {
+            QRectF drawing;
+            const QTransform t = f.plan.sheetTransform(page, 3, nullptr, &drawing, view);
+            QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+            QPainter painter(&scratch);
+            QList<PlanRenderer::LabelBox> labels;
+            PlanStyle style = PlanRenderer::sheetStyle(3);
+            style.showPatch = true;
+            if (view == "top")
+                PlanRenderer::paint(painter, f.plan, t, drawing, style, &labels);
+            else
+                PlanRenderer::paintElevation(painter, f.plan, t, drawing, style, view, [] {}, &labels);
+            for (const auto &l : labels)
+                if (l.uuid == uuid && l.part == part) return l.rect;
+            return QRectF();
+        };
+        const QRectF front = box("front", "id"), side = box("side", "id"), top = box("top", "id");
+        QVERIFY(!front.isNull() && !side.isNull());
+        // 10 mm right and 5 mm up the paper on the front only, in one undo step.
+        f.plan.beginLabelMove(uuid, "id", true, "front");
+        f.plan.moveLabelBy(4, 2);
+        f.plan.moveLabelBy(10, 5);
+        f.plan.endLabelMove();
+        QCOMPARE(box("front", "id").center() - front.center(), QPointF(30, -15));
+        QCOMPARE(box("side", "id"), side);
+        QCOMPARE(box("top", "id"), top);
+        // The pipe's name too, and kept through a save.
+        const QString pipe = f.plan.pipes().first().uuid;
+        f.plan.beginLabelMove(pipe, "name", true, "side");
+        f.plan.moveLabelBy(0, 8);
+        f.plan.endLabelMove();
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.fixtures().first().viewOffsets.value("front:id"), QPointF(10, 5));
+        QCOMPARE(copy.pipes().first().viewOffsets.value("side:name"), QPointF(0, 8));
+        f.plan.undo();
+        f.plan.undo();
+        QCOMPARE(box("front", "id"), front);
+        // Put back with the others.
+        f.plan.redo();
+        f.plan.select(uuid);
+        f.plan.resetLabels();
+        QVERIFY(f.plan.fixtures().first().viewOffsets.isEmpty());
+    }
+
     void sheetPagesAreChosen() {
         Fixture_ f;
         f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");

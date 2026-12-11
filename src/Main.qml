@@ -1024,7 +1024,7 @@ ApplicationWindow {
                                            : labelDragging || blockDragging ? Qt.ClosedHandCursor
                                            : (sheetView.drawing && containsMouse && plan.revision >= 0 && sheetView.blockAt(mouseX, mouseY))
                                              ? Qt.OpenHandCursor
-                                           : (sheetView.kind === "top" && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
+                                           : (sheetView.drawing && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
                                              ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 onPressed: (mouse) => {
                                     win.leaveFields() // the arrows and keys go to the plan again, not a field
@@ -1075,7 +1075,7 @@ ApplicationWindow {
                                     if (label.uuid !== undefined) {
                                         if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
                                         pressPlan = sheetView.toPaper(mouse.x, mouse.y)
-                                        plan.beginLabelMove(label.uuid, label.part, true)
+                                        plan.beginLabelMove(label.uuid, label.part, true, sheetView.kind)
                                         labelDragging = true
                                     }
                                 }
