@@ -2541,6 +2541,8 @@ private slots:
             // From the centimetre it shows.
             const int shown = qRound(was.x() / 10) * 10;
             QTRY_COMPARE(qRound(backend.plan()->fixtures().first().pos.x()), shown + 10);
+            // The inspector laid out again after that change, before the field is aimed at.
+            QTest::qWait(200);
             {
                 // Scrolled into view when it took the focus, it is under the pointer.
                 const QPointF at = field->mapToScene(QPointF(field->width() / 2, field->height() / 2));
