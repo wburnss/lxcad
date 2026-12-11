@@ -1,4 +1,5 @@
 #include "gdtf.h"
+#include "glb.h"
 
 #include <QDomDocument>
 #include <QFileInfo>
@@ -279,6 +280,79 @@ GdtfType parseDescription(const QByteArray &xml, QString *error) {
     return type;
 }
 
+namespace {
+
+// Andrew's monotone chain: the convex hull, counter-clockwise.
+QPolygonF hull(QList<QPointF> points) {
+    std::sort(points.begin(), points.end(), [](const QPointF &a, const QPointF &b) {
+        return a.x() < b.x() || (a.x() == b.x() && a.y() < b.y());
+    });
+    if (points.size() < 3)
+        return QPolygonF(points);
+    auto cross = [](const QPointF &o, const QPointF &a, const QPointF &b) {
+        return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+    };
+    QList<QPointF> h(2 * points.size());
+    int k = 0;
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        while (k >= 2 && cross(h[k - 2], h[k - 1], points[i]) <= 0)
+            --k;
+        h[k++] = points[i];
+    }
+    for (qsizetype i = points.size() - 2, t = k + 1; i >= 0; --i) {
+        while (k >= t && cross(h[k - 2], h[k - 1], points[i]) <= 0)
+            --k;
+        h[k++] = points[i];
+    }
+    h.resize(k - 1);
+    return QPolygonF(h);
+}
+
+// Each part's shape from above: its model's hull where it has one, its box
+// where not. Nothing if a model is far from its part's size (in other units,
+// or turned), as the boxes are right then.
+QList<QPolygonF> silhouette(const QString &path, const QList<GdtfPart> &parts) {
+    QList<QPolygonF> out;
+    bool anyModel = false;
+    for (const GdtfPart &part : parts) {
+        QList<QPointF> box;
+        for (int i = 0; i < 8; ++i) {
+            const QVector3D c((i & 1 ? 0.5f : -0.5f) * part.size.x(), (i & 2 ? 0.5f : -0.5f) * part.size.y(),
+                              (i & 4 ? 0.5f : -0.5f) * part.size.z());
+            const QVector3D p = part.world.map(c);
+            box.append(QPointF(p.x(), p.y()));
+        }
+        const QPolygonF boxHull = hull(box);
+        QPolygonF shape;
+        if (!part.gltfEntry.isEmpty()) {
+            const QByteArray data = Zip::read(path, part.gltfEntry);
+            if (data.size() < 8 * 1024 * 1024) {
+                const Glb::Mesh mesh = Glb::parse(data);
+                QList<QPointF> points;
+                points.reserve(mesh.points.size());
+                // glTF is Y up, GDTF Z up.
+                for (const QVector3D &g : mesh.points) {
+                    const QVector3D p = part.world.map(QVector3D(g.x(), -g.z(), g.y()));
+                    points.append(QPointF(p.x(), p.y()));
+                }
+                shape = hull(points);
+            }
+            if (shape.size() < 3)
+                return {};
+            const QRectF a = shape.boundingRect(), b = boxHull.boundingRect();
+            if (b.width() > 0.01 && b.height() > 0.01
+                && (a.width() / b.width() < 0.5 || a.width() / b.width() > 1.6 || a.height() / b.height() < 0.5
+                    || a.height() / b.height() > 1.6))
+                return {};
+            anyModel = true;
+        }
+        out.append(shape.size() >= 3 ? shape : boxHull);
+    }
+    return anyModel ? out : QList<QPolygonF>();
+}
+
+} // namespace
+
 GdtfType load(const QString &path, QString *error) {
     QString err;
     const QByteArray xml = Zip::read(path, QStringLiteral("description.xml"), &err);
@@ -300,6 +374,7 @@ GdtfType load(const QString &path, QString *error) {
         if (!part.file.isEmpty() && entries.contains(entry, Qt::CaseInsensitive))
             part.gltfEntry = entry;
     }
+    type.silhouette = silhouette(path, type.parts);
 
     const QString thumb = type.thumbnailName;
     if (!thumb.isEmpty()) {

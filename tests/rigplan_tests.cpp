@@ -1256,6 +1256,10 @@ private slots:
             QCOMPARE(t->modes.first().footprint, 1);
             QVERIFY(t->beamAngle > 5 && t->power >= 1000 && t->weight > 1);
             QVERIFY(!t->thumbnail.isEmpty());
+            // Real 3D models, so the plan draws their shape: yoke, body and lens.
+            QCOMPARE(t->silhouette.size(), 3);
+            for (const GdtfPart &part : t->parts)
+                QVERIFY(!part.gltfEntry.isEmpty());
             // Tipped toward the front: longer front to back than across, on the plan.
             QVERIFY2(t->bounds().height() > t->bounds().width(), qPrintable(name));
         }

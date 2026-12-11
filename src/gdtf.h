@@ -6,6 +6,7 @@
 #include <QVector3D>
 #include <QMetaType>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 
@@ -53,6 +54,9 @@ struct GdtfType {
     double luminousFlux = 0;
     bool moving = false;   // has a pan or tilt axis
     QList<QRectF> outline; // the parts as seen from above, in meters around the fixture's origin
+    // The same drawn from its 3D models, each part's shape seen from above
+    // (its convex hull); empty when its models are missing or off in size.
+    QList<QPolygonF> silhouette;
     QList<QPointF> emitters; // where the beams leave, in the same coordinates
     QList<GdtfPart> parts;
     QList<GdtfBeam> beams;
