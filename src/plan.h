@@ -429,6 +429,15 @@ public:
     // The fixture report after the sheet: a table of every fixture shown, its
     // ID, type, mode, patch, position and layer, as many pages as it takes.
     int reportPageCount() const;
+    // The rig drawn in 3D as a line drawing, in perspective from the house
+    // (flat shaded faces with black outlines, white truss), filling `area`.
+    void paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) const;
+    // A page of the sheet with that drawing on it, a small title in its corner.
+    void paintSketchPage(QPainter &painter, const QRectF &page, double dpmm) const;
+    // The 3D drawing looks from here (plan mm) toward `look`; a null look
+    // goes back to the view from the house.
+    Q_INVOKABLE void setSketchCamera(const QVector3D &eye, const QVector3D &look);
+    Q_INVOKABLE bool hasSketchCamera() const { return !m_sketchLook.isNull(); }
     QList<const Fixture *> reportFixtures() const;
     void paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
 
@@ -503,6 +512,11 @@ private:
     QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
     bool m_moving = false;
     QHash<QString, double> m_moveZ;
+    // Where the 3D drawing on the sheet looks from: degrees round from the
+    // house (toward stage left, the audience's right) and up; or from where
+    // the 3D view's camera was when it was taken for it (plan mm).
+    double m_sketchYaw = 22, m_sketchPitch = 18;
+    QVector3D m_sketchEye, m_sketchLook;
     QString m_labelUuid, m_labelPart;
     bool m_labelSheet = false;
     QPointF m_labelStart;

@@ -416,5 +416,10 @@
     "many": "et %Ln d'autres types, dans la liste",
     "other": "et %Ln autres types, dans la liste"
   },
-  "Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole": "Fais glisser une étiquette pour la placer sur la feuille seulement · les calques masqués n'y figurent pas · molette pour zoomer, double clic pour la voir en entier"
+  "Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole": "Fais glisser une étiquette pour la placer sur la feuille seulement · les calques masqués n'y figurent pas · molette pour zoomer, double clic pour la voir en entier",
+  "Use for the PDF": "Pour le PDF",
+  "The PDF's 3D page will look from here": "La page 3D du PDF sera vue d'ici",
+  "The PDF's 3D page now looks from this view": "La page 3D du PDF est maintenant vue sous cet angle",
+  "From the house": "Depuis la salle",
+  "3D view": "Vue 3D"
 }

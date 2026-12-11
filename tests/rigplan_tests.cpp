@@ -22,6 +22,7 @@
 #include "filepicker.h"
 #include "gdtf.h"
 #include "planrenderer.h"
+#include "glb.h"
 #include <QPainter>
 #include <QImage>
 #include "gdtfshare.h"
@@ -1342,6 +1343,58 @@ private slots:
         page.fill(Qt::white);
         QPainter report(&page);
         f.plan.paintReport(report, QRectF(0, 0, 800, 560), 800 / 277.0, 0);
+    }
+
+    void theSheetDrawsTheRigIn3d() {
+        // A glb with one triangle, under a node moved 1 m up.
+        QByteArray bin;
+        for (float v : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f})
+            bin.append(reinterpret_cast<const char *>(&v), 4);
+        for (quint16 i : {quint16(0), quint16(1), quint16(2), quint16(0)})
+            bin.append(reinterpret_cast<const char *>(&i), 2);
+        QByteArray json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+            "nodes":[{"mesh":0,"translation":[0,1,0]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                         {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],
+            "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":6}],
+            "buffers":[{"byteLength":44}]})";
+        while (json.size() % 4) json.append(' ');
+        QByteArray glb;
+        auto u32 = [&](quint32 v) { glb.append(reinterpret_cast<const char *>(&v), 4); };
+        u32(0x46546C67); u32(2); u32(quint32(12 + 8 + json.size() + 8 + bin.size()));
+        u32(quint32(json.size())); u32(0x4E4F534A); glb.append(json);
+        u32(quint32(bin.size())); u32(0x004E4942); glb.append(bin);
+        const Glb::Mesh mesh = Glb::parse(glb);
+        QCOMPARE(mesh.triangles.size(), 3);
+        QCOMPARE(mesh.points.size(), 3);
+        QCOMPARE(mesh.points[2], QVector3D(0, 2, 0));
+
+        Fixture_ f;
+        f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        // The camera taken from the 3D view is saved with the plan, and given back.
+        QVERIFY(!f.plan.hasSketchCamera());
+        f.plan.setSketchCamera(QVector3D(0, -10000, 3000), QVector3D(0, 1, -0.2f));
+        QVERIFY(f.plan.hasSketchCamera());
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QVERIFY(copy.hasSketchCamera());
+        // It draws something on the page, from there and from the house.
+        for (bool house : {false, true}) {
+            if (house)
+                f.plan.setSketchCamera({}, {});
+            QImage page(600, 420, QImage::Format_RGB32);
+            page.fill(Qt::white);
+            QPainter painter(&page);
+            f.plan.paintSketch3d(painter, QRectF(0, 0, 600, 420), 2);
+            painter.end();
+            int inked = 0;
+            for (int y = 0; y < page.height(); y += 3)
+                for (int x = 0; x < page.width(); x += 3)
+                    inked += page.pixel(x, y) != qRgb(255, 255, 255);
+            QVERIFY2(inked > 100, qPrintable(QString::number(inked)));
+        }
+        QVERIFY(!f.plan.hasSketchCamera());
     }
 
     void labelsAreMovedAndHidden() {

@@ -487,5 +487,26 @@ Item {
                 onClicked: stage.look(modelData.where)
             }
         }
+        // This camera, for the 3D drawing in the PDF.
+        Button {
+            objectName: "sketchCamera"
+            text: qsTr("Use for the PDF")
+            flat: true
+            focusPolicy: Qt.NoFocus
+            font.pixelSize: 12
+            implicitHeight: 32
+            topInset: 0
+            bottomInset: 0
+            Style.Material.roundedScale: theme.radius
+            Style.Material.foreground: theme.foreground
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("The PDF's 3D page will look from here")
+            ToolTip.delay: 600
+            onClicked: {
+                const at = camera.scenePosition, f = camera.forward
+                plan.setSketchCamera(Qt.vector3d(at.x * 10, -at.z * 10, at.y * 10), Qt.vector3d(f.x, -f.z, f.y))
+                backend.say(qsTr("The PDF's 3D page now looks from this view"))
+            }
+        }
     }
 }

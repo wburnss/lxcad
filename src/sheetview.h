@@ -11,7 +11,7 @@ class Plan;
 class SheetView : public QQuickPaintedItem {
     Q_OBJECT
     Q_PROPERTY(Plan *plan READ plan WRITE setPlan NOTIFY planChanged)
-    // 0 is the plan; 1 and on are the report's pages.
+    // 0 is the plan, 1 the 3D drawing; 2 and on are the report's pages.
     Q_PROPERTY(int page READ page WRITE setPage NOTIFY pageChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pageCountChanged)
 

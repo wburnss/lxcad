@@ -42,7 +42,8 @@ void SheetView::setPage(int page) {
 }
 
 void SheetView::countPages() {
-    const int n = 1 + (m_plan ? m_plan->reportPageCount() : 0);
+    // The plan, the 3D drawing, then the report's pages.
+    const int n = 2 + (m_plan ? m_plan->reportPageCount() : 0);
     if (n != m_pageCount) {
         m_pageCount = n;
         emit pageCountChanged();
@@ -129,6 +130,8 @@ void SheetView::paint(QPainter *painter) {
     painter->drawRect(sheet);
     if (m_page == 0)
         m_plan->paintSheet(*painter, page, dpmm);
+    else if (m_page == 1)
+        m_plan->paintSketchPage(*painter, page, dpmm);
     else
-        m_plan->paintReport(*painter, page, dpmm, m_page - 1);
+        m_plan->paintReport(*painter, page, dpmm, m_page - 2);
 }

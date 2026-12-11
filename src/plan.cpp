@@ -440,6 +440,16 @@ void Plan::setPaper(const QString &paper) {
     commit();
 }
 
+void Plan::setSketchCamera(const QVector3D &eye, const QVector3D &look) {
+    const QVector3D l = look.length() > 1e-6f ? look.normalized() : QVector3D();
+    if (eye == m_sketchEye && l == m_sketchLook)
+        return;
+    checkpoint();
+    m_sketchEye = l.isNull() ? QVector3D() : eye;
+    m_sketchLook = l;
+    commit();
+}
+
 QSizeF Plan::paperSize() const {
     return m_paper == QLatin1String("A4") ? QSizeF(297, 210) : QSizeF(420, 297);
 }
@@ -2847,6 +2857,8 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
         {QStringLiteral("paper"), m_paper},
+        {QStringLiteral("sketchCamera"), m_sketchLook.isNull() ? QJsonValue() : QJsonValue(QJsonArray{
+             m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
@@ -2879,6 +2891,11 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
+    {
+        const QJsonArray c = json.value(QStringLiteral("sketchCamera")).toArray();
+        m_sketchEye = c.size() == 6 ? QVector3D(float(c[0].toDouble()), float(c[1].toDouble()), float(c[2].toDouble())) : QVector3D();
+        m_sketchLook = c.size() == 6 ? QVector3D(float(c[3].toDouble()), float(c[4].toDouble()), float(c[5].toDouble())) : QVector3D();
+    }
     m_pipes.clear();
     m_fixtures.clear();
     m_layers.clear();

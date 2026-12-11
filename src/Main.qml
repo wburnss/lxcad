@@ -1005,7 +1005,8 @@ ApplicationWindow {
                             Repeater {
                                 model: [
                                     { text: qsTr("Plan"), page: 0, on: sheetView.page === 0 },
-                                    { text: qsTr("Fixture report"), page: 1, on: sheetView.page > 0 }
+                                    { text: qsTr("3D"), page: 1, on: sheetView.page === 1 },
+                                    { text: qsTr("Fixture report"), page: 2, on: sheetView.page > 1 }
                                 ]
                                 Button {
                                     required property var modelData
@@ -1026,10 +1027,10 @@ ApplicationWindow {
                             }
                             // Through the report's pages when it takes more than one.
                             Button {
-                                visible: sheetView.page > 0 && sheetView.pageCount > 2
+                                visible: sheetView.page > 1 && sheetView.pageCount > 3
                                 text: "‹"
                                 flat: true
-                                enabled: sheetView.page > 1
+                                enabled: sheetView.page > 2
                                 focusPolicy: Qt.NoFocus
                                 implicitHeight: 36
                                 topInset: 0
@@ -1037,14 +1038,14 @@ ApplicationWindow {
                                 onClicked: sheetView.page = sheetView.page - 1
                             }
                             Label {
-                                visible: sheetView.page > 0 && sheetView.pageCount > 2
+                                visible: sheetView.page > 1 && sheetView.pageCount > 3
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("%1 of %2").arg(sheetView.page).arg(sheetView.pageCount - 1)
+                                text: qsTr("%1 of %2").arg(sheetView.page - 1).arg(sheetView.pageCount - 2)
                                 color: theme.foreground
                                 font.pixelSize: 12
                             }
                             Button {
-                                visible: sheetView.page > 0 && sheetView.pageCount > 2
+                                visible: sheetView.page > 1 && sheetView.pageCount > 3
                                 text: "›"
                                 flat: true
                                 enabled: sheetView.page < sheetView.pageCount - 1
@@ -1054,6 +1055,22 @@ ApplicationWindow {
                                 bottomInset: 0
                                 onClicked: sheetView.page = sheetView.page + 1
                             }
+                        }
+                        // On the 3D page: back to the view from the house, once one was taken from the 3D view.
+                        Button {
+                            objectName: "sketchHouse"
+                            anchors.top: parent.top
+                            anchors.right: sheetButtons.left
+                            anchors.margins: 10
+                            visible: sheetView.page === 1 && plan.revision >= 0 && plan.hasSketchCamera()
+                            text: qsTr("From the house")
+                            flat: true
+                            focusPolicy: Qt.NoFocus
+                            font.pixelSize: 12
+                            implicitHeight: 36
+                            topInset: 0
+                            bottomInset: 0
+                            onClicked: plan.setSketchCamera(Qt.vector3d(0, 0, 0), Qt.vector3d(0, 0, 0))
                         }
                         Row {
                             id: sheetButtons

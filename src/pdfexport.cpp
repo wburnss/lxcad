@@ -325,6 +325,9 @@ bool Plan::exportPdf(const QString &path) {
         const double dpmm = 300 / 25.4; // device pixels per millimetre of paper
         const QRectF page(0, 0, pdf.width(), pdf.height());
         paintSheet(painter, page, dpmm);
+        // Then the rig drawn in 3D.
+        pdf.newPage();
+        paintSketchPage(painter, page, dpmm);
         // Then the fixture report, on as many pages as it takes.
         for (int i = 0, n = reportPageCount(); i < n; ++i) {
             pdf.newPage();
