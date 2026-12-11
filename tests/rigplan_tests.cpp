@@ -1246,7 +1246,7 @@ private slots:
         Library library(dir.path() + "/library");
         library.addMissing(":/conventional");
         const QStringList files = QDir(library.folder()).entryList({"*.gdtf"});
-        QCOMPARE(files.size(), 7);
+        QCOMPARE(files.size(), 9);
         for (const QString &name : files) {
             library.loadNow(library.folder() + "/" + name);
             const GdtfType *t = library.type(name);
@@ -1260,8 +1260,11 @@ private slots:
             QCOMPARE(t->silhouette.size(), 3);
             for (const GdtfPart &part : t->parts)
                 QVERIFY(!part.gltfEntry.isEmpty());
-            // Longer front to back than across, on the plan.
-            QVERIFY2(t->bounds().height() > t->bounds().width(), qPrintable(name));
+            // Longer front to back than across, on the plan; a blinder the other way.
+            if (name.contains("Blinder"))
+                QVERIFY2(t->bounds().width() > t->bounds().height(), qPrintable(name));
+            else
+                QVERIFY2(t->bounds().height() > t->bounds().width(), qPrintable(name));
         }
         // A profile is longer than a PAR.
         const GdtfType *profile = library.type("Generic@Profile_714@Rig_Plan_1.gdtf");
@@ -1276,6 +1279,9 @@ private slots:
         QVERIFY(profile->emitters.isEmpty());
         // Its outline holds the yoke's and the body's real shapes: not just boxes.
         QVERIFY(profile->silhouette[1].elementCount() > 8);
+        // A blinder: a beam out of each lamp, all on its one dimmer channel.
+        QCOMPARE(library.type("Generic@Blinder_2-lite_DWE@Rig_Plan_1.gdtf")->beams.size(), 2);
+        QCOMPARE(library.type("Generic@Blinder_4-lite_DWE@Rig_Plan_1.gdtf")->beams.size(), 4);
         // One already there (changed, or taken from GDTF Share) is left as it is.
         QFile mine(library.folder() + "/Generic@PC_1_kW@Rig_Plan_1.gdtf");
         QVERIFY(mine.open(QIODevice::WriteOnly | QIODevice::Truncate));

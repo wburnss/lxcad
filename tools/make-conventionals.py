@@ -163,6 +163,38 @@ def pc(s):
     return body.scaled(s), lens.scaled(s), 0.125 * s + 0.016, -0.18 * s
 
 
+def blinder(across, up):
+    """A molefay: PAR36 DWE lamps in square cells, `across` by `up`, facing the front."""
+    pitch, border, depth = 0.17, 0.016, 0.16
+    w, h = across * pitch + 2 * border, up * pitch + 2 * border
+    front = -depth / 2
+    cell = 0.075                                                    # how deep the cells are
+    body = box(0, (front + cell + depth / 2) / 2, 0, w, depth / 2 - front - cell, h)  # the housing, behind them
+    bar = 0.012
+    for k in range(across + 1):                                     # the cells' walls, a square grid
+        x = -w / 2 + border + k * pitch if 0 < k < across else (-w / 2 + bar / 2 if k == 0 else w / 2 - bar / 2)
+        body.add(box(x, front + cell / 2, 0, bar if 0 < k < across else bar, cell, h))
+    for k in range(up + 1):
+        z = -h / 2 + border + k * pitch if 0 < k < up else (-h / 2 + bar / 2 if k == 0 else h / 2 - bar / 2)
+        body.add(box(0, front + cell / 2, z, w, cell, bar))
+    cells = []
+    lens = Mesh()
+    for i in range(across):
+        for j in range(up):
+            cx, cz = -w / 2 + border + pitch * (i + 0.5), -h / 2 + border + pitch * (j + 0.5)
+            cells.append((cx, cz))
+            body.add(frustum("y", front + 0.004, front + 0.07, 0.076, 0.04, cx, cz, caps=False))  # the reflector
+            lens.add(frustum("y", front + 0.03, front + 0.038, 0.061, 0.061, cx, cz))            # the lamp's face
+            lens.add(frustum("y", front + 0.024, front + 0.03, 0.045, 0.061, cx, cz, caps=False))  # its dome
+            lens.add(frustum("y", front + 0.038, front + 0.07, 0.061, 0.04, cx, cz, caps=False))   # its back
+    for k in range(int(w / 0.03)):                                  # the cooling ribs behind
+        body.add(box(-w / 2 + 0.03 * (k + 0.5), depth / 2 + 0.01, 0, 0.005, 0.02, h - 0.03))
+    body.add(frustum("y", depth / 2, depth / 2 + 0.035, 0.014, 0.012, w / 2 - 0.04, -h / 2 + 0.04))  # the cable gland
+    for sgn in (-1, 1):                                             # the plates the yoke holds
+        body.add(box(sgn * (w / 2 + 0.004), 0, 0, 0.008, 0.09, 0.09))
+    return body, lens, w / 2 + 0.014, front, {"tip": 0, "cells": cells, "radius": 0.061}
+
+
 # name, long name, watts, kg, beam, field, beam type, shape
 FIXTURES = [
     ("PAR 64 CP60", "PAR 64, 1 kW CP60 (very narrow spot)", 1000, 3.2, 10, 14, "Wash", par64),
@@ -172,6 +204,8 @@ FIXTURES = [
     ("Profile 714", "Profile 2 kW, zoom 15-40 degrees (714 kind)", 2000, 22.0, 27, 40, "Spot", lambda: profile(1.25)),
     ("PC 1 kW", "Pebble convex 1 kW, 8-60 degrees", 1000, 6.5, 30, 45, "PC", lambda: pc(1.0)),
     ("PC 2 kW", "Pebble convex 2 kW, 7-55 degrees", 2000, 11.0, 30, 45, "PC", lambda: pc(1.2)),
+    ("Blinder 2-lite DWE", "2-lite blinder (molefay), 2 x 650 W PAR36 DWE", 1300, 4.0, 45, 65, "Wash", lambda: blinder(2, 1)),
+    ("Blinder 4-lite DWE", "4-lite blinder (molefay), 4 x 650 W PAR36 DWE", 2600, 6.5, 45, 65, "Wash", lambda: blinder(2, 2)),
 ]
 
 # ---------------------------------------------------------------- glTF
@@ -255,19 +289,28 @@ def centred(mesh):
 
 def build(f):
     name, long_name, watts, kg, beam, field, beam_type, shape = f
-    body, lens, half_width, front = shape()
+    body, lens, half_width, front, *more = shape()
+    more = more[0] if more else {}
+    tip = more.get("tip", TIP)
     # The pivots hold the body on its sides, low enough that tipped it clears the strap.
-    a = math.radians(TIP)
+    a = math.radians(tip)
     drop = max(p[1] * math.sin(a) + p[2] * math.cos(a) for t in body.tris + lens.tris for p in t) + 0.04
     yoke_mesh, yc, ys = centred(yoke(half_width, drop))
     body_mesh, bc, bs = centred(body)
     lens_mesh, lc, ls = centred(lens)
     # Clamp at the origin; the body turns about the pivots, under it.
     yoke_at = T(*yc)
-    body_at = mul(mul(mul(T(-yc[0], -yc[1], -yc[2]), T(0, 0, -drop)), Rx(TIP)), T(*bc))
+    body_at = mul(mul(mul(T(-yc[0], -yc[1], -yc[2]), T(0, 0, -drop)), Rx(tip)), T(*bc))
     lens_at = mul(T(-bc[0], -bc[1], -bc[2]), T(*lc))
-    beam_at = mul(mul(T(-lc[0], -lc[1], -lc[2]), T(0, front, 0)), BEAM_OUT)
-    radius = 0.1 if "PAR" in name else 0.085
+    # A beam out of each lamp: one, or one a cell.
+    cells = more.get("cells", [(0, 0)])
+    beams_at = [mul(mul(T(-lc[0], -lc[1], -lc[2]), T(cx, front, cz)), BEAM_OUT) for cx, cz in cells]
+    radius = more.get("radius", 0.1 if "PAR" in name else 0.085)
+    each = watts // len(cells)
+    beam_xml = "\n".join(
+        f'            <Beam Name="Beam{"" if len(cells) == 1 else " " + str(k + 1)}" Model="" Position="{text(m)}" LampType="Tungsten" PowerConsumption="{each}" LuminousFlux="{each * 20}" ColorTemperature="3200" BeamAngle="{beam}" FieldAngle="{field}" BeamRadius="{radius}" BeamType="{beam_type}" ColorRenderingIndex="100"/>'
+        for k, m in enumerate(beams_at))
+    channel_geometry = "Beam" if len(cells) == 1 else "Lens"
     files = {
         "yoke": glb(yoke_mesh, (0.12, 0.12, 0.13)),
         "body": glb(body_mesh, (0.1, 0.1, 0.11)),
@@ -307,7 +350,7 @@ def build(f):
       <Geometry Name="Yoke" Model="Yoke" Position="{text(yoke_at)}">
         <Geometry Name="Body" Model="Body" Position="{text(body_at)}">
           <Geometry Name="Lens" Model="Lens" Position="{text(lens_at)}">
-            <Beam Name="Beam" Model="" Position="{text(beam_at)}" LampType="Tungsten" PowerConsumption="{watts}" LuminousFlux="{watts * 20}" ColorTemperature="3200" BeamAngle="{beam}" FieldAngle="{field}" BeamRadius="{radius}" BeamType="{beam_type}" ColorRenderingIndex="100"/>
+{beam_xml}
           </Geometry>
         </Geometry>
       </Geometry>
@@ -315,7 +358,7 @@ def build(f):
     <DMXModes>
       <DMXMode Name="Dimmer" Geometry="Yoke">
         <DMXChannels>
-          <DMXChannel DMXBreak="1" Offset="1" Highlight="255/1" Geometry="Beam">
+          <DMXChannel DMXBreak="1" Offset="1" Highlight="255/1" Geometry="{channel_geometry}">
             <LogicalChannel Attribute="Dimmer" Snap="No" Master="Grand" MibFade="0" DMXChangeTimeLimit="0">
               <ChannelFunction Name="Dimmer" Attribute="Dimmer" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0">
                 <ChannelSet Name="Closed" DMXFrom="0/1" WheelSlotIndex="0"/>

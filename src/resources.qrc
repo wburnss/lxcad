@@ -19,6 +19,8 @@
         <file alias="conventional/Generic@PAR_64_CP62@Rig_Plan_1.gdtf">../resources/conventional/Generic@PAR_64_CP62@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@PC_1_kW@Rig_Plan_1.gdtf">../resources/conventional/Generic@PC_1_kW@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@PC_2_kW@Rig_Plan_1.gdtf">../resources/conventional/Generic@PC_2_kW@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@Blinder_2-lite_DWE@Rig_Plan_1.gdtf">../resources/conventional/Generic@Blinder_2-lite_DWE@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Generic@Blinder_4-lite_DWE@Rig_Plan_1.gdtf">../resources/conventional/Generic@Blinder_4-lite_DWE@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@Profile_614@Rig_Plan_1.gdtf">../resources/conventional/Generic@Profile_614@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@Profile_714@Rig_Plan_1.gdtf">../resources/conventional/Generic@Profile_714@Rig_Plan_1.gdtf</file>
     </qresource>
