@@ -52,7 +52,7 @@ void paintBar(QPainter &painter, const QPointF &from, const QPointF &dir, int co
 }
 } // namespace
 
-void Plan::paintRulers(QPainter &painter, const QTransform &t, const QRectF &drawing, double dpmm, int scale) const {
+void Plan::paintRulers(QPainter &painter, const QTransform &, const QRectF &drawing, double dpmm, int scale) const {
     painter.save();
     painter.setClipRect(drawing);
     const double pxPerMetre = 1000.0 / scale * dpmm;
@@ -64,13 +64,6 @@ void Plan::paintRulers(QPainter &painter, const QTransform &t, const QRectF &dra
     const int count = std::max(2, int(drawing.width() * 0.25 / (step * pxPerMetre)));
     paintBar(painter, QPointF(drawing.left() + 8 * dpmm, drawing.bottom() - 9 * dpmm), QPointF(1, 0), count, step, pxPerMetre,
              1.6 * dpmm, dpmm, 0, false);
-    // Up the left edge, the distance upstage from the plan's zero (the stage's
-    // front edge, where the plan starts), a metre a block.
-    const QPointF zero = t.map(QPointF(0, 0));
-    const double top = drawing.top() + 4 * dpmm;
-    const int up = int((zero.y() - top) / (step * pxPerMetre));
-    if (up >= 1 && zero.y() <= drawing.bottom())
-        paintBar(painter, QPointF(drawing.left() + 3 * dpmm, zero.y()), QPointF(0, -1), up, step, pxPerMetre, 1.6 * dpmm, dpmm, 0, true);
     painter.restore();
 }
 

@@ -3267,7 +3267,7 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
     int counted = 0;
     // A run from `from` along d; a mitred leg starts on the slant s = clipAt + clipSlope · y.
     auto run = [&](const QVector3D &from, const QVector3D &d, const QVector3D &n, const QVector3D &u, double len,
-                   double clipAt = 0, double clipSlope = 0) {
+                   double clipAt = 0, double clipSlope = 0, const QList<double> &parts = {}, bool plate = false) {
         if (len <= 0)
             return;
         auto at = [&](double s, double y, double z) { return from + d * float(s) + n * float(y) + u * float(z); };
@@ -3280,25 +3280,14 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
         out.append(convexHull(points));
         far += -double(QVector3D::dotProduct(at(len / 2, 0, 0), toward));
         ++counted;
-        // Seen side on: its chords, and a zigzag of lacing between the lowest and highest.
-        if (!truss || !lines || std::abs(QVector3D::dotProduct(d, toward)) > 0.8f)
+        // Every tube of it, as the 3D view builds it (bottom chords at z 0 there), cut by its mitre.
+        if (!truss || !lines || truss->shape == TrussModel::Tube)
             return;
-        double lowZ = 1e18, highZ = -1e18;
-        QPointF lowYZ, highYZ;
-        for (const auto &[cy, cz] : truss->chords()) {
-            const double y = cy, z = cz - h / 2;
-            lines->append(QLineF(project(at(first(y), y, z)), project(at(len, y, z))));
-            // Highest and lowest as the view shows them.
-            const QVector3D off = n * float(y) + u * float(z);
-            const double screenUp = top ? QVector3D::dotProduct(off, QVector3D::crossProduct(toward, d).normalized()) : off.z();
-            if (screenUp < lowZ) { lowZ = screenUp; lowYZ = QPointF(y, z); }
-            if (screenUp > highZ) { highZ = screenUp; highYZ = QPointF(y, z); }
-        }
-        const double step = std::max(200.0, h);
-        bool upward = true;
-        for (double s = std::max(first(-w / 2), first(w / 2)); s + step <= len + 1; s += step, upward = !upward) {
-            const QPointF s0 = upward ? lowYZ : highYZ, s1 = upward ? highYZ : lowYZ;
-            lines->append(QLineF(project(at(s, s0.x(), s0.y())), project(at(s + step, s1.x(), s1.y()))));
+        for (const TrussModel::Bar &bar : TrussModel::clipped(truss->bars(len, parts.isEmpty() ? QList<double>{len} : parts, plate),
+                                                              clipAt, clipSlope)) {
+            const QLineF line(project(at(bar.a.x(), bar.a.y(), bar.a.z() - h / 2)), project(at(bar.b.x(), bar.b.y(), bar.b.z() - h / 2)));
+            if (line.length() > 1)
+                lines->append(line);
         }
     };
     if (p.isCorner()) {
@@ -3319,7 +3308,7 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
                 run(start, d, n, up, len);
         }
     } else {
-        run(start, along, across, up, p.trueLength());
+        run(start, along, across, up, p.trueLength(), 0, 0, p.parts, true);
     }
     if (depth)
         *depth = counted ? far / counted : 0;

@@ -33,6 +33,9 @@ struct Prim {
     bool closed = false;
     bool facet = false;  // a model's triangle: filled, outlined only where its edges show
     bool edge = false;   // a model's outline: a black line, drawn over its faces
+    bool tile = false;   // a piece of a big face, so it sorts right against what is near it
+    bool border = false; // a piece of a big face's outline
+    QVector3D faceNormal;
     // Filled in by the projection.
     QPolygonF shape;
     double depth = 0;
@@ -147,14 +150,69 @@ void Plan::endSketchMove() {
 void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) const {
     QList<Prim> prims;
     QList<QVector3D> all; // for the framing
+    // A face; a big one (a deck, a drape) in tiles of at most kTile, with its
+    // outline in pieces, as each piece is put far to near on its own.
+    constexpr double kTile = 500;
     auto face = [&](const QList<QVector3D> &points, const QColor &fill, const QVector3D *inside = nullptr) {
+        all.append(points);
         Prim prim{points, fill};
         if (inside) {
             prim.inside = *inside;
             prim.closed = true;
         }
-        prims.append(prim);
-        all.append(points);
+        double longest = 0;
+        for (int i = 0; i < points.size(); ++i)
+            longest = std::max(longest, double((points[(i + 1) % points.size()] - points[i]).length()));
+        if (longest <= kTile || points.size() < 3) {
+            prims.append(prim);
+            return;
+        }
+        const QVector3D normal = QVector3D::crossProduct(points[1] - points[0], points[2] - points[0]);
+        auto piece = [&](const QList<QVector3D> &pts, bool border) {
+            Prim p = prim;
+            p.points = pts;
+            p.tile = !border;
+            p.border = border;
+            p.faceNormal = normal;
+            p.fill = border ? QColor(Qt::black) : fill;
+            prims.append(p);
+        };
+        // Its outline, in pieces.
+        for (int i = 0; i < points.size(); ++i) {
+            const QVector3D a = points[i], b = points[(i + 1) % points.size()];
+            const int n = std::max(1, int(std::ceil((b - a).length() / kTile)));
+            for (int k = 0; k < n; ++k)
+                piece({a + (b - a) * (float(k) / n), a + (b - a) * (float(k + 1) / n)}, true);
+        }
+        // Its inside: a quad on a grid, anything else as a fan of triangles cut in four until small.
+        if (points.size() == 4) {
+            const int nu = std::max(1, int(std::ceil(std::max((points[1] - points[0]).length(), (points[2] - points[3]).length()) / kTile)));
+            const int nv = std::max(1, int(std::ceil(std::max((points[3] - points[0]).length(), (points[2] - points[1]).length()) / kTile)));
+            auto at = [&](double u, double v) {
+                return points[0] * float((1 - u) * (1 - v)) + points[1] * float(u * (1 - v)) + points[2] * float(u * v)
+                       + points[3] * float((1 - u) * v);
+            };
+            for (int i = 0; i < nu; ++i)
+                for (int j = 0; j < nv; ++j)
+                    piece({at(double(i) / nu, double(j) / nv), at(double(i + 1) / nu, double(j) / nv),
+                           at(double(i + 1) / nu, double(j + 1) / nv), at(double(i) / nu, double(j + 1) / nv)}, false);
+            return;
+        }
+        std::function<void(const QVector3D &, const QVector3D &, const QVector3D &, int)> split =
+            [&](const QVector3D &a, const QVector3D &b, const QVector3D &c, int depth) {
+                const double edge = std::max({(b - a).length(), (c - b).length(), (a - c).length()});
+                if (edge <= kTile || depth > 8) {
+                    piece({a, b, c}, false);
+                    return;
+                }
+                const QVector3D ab = (a + b) / 2, bc = (b + c) / 2, ca = (c + a) / 2;
+                split(a, ab, ca, depth + 1);
+                split(ab, b, bc, depth + 1);
+                split(ca, bc, c, depth + 1);
+                split(ab, bc, ca, depth + 1);
+            };
+        for (int i = 1; i + 1 < points.size(); ++i)
+            split(points[0], points[i], points[i + 1], 0);
     };
     auto box = [&](const std::function<QVector3D(double, double, double)> &corner, const QColor &fill) {
         // A box from its eight corners, corner(±1, ±1, ±1); its six faces.
@@ -362,6 +420,15 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
     // Project, cull the faces turned away, and find how big it all is.
     QList<Prim> shown;
     for (Prim &prim : prims) {
+        if (prim.border && prim.closed) {
+            // A solid's outline shows with its face, toward the eye.
+            QVector3D n = prim.faceNormal;
+            const QVector3D middle = (prim.points[0] + prim.points[1]) / 2;
+            if (QVector3D::dotProduct(n, middle - prim.inside) < 0)
+                n = -n;
+            if (QVector3D::dotProduct(n, eye - middle) <= 0)
+                continue;
+        }
         if (prim.edge) {
             // An edge shows on the outline (one side faces the eye, the other not),
             // at an open border, or at a crease.
@@ -385,7 +452,7 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         if (behind)
             continue; // behind the eye, or against it
         prim.depth = depth / prim.points.size();
-        if (prim.edge) {
+        if (prim.edge || prim.border) {
             prim.depth -= 3; // over the faces it bounds
         } else if (prim.facet) {
             QVector3D normal = QVector3D::crossProduct(prim.points[1] - prim.points[0], prim.points[2] - prim.points[0]);
@@ -428,14 +495,14 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         QPolygonF shape;
         for (const QPointF &p : std::as_const(prim.shape))
             shape.append(p * k + offset);
-        if (prim.edge) {
+        if (prim.edge || prim.border) {
             painter.setPen(QPen(Qt::black, outline, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(shape[0], shape[1]);
             continue;
         }
-        if (prim.facet) {
+        if (prim.facet || prim.tile) {
             // Its own color round it too, so no seam shows between two.
-            painter.setPen(QPen(prim.fill, 0.05 * dpmm, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.setPen(QPen(prim.fill, (prim.tile ? 0.15 : 0.05) * dpmm, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.setBrush(prim.fill);
             painter.drawPolygon(shape);
             continue;
