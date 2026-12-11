@@ -61,6 +61,10 @@ ApplicationWindow {
     property int drawWays: 0
     readonly property bool assembling: tool === "pipe" && drawTruss !== ""
     // Single-key shortcuts stay off while a field has the keyboard or a dialog is up.
+    // Out of a text field (it commits as it loses the focus), so the keys work the plan again.
+    function leaveFields() {
+        if (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")) contentItem.forceActiveFocus()
+    }
     readonly property bool typing: (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition"))
                                    || shareDialog.opened || numberDialog.opened || patchDialog.opened || quitDialog.opened
     // What to do once the plan is saved or its changes are dropped.
@@ -418,6 +422,7 @@ ApplicationWindow {
                                 onExited: if (win.assembling) planView.pipePreview = false
 
                                 onPressed: (mouse) => {
+                                    win.leaveFields() // the arrows and keys go to the plan again, not a field
                                     pressAt = Qt.point(mouse.x, mouse.y)
                                     pressOrigin = pressAt
                                     pressPlan = planView.toPlan(mouse.x, mouse.y)
@@ -1010,6 +1015,7 @@ ApplicationWindow {
                                            : (sheetView.page === 0 && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
                                              ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 onPressed: (mouse) => {
+                                    win.leaveFields() // the arrows and keys go to the plan again, not a field
                                     last = Qt.point(mouse.x, mouse.y)
                                     // A right click on a label: its size on the sheet.
                                     if (sheetView.page === 0 && mouse.button === Qt.RightButton) {

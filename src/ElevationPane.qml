@@ -61,6 +61,7 @@ Item {
         onContainsMouseChanged: if (containsMouse) win.activeView = pane.view
 
         onPressed: (mouse) => {
+            win.leaveFields() // the arrows and keys go to the plan again, not a field
             win.activeView = pane.view
             pressAt = Qt.point(mouse.x, mouse.y)
             pressPlan = elevationView.toPlan(mouse.x, mouse.y)

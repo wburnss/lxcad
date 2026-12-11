@@ -2124,6 +2124,25 @@ private slots:
                 QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
             QCOMPARE(backend.plan()->fixtures().first().pos, was);
         }
+        // Typing in the inspector's X, the arrows stay in the field; Enter leaves it and they move the fixture.
+        {
+            auto *position = window->findChild<QQuickItem *>("fixturePosition");
+            QVERIFY(position);
+            QQuickItem *field = nullptr;
+            for (QQuickItem *item : position->findChildren<QQuickItem *>())
+                if (item->property("cursorPosition").isValid()) { field = item; break; }
+            QVERIFY(field);
+            field->forceActiveFocus();
+            QTRY_VERIFY(field->hasActiveFocus());
+            const QPointF was = backend.plan()->fixtures().first().pos;
+            QTest::keyClick(window, Qt::Key_Right);
+            QCOMPARE(backend.plan()->fixtures().first().pos, was);
+            QTest::keyClick(window, Qt::Key_Return);
+            QTRY_VERIFY(!field->hasActiveFocus());
+            QTest::keyClick(window, Qt::Key_Right);
+            QTRY_COMPARE(backend.plan()->fixtures().first().pos.x(), was.x() + 100);
+            QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        }
 
         // R alone turns a quarter; held down, scrolling turns freely, undone in one go.
         {

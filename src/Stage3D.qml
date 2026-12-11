@@ -411,6 +411,7 @@ Item {
             return t < 0 ? null : a.plus(dir.times(t))
         }
         onPressed: (mouse) => {
+            win.leaveFields() // the arrows and keys go to the plan again, not a field
             const hit = stage.pickAt(mouse.x, mouse.y)
             const id = hit.objectHit && hit.objectHit.uuid !== undefined ? hit.objectHit.uuid : ""
             if (id === "" || !plan.isFixture(id)) { mouse.accepted = false; return }

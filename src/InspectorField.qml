@@ -33,6 +33,8 @@ ColumnLayout {
         inputMethodHints: field.numeric ? Qt.ImhFormattedNumbersOnly : Qt.ImhNone
         rightPadding: suffixLabel.visible ? suffixLabel.width + 16 : 12
         onEditingFinished: if (text !== field.value) field.committed(text)
+        // Enter commits and leaves the field: the arrows move the selection again.
+        onAccepted: win.leaveFields()
         Keys.onEscapePressed: { text = field.value; input.focus = false }
         Label {
             id: suffixLabel
