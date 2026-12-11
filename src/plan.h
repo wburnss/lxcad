@@ -458,6 +458,10 @@ public:
     // goes back to the view from the house.
     Q_INVOKABLE void setSketchCamera(const QVector3D &eye, const QVector3D &look);
     Q_INVOKABLE bool hasSketchCamera() const { return !m_sketchLook.isNull(); }
+    // The part of the plan the sheet shows, corner to corner in plan mm, at the
+    // largest scale it fits at; none (a zero size) shows it all.
+    Q_INVOKABLE void setSheetArea(double x1, double y1, double x2, double y2);
+    Q_INVOKABLE bool hasSheetArea() const { return m_sheetArea.isValid(); }
     // Where it looks from now, for moving it on the preview: {eye, look, middle}
     // (middle is the rig's, to turn about); moved live between begin and end.
     Q_INVOKABLE QVariantMap sketchCamera() const;
@@ -544,6 +548,7 @@ private:
     // house (toward stage left, the audience's right) and up; or from where
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
+    QRectF m_sheetArea;
     QVector3D m_sketchEye, m_sketchLook;
     QString m_labelUuid, m_labelPart;
     bool m_labelSheet = false;

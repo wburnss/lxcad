@@ -479,6 +479,18 @@ void Plan::setSketchCamera(const QVector3D &eye, const QVector3D &look) {
     commit();
 }
 
+void Plan::setSheetArea(double x1, double y1, double x2, double y2) {
+    QRectF area = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
+    // Too small to mean anything: the whole plan again.
+    if (area.width() < 200 && area.height() < 200)
+        area = QRectF();
+    if (area == m_sheetArea)
+        return;
+    checkpoint();
+    m_sheetArea = area;
+    commit();
+}
+
 QSizeF Plan::paperSize() const {
     return m_paper == QLatin1String("A4") ? QSizeF(297, 210) : QSizeF(420, 297);
 }
@@ -2930,6 +2942,8 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("sketchCamera"), m_sketchLook.isNull() ? QJsonValue() : QJsonValue(QJsonArray{
              m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
+        {QStringLiteral("sheetArea"), !m_sheetArea.isValid() ? QJsonValue() : QJsonValue(QJsonArray{
+             m_sheetArea.x(), m_sheetArea.y(), m_sheetArea.width(), m_sheetArea.height()})},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
@@ -2966,6 +2980,10 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         const QJsonArray c = json.value(QStringLiteral("sketchCamera")).toArray();
         m_sketchEye = c.size() == 6 ? QVector3D(float(c[0].toDouble()), float(c[1].toDouble()), float(c[2].toDouble())) : QVector3D();
         m_sketchLook = c.size() == 6 ? QVector3D(float(c[3].toDouble()), float(c[4].toDouble()), float(c[5].toDouble())) : QVector3D();
+        const QJsonArray a = json.value(QStringLiteral("sheetArea")).toArray();
+        m_sheetArea = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
+        if (!m_sheetArea.isValid())
+            m_sheetArea = QRectF();
     }
     m_pipes.clear();
     m_fixtures.clear();

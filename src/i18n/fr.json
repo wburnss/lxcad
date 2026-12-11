@@ -426,5 +426,9 @@
   "Its height on the plan": "Sa hauteur sur le plan",
   "Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole": "Fais glisser une étiquette pour la placer sur la feuille seulement, clic droit pour sa taille · les calques masqués n'y figurent pas · molette pour zoomer, double clic pour la voir en entier",
   "Save as…": "Enregistrer sous…",
-  "Save under another name": "Enregistrer sous un autre nom"
+  "Save under another name": "Enregistrer sous un autre nom",
+  "Zoom to an area": "Zoomer sur une zone",
+  "Whole plan": "Plan entier",
+  "Drag a box round the part of the plan to print, at the largest scale it fits": "Trace un cadre autour de la partie du plan à imprimer, à la plus grande échelle où elle tient",
+  "Drag a box round the part of the plan to print · Esc to stop": "Trace un cadre autour de la partie du plan à imprimer · Échap pour arrêter"
 }

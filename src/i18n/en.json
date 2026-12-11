@@ -405,5 +405,9 @@
   "Its height on the plan": "Its height on the plan",
   "Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole": "Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole",
   "Save as…": "Save as…",
-  "Save under another name": "Save under another name"
+  "Save under another name": "Save under another name",
+  "Zoom to an area": "Zoom to an area",
+  "Whole plan": "Whole plan",
+  "Drag a box round the part of the plan to print, at the largest scale it fits": "Drag a box round the part of the plan to print, at the largest scale it fits",
+  "Drag a box round the part of the plan to print · Esc to stop": "Drag a box round the part of the plan to print · Esc to stop"
 }

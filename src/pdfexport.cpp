@@ -27,10 +27,10 @@ double sidebarMm(const QString &paper) { return paper == QLatin1String("A4") ? 6
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut) const {
     const double sidebar = sidebarMm(m_paper) * dpmm;
     const QRectF drawing(page.left(), page.top(), page.width() - sidebar - 6 * dpmm, page.height());
-    // The largest standard scale the whole plan fits at.
-    const QRectF extent = this->extent().adjusted(-1000, -1500, 1000, 1500);
+    // The largest standard scale the whole plan fits at, or the part of it chosen.
+    const QRectF extent = m_sheetArea.isValid() ? m_sheetArea : this->extent().adjusted(-1000, -1500, 1000, 1500);
     int scale = 500;
-    for (int s : {20, 25, 50, 75, 100, 150, 200, 250, 500}) {
+    for (int s : {10, 20, 25, 50, 75, 100, 150, 200, 250, 500}) {
         if (extent.width() / s * dpmm <= drawing.width() && extent.height() / s * dpmm <= drawing.height()) {
             scale = s;
             break;

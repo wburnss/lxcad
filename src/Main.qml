@@ -110,7 +110,8 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"; enabled: !win.typing
         onActivated: {
-            if (win.tool === "shape" && planArea.pipeStarted) { planArea.pipeStarted = false; planView.pipePreview = false }
+            if (zoomArea.checked) zoomArea.checked = false
+            else if (win.tool === "shape" && planArea.pipeStarted) { planArea.pipeStarted = false; planView.pipePreview = false }
             else if (win.tool === "spread") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; frontPane.cancelSpread(); sidePane.cancelSpread() }
             else if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; planView.pipeTruss = "" }
             else plan.clearSelection()
@@ -987,6 +988,9 @@ ApplicationWindow {
                                 property bool labelDragging: false
                                 property bool picked: false
                                 property point pressedAt
+                                // Zoom to an area: the band dragged out, in this view's pixels.
+                                property bool framing: false
+                                property rect frameBand: Qt.rect(0, 0, 0, 0)
                                 property bool turning: false
                                 property point last
                                 property point pressPlan
@@ -1015,6 +1019,11 @@ ApplicationWindow {
                                         return
                                     }
                                     pressedAt = Qt.point(mouse.x, mouse.y)
+                                    if (sheetView.page === 0 && zoomArea.checked && mouse.button === Qt.LeftButton) {
+                                        framing = true
+                                        frameBand = Qt.rect(mouse.x, mouse.y, 0, 0)
+                                        return
+                                    }
                                     const label = sheetView.labelAt(mouse.x, mouse.y)
                                     const additive = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
                                     if (label.uuid !== undefined && additive) {
@@ -1039,6 +1048,11 @@ ApplicationWindow {
                                         last = Qt.point(mouse.x, mouse.y)
                                         return
                                     }
+                                    if (framing) {
+                                        frameBand = Qt.rect(Math.min(pressedAt.x, mouse.x), Math.min(pressedAt.y, mouse.y),
+                                                            Math.abs(mouse.x - pressedAt.x), Math.abs(mouse.y - pressedAt.y))
+                                        return
+                                    }
                                     if (labelDragging) {
                                         const p = sheetView.toPlan(mouse.x, mouse.y)
                                         plan.moveLabelBy(p.x - pressPlan.x, p.y - pressPlan.y)
@@ -1048,6 +1062,17 @@ ApplicationWindow {
                                     last = Qt.point(mouse.x, mouse.y)
                                 }
                                 onReleased: (mouse) => {
+                                    if (framing) {
+                                        framing = false
+                                        if (frameBand.width > 8 && frameBand.height > 8) {
+                                            const a = sheetView.toPlan(frameBand.x, frameBand.y)
+                                            const b = sheetView.toPlan(frameBand.x + frameBand.width, frameBand.y + frameBand.height)
+                                            plan.setSheetArea(a.x, a.y, b.x, b.y)
+                                            zoomArea.checked = false
+                                        }
+                                        frameBand = Qt.rect(0, 0, 0, 0)
+                                        return
+                                    }
                                     if (labelDragging) plan.endLabelMove()
                                     if (turning) plan.endSketchMove()
                                     // A click (not a drag) on the plan's page: the fixture or pipe under it, or nothing.
@@ -1064,6 +1089,17 @@ ApplicationWindow {
                                     picked = false
                                 }
                                 onDoubleClicked: if (sheetView.page !== 1) sheetView.reset()
+                            }
+                            // The area being dragged out to zoom to.
+                            Rectangle {
+                                visible: sheetMouse.framing
+                                x: sheetMouse.frameBand.x
+                                y: sheetMouse.frameBand.y
+                                width: sheetMouse.frameBand.width
+                                height: sheetMouse.frameBand.height
+                                color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.12)
+                                border.color: theme.accent
+                                border.width: 1
                             }
                             // A label's size on the sheet (with the same label of the rest of the selection).
                             Menu {
@@ -1137,6 +1173,45 @@ ApplicationWindow {
                                 onClicked: sheetView.page = sheetView.page + 1
                             }
                         }
+                        // On the plan's page: print only part of the plan, bigger; or all of it again.
+                        Row {
+                            objectName: "sheetZoom"
+                            anchors.top: parent.top
+                            anchors.right: sheetButtons.left
+                            anchors.margins: 10
+                            spacing: 6
+                            visible: sheetView.page === 0
+                            Button {
+                                id: zoomArea
+                                objectName: "zoomArea"
+                                text: qsTr("Zoom to an area")
+                                checkable: true
+                                highlighted: checked
+                                flat: !checked
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: checked ? theme.accentForeground : theme.foreground
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Drag a box round the part of the plan to print, at the largest scale it fits")
+                                ToolTip.delay: 600
+                            }
+                            Button {
+                                objectName: "wholePlan"
+                                visible: plan.revision >= 0 && plan.hasSheetArea()
+                                text: qsTr("Whole plan")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: plan.setSheetArea(0, 0, 0, 0)
+                            }
+                        }
                         // On the 3D page: back to the view from the house, once one was taken from the 3D view.
                         Button {
                             objectName: "sketchHouse"
@@ -1201,6 +1276,7 @@ ApplicationWindow {
                             font.pixelSize: 12
                             text: sheetView.page === 1
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
+                                  : zoomArea.checked ? qsTr("Drag a box round the part of the plan to print · Esc to stop")
                                   : qsTr("Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole")
                         }
                     }

@@ -1214,6 +1214,33 @@ private slots:
         Q_UNUSED(before);
     }
 
+    void theSheetZoomsToAnArea() {
+        Fixture_ t;
+        t.plan.addPipe(-6000, 0, 6000, 0, 6000);
+        t.plan.addPipe(-6000, 8000, 6000, 8000, 6000);
+        const QRectF page(0, 0, 420, 297);
+        int whole = 0, zoomed = 0;
+        t.plan.sheetTransform(page, 1, &whole);
+        QVERIFY(!t.plan.hasSheetArea());
+        // A box round a corner of the rig: printed bigger, centred on it.
+        t.plan.setSheetArea(-6500, -800, -2500, 1200);
+        QVERIFY(t.plan.hasSheetArea());
+        const QTransform tr = t.plan.sheetTransform(page, 1, &zoomed);
+        QVERIFY2(zoomed < whole, qPrintable(QString("%1 vs %2").arg(zoomed).arg(whole)));
+        QRectF drawing;
+        t.plan.sheetTransform(page, 1, nullptr, &drawing);
+        QVERIFY((tr.map(QPointF(-4500, 200)) - drawing.center()).manhattanLength() < 1);
+        // Saved with the plan; undone; a box too small is the whole plan again.
+        Plan copy(&t.library);
+        QVERIFY(copy.fromJson(t.plan.toJson()));
+        QVERIFY(copy.hasSheetArea());
+        t.plan.undo();
+        QVERIFY(!t.plan.hasSheetArea());
+        t.plan.setSheetArea(-6500, -800, -2500, 1200);
+        t.plan.setSheetArea(0, 0, 0, 0);
+        QVERIFY(!t.plan.hasSheetArea());
+    }
+
     void elevationsShowAndPick() {
         Fixture_ t;
         const QString pipe = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
