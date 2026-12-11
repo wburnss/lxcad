@@ -46,14 +46,10 @@ endif()
 target_compile_options(rigplan_core PUBLIC -Wall -Wextra)
 
 if(APPLE)
-  # Rig Plan.app: its icon (made from share/rigplan.svg by
-  # packaging/macos/build.sh) and its Info.plist.
-  set(rigplan_icon ${CMAKE_BINARY_DIR}/rigplan.icns)
-  if(EXISTS ${rigplan_icon})
-    set_source_files_properties(${rigplan_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  else()
-    set(rigplan_icon "")
-  endif()
+  # Rig Plan.app: its icon (share/rigplan.svg made into an .icns once, so a
+  # Mac needs no SVG tools) and its Info.plist.
+  set(rigplan_icon ${CMAKE_SOURCE_DIR}/packaging/macos/rigplan.icns)
+  set_source_files_properties(${rigplan_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
   add_executable(rigplan MACOSX_BUNDLE src/main.cpp src/resources.qrc ${rigplan_icon})
   set_target_properties(rigplan PROPERTIES
     OUTPUT_NAME "Rig Plan"

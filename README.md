@@ -107,7 +107,7 @@ Needs Qt 6 (base, declarative, svg, wayland), libarchive, qt6-quick3d with assim
 ### macOS
 
 ```sh
-brew install qt libarchive librsvg pkg-config cmake
+brew install qt libarchive pkg-config cmake
 packaging/macos/build.sh --test   # build-macos/Rig Plan.app and Rig-Plan-<version>-<arch>.dmg
 ```
 

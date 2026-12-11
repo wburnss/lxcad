@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Rig Plan.app and Rig-Plan-<version>-<arch>.dmg on a Mac.
 #
-#   brew install libarchive librsvg pkg-config cmake
+#   brew install libarchive pkg-config cmake
 #   Qt 6.10 with Qt Quick 3D, from Qt's installer or aqtinstall (Homebrew's
 #   Qt works too); QT_ROOT_DIR names it, else Homebrew's is used.
 #   packaging/macos/build.sh            # the app and the disk image
@@ -19,22 +19,11 @@ arch="$(uname -m)"
 brew_prefix() { brew --prefix "$1" 2>/dev/null || { echo "Missing: brew install $1" >&2; exit 1; }; }
 qt="${QT_ROOT_DIR:-$(brew_prefix qt)}"
 libarchive="$(brew_prefix libarchive)"
-command -v rsvg-convert >/dev/null || { echo "Missing: brew install librsvg" >&2; exit 1; }
 
 # Homebrew keeps libarchive out of the default paths.
 export PKG_CONFIG_PATH="$libarchive/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 
 mkdir -p "$build"
-
-# The icon, from the same SVG as on Linux.
-iconset="$build/rigplan.iconset"
-rm -rf "$iconset"
-mkdir -p "$iconset"
-for size in 16 32 128 256 512; do
-  rsvg-convert -w $size -h $size "$root/share/rigplan.svg" -o "$iconset/icon_${size}x${size}.png"
-  rsvg-convert -w $((size * 2)) -h $((size * 2)) "$root/share/rigplan.svg" -o "$iconset/icon_${size}x${size}@2x.png"
-done
-iconutil -c icns "$iconset" -o "$build/rigplan.icns"
 
 cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
 cmake --build "$build" -j"$(sysctl -n hw.ncpu)"
