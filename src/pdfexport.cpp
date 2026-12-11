@@ -79,8 +79,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
     y += 4 * dpmm;
 
 
-    // Legend: one entry per fixture type and mode, its name on as many lines as it takes.
-    write(tr("Legend"), 4.5, true);
+    // One entry per fixture type and mode, its name on as many lines as it takes.
     // Fixtures of one type in different colors get a line each, drawn in their color.
     struct Entry { const GdtfType *type; QString label; QString mode; int footprint; int count; QColor color; };
     QMap<QString, Entry> legend;

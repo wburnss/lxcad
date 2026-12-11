@@ -340,10 +340,9 @@ double niceStep(double pxPerMeter) {
 }
 
 // A measuring tape: the line, a tick every step with the distance from its
-// zero (its start, or its middle), smaller ticks between, and its whole
-// length past its end.
+// zero (its start, or its middle), and smaller ticks between.
 void paintTape(QPainter &painter, const Tape &tape, const QTransform &t, const QColor &ink, const PlanStyle &style,
-               const QFont &font, const QFont &bold) {
+               const QFont &font, const QFont &) {
     const double pxPerMeter = t.m11() * 1000;
     const double meters = tape.length() / 1000.0;
     const QPointF a = t.map(tape.a), b = t.map(tape.b);
@@ -397,15 +396,10 @@ void paintTape(QPainter &painter, const Tape &tape, const QTransform &t, const Q
         const QPointF z = a + dir * (zero * pxPerMeter);
         painter.drawLine(z - normal * major, z + normal * major);
     }
-    // Both ends get a full tick, and the whole length is written past the end.
+    // Both ends get a full tick.
     painter.drawLine(b, b + normal * major);
     painter.drawLine(a - normal * small, a + normal * major);
     painter.drawLine(b - normal * small, b + normal * major);
-    painter.setFont(bold);
-    const QString total = QStringLiteral("%1 m").arg(locale.toString(meters, 'f', 2));
-    const double w = QFontMetricsF(bold).horizontalAdvance(total) + style.labelPx;
-    const QPointF end = b + dir * (w / 2 + style.labelPx * 0.4);
-    painter.drawText(QRectF(end.x() - w / 2, end.y() - style.labelPx * 0.8, w, style.labelPx * 1.6), Qt::AlignCenter, total);
 }
 
 // A pipe's trim: "+6.00 m", or from one end to the other when it slopes,
