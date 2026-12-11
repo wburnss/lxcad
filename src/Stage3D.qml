@@ -68,6 +68,14 @@ Item {
         objectName: "view3d"
         anchors.fill: parent
         camera: camera
+        // Resized, a viewpoint is framed again (unless turned by hand since).
+        onWidthChanged: refit.restart()
+        onHeightChanged: refit.restart()
+        Timer {
+            id: refit
+            interval: 50
+            onTriggered: if (stage.viewpoint !== "" && view.width > 0 && view.height > 0) stage.look(stage.viewpoint)
+        }
 
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Color

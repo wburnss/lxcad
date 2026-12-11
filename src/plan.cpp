@@ -610,7 +610,9 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
                  leg(p.a3(), p.b3(), p.parts, true);
                  return out;
              }
-             const double off = truss->hubOffset(p.corner, p.ways);
+             // A two-way corner is a mitred truss, its legs on past the node by
+             // half their width; a block holds three ways or more.
+             const double off = p.ways == 2 ? -truss->width / 2 : truss->hubOffset(p.corner, p.ways);
              for (const QVector3D &end : p.legEnds3d()) {
                  const QVector3D v = end - p.a3();
                  const double l = v.length();
@@ -622,7 +624,7 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
         {QStringLiteral("hub"), [&] {
              // A corner's block, a cube of its section at the node.
              const TrussModel *truss = TrussModel::find(p.truss);
-             if (!truss || !p.isCorner())
+             if (!truss || !p.isCorner() || p.ways == 2)
                  return QVariantMap();
              QVector3D along, across, up;
              p.frame(&along, &across, &up);
@@ -3243,7 +3245,10 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
             if (len <= 0)
                 continue;
             const QVector3D d = v / float(len);
-            run(start, d, QVector3D::crossProduct(up, d).normalized(), up, len);
+            // A two-way corner is mitred: each leg runs on past the node by half
+            // its width, so the outer chords meet at the outer corner.
+            const double past = p.ways == 2 ? w / 2 : 0;
+            run(start - d * float(past), d, QVector3D::crossProduct(up, d).normalized(), up, len + past);
         }
     } else {
         run(start, along, across, up, p.trueLength());
