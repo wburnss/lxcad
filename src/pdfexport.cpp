@@ -22,7 +22,57 @@
 
 namespace {
 double sidebarMm(const QString &paper) { return paper == QLatin1String("A4") ? 64 : 80; }
+
+// Black and white blocks a metre (or a step) each, from `from` along `dir`
+// (a unit vector on the page), `count` of them, each `step` m long, `size`
+// device pixels on paper; labels beside each joint.
+void paintBar(QPainter &painter, const QPointF &from, const QPointF &dir, int count, double step, double pxPerMetre,
+              double thick, double dpmm, double firstMetre, bool labelsAcross) {
+    const QPointF normal(-dir.y(), dir.x());
+    QFont font = painter.font();
+    font.setPixelSize(int(2.2 * dpmm));
+    font.setBold(false);
+    painter.setFont(font);
+    for (int i = 0; i < count; ++i) {
+        const QPointF a = from + dir * (i * step * pxPerMetre), b = from + dir * ((i + 1) * step * pxPerMetre);
+        QPolygonF block{a - normal * (thick / 2), b - normal * (thick / 2), b + normal * (thick / 2), a + normal * (thick / 2)};
+        painter.setPen(QPen(Qt::black, 0.15 * dpmm));
+        painter.setBrush(i % 2 ? QColor(Qt::white) : QColor(Qt::black));
+        painter.drawPolygon(block);
+    }
+    painter.setPen(Qt::black);
+    for (int i = 0; i <= count; ++i) {
+        const QPointF at = from + dir * (i * step * pxPerMetre);
+        const QString text = QLocale().toString(firstMetre + i * step, 'g', 4) + QStringLiteral(" m");
+        if (labelsAcross) // beside a bar that goes up the page
+            painter.drawText(QRectF(at.x() + thick, at.y() - 2 * dpmm, 14 * dpmm, 4 * dpmm), Qt::AlignLeft | Qt::AlignVCenter, text);
+        else
+            painter.drawText(QRectF(at.x() - 8 * dpmm, at.y() + thick * 0.7, 16 * dpmm, 3.5 * dpmm), Qt::AlignCenter, text);
+    }
+}
 } // namespace
+
+void Plan::paintRulers(QPainter &painter, const QTransform &t, const QRectF &drawing, double dpmm, int scale) const {
+    painter.save();
+    painter.setClipRect(drawing);
+    const double pxPerMetre = 1000.0 / scale * dpmm;
+    // A metre is so many paper mm; a step is 1, 2 or 5 m, whatever is at least 8 mm.
+    double step = 1;
+    for (double s : {1.0, 2.0, 5.0, 10.0})
+        if (s * pxPerMetre >= 8 * dpmm) { step = s; break; }
+    // The scale, at the bottom left: about a quarter of the drawing's width.
+    const int count = std::max(2, int(drawing.width() * 0.25 / (step * pxPerMetre)));
+    paintBar(painter, QPointF(drawing.left() + 8 * dpmm, drawing.bottom() - 9 * dpmm), QPointF(1, 0), count, step, pxPerMetre,
+             1.6 * dpmm, dpmm, 0, false);
+    // Up the left edge, the distance upstage from the plan's zero (the stage's
+    // front edge, where the plan starts), a metre a block.
+    const QPointF zero = t.map(QPointF(0, 0));
+    const double top = drawing.top() + 4 * dpmm;
+    const int up = int((zero.y() - top) / (step * pxPerMetre));
+    if (up >= 1 && zero.y() <= drawing.bottom())
+        paintBar(painter, QPointF(drawing.left() + 3 * dpmm, zero.y()), QPointF(0, -1), up, step, pxPerMetre, 1.6 * dpmm, dpmm, 0, true);
+    painter.restore();
+}
 
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut) const {
     const double sidebar = sidebarMm(m_paper) * dpmm;
@@ -54,6 +104,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
 
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
     PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm));
+    paintRulers(painter, t, drawing, dpmm, scale);
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
@@ -79,32 +130,15 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
     write(tr("Scale 1:%1 on %2").arg(scale).arg(m_paper), 3.2, false, Qt::darkGray);
     y += 4 * dpmm;
 
-    // The truss's weight, for the total (its parts are listed in the inspector).
-    double trussWeight = 0;
-    for (const Pipe &p : m_pipes) {
-        const TrussModel *model = isVisible(p) ? TrussModel::find(p.truss) : nullptr;
-        if (!model)
-            continue;
-        if (p.isCorner()) {
-            if (const TrussModel::Corner *c = model->corner(p.corner, p.ways))
-                trussWeight += c->weight;
-            continue;
-        }
-        for (const TrussModel::Section &s : model->pieces(p.trueLength(), p.parts))
-            trussWeight += s.weight;
-    }
 
     // Legend: one entry per fixture type and mode, its name on as many lines as it takes.
     write(tr("Legend"), 4.5, true);
     // Fixtures of one type in different colors get a line each, drawn in their color.
     struct Entry { const GdtfType *type; QString label; QString mode; int footprint; int count; QColor color; };
     QMap<QString, Entry> legend;
-    double weight = 0, power = 0;
-    int shownFixtures = 0;
     for (const Fixture &f : m_fixtures) {
         if (!isVisible(f))
             continue;
-        ++shownFixtures;
         const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
         const QString color = colorOf(f);
         const QString key = f.type + QLatin1Char('\n') + f.mode + QLatin1Char('\n') + color;
@@ -112,10 +146,6 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         if (it == legend.end())
             it = legend.insert(key, {t, t ? t->label() : typeLabel(f.type), f.mode, footprint(f), 0, QColor(color)});
         ++it->count;
-        if (t) {
-            weight += t->weight;
-            power += t->power;
-        }
     }
     const double tx = x + 17 * dpmm, tw = w - 17 * dpmm;
     for (const Entry &e : std::as_const(legend)) {
@@ -134,15 +164,14 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         painter.setFont(small);
         const QRectF detailBox = painter.boundingRect(QRectF(tx, y, tw, 1e6), Qt::TextWordWrap, detail);
         const double height = std::max(14 * dpmm, titleBox.height() + detailBox.height() + 3 * dpmm);
-        if (y + height > block.bottom() - 30 * dpmm) {
+        if (y + height > block.bottom() - 8 * dpmm) {
             write(tr("and %Ln more types, in the report", "", int(legend.size())), 2.7, false, Qt::darkGray);
             break;
         }
         const double symbolPxPerMeter = e.type ? std::min(11 * dpmm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * dpmm)
                                                : 30 * dpmm;
         PlanRenderer::paintSymbol(painter, e.type, QPointF(x + 7 * dpmm, y + 7 * dpmm), symbolPxPerMeter, 0,
-                                  e.color.isValid() ? PlanRenderer::tint(e.color) : QColor(245, 245, 245),
-                                  e.color.isValid() ? e.color : QColor(Qt::black), (e.color.isValid() ? 0.36 : 0.18) * dpmm);
+                                  e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black), 0.18 * dpmm);
         painter.setFont(name);
         painter.setPen(Qt::black);
         painter.drawText(QRectF(tx, y, tw, titleBox.height()), Qt::TextWordWrap, title);
@@ -152,16 +181,6 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         y += height;
     }
 
-    // Totals at the bottom of the block.
-    y = block.bottom() - 26 * dpmm;
-    painter.setPen(QPen(Qt::black, 0.25 * dpmm));
-    painter.drawLine(QPointF(block.left(), y - 3 * dpmm), QPointF(block.right(), y - 3 * dpmm));
-    write(tr("%Ln fixtures", "", shownFixtures), 3.6, true);
-    if (weight > 0 || trussWeight > 0)
-        write(tr("Weight: %1 kg").arg(QLocale().toString(weight + trussWeight, 'f', 0)), 3.2, false);
-    if (power > 0)
-        write(tr("Power: %1 kW").arg(QLocale().toString(power / 1000, 'f', 1)), 3.2, false);
-    write(QStringLiteral("Rig Plan"), 2.6, false, Qt::gray);
     painter.restore();
 }
 

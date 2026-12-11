@@ -3,6 +3,8 @@
 // house, drawn far to near with black outlines, so it prints as vectors.
 
 #include <QDate>
+#include <QJsonDocument>
+#include <QVariantMap>
 #include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
@@ -45,7 +47,102 @@ QColor shade(const QColor &base, const QVector3D &normal) {
     return QColor::fromRgbF(float(base.redF() * k), float(base.greenF() * k), float(base.blueF() * k));
 }
 
+constexpr double kSketchFov = 45; // degrees, up the page, as the 3D view's camera
+
 } // namespace
+
+void Plan::sketchBounds(QVector3D *lo, QVector3D *hi, QList<QVector3D> *points) const {
+    bool any = false;
+    auto add = [&](const QVector3D &v) {
+        if (points)
+            points->append(v);
+        if (!any) { *lo = *hi = v; any = true; return; }
+        *lo = QVector3D(std::min(lo->x(), v.x()), std::min(lo->y(), v.y()), std::min(lo->z(), v.z()));
+        *hi = QVector3D(std::max(hi->x(), v.x()), std::max(hi->y(), v.y()), std::max(hi->z(), v.z()));
+    };
+    for (const Pipe &p : m_pipes)
+        if (isVisible(p))
+            for (const QVector3D &v : {p.a3(), p.b3()})
+                add(v + QVector3D(0, 0, float(2 * p.halfSection())));
+    for (const Fixture &f : m_fixtures)
+        if (isVisible(f))
+            for (float dz : {-500.f, 300.f})
+                add(QVector3D(float(f.pos.x()), float(f.pos.y()), float(f.z) + dz));
+    for (const Tape &t : m_tapes)
+        if (isVisible(t) && t.hasVolume())
+            for (const QPointF &c : t.outline())
+                for (double z : {t.base, t.base + t.tall})
+                    add(QVector3D(float(c.x()), float(c.y()), float(z)));
+    if (!any) {
+        *lo = QVector3D(-5000, 0, 0);
+        *hi = QVector3D(5000, 8000, 6000);
+    }
+    lo->setZ(std::min(lo->z(), 0.0f));
+}
+
+void Plan::sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward) const {
+    // Taken from the 3D view or moved on the preview, unless it looks straight up or down.
+    if (!m_sketchLook.isNull() && std::abs(m_sketchLook.z()) < 0.995f) {
+        *eye = m_sketchEye;
+        *forward = m_sketchLook;
+        return;
+    }
+    // From the house, a little to its right and above, far enough back for it all to show.
+    QVector3D lo, hi;
+    QList<QVector3D> points;
+    sketchBounds(&lo, &hi, &points);
+    const QVector3D target = (lo + hi) / 2;
+    const double yaw = qDegreesToRadians(m_sketchYaw), pitch = qDegreesToRadians(m_sketchPitch);
+    const QVector3D back = QVector3D(float(std::sin(yaw) * std::cos(pitch)), float(-std::cos(yaw) * std::cos(pitch)), float(std::sin(pitch)));
+    const QVector3D f = -back;
+    const QVector3D right = QVector3D::crossProduct(f, QVector3D(0, 0, 1)).normalized();
+    const QVector3D up = QVector3D::crossProduct(right, f);
+    const double half = std::tan(qDegreesToRadians(kSketchFov / 2)) * 0.9;
+    double distance = std::max(4000.0, double((hi - lo).length()));
+    for (int i = 0; i < 8; ++i) {
+        double worst = 0;
+        const QVector3D e = target + back * float(distance);
+        for (const QVector3D &p : std::as_const(points)) {
+            const QVector3D v = p - e;
+            const double d = std::max(100.0, double(QVector3D::dotProduct(v, f)));
+            worst = std::max({worst, std::abs(QVector3D::dotProduct(v, right)) / d / (half * aspect),
+                              std::abs(QVector3D::dotProduct(v, up)) / d / half});
+        }
+        distance *= std::clamp(worst, 0.5, 2.0);
+    }
+    *eye = target + back * float(distance);
+    *forward = f;
+}
+
+QVariantMap Plan::sketchCamera() const {
+    const QSizeF paper = paperSize() - QSizeF(20, 20);
+    QVector3D eye, forward;
+    sketchCameraFor(paper.width() / paper.height(), &eye, &forward);
+    QVector3D lo, hi;
+    sketchBounds(&lo, &hi);
+    return {{QStringLiteral("eye"), eye}, {QStringLiteral("look"), forward}, {QStringLiteral("middle"), (lo + hi) / 2}};
+}
+
+void Plan::beginSketchMove() {
+    checkpoint();
+}
+
+void Plan::moveSketchCamera(const QVector3D &eye, const QVector3D &look) {
+    if (look.length() < 1e-6f)
+        return;
+    m_sketchEye = eye;
+    m_sketchLook = look.normalized();
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::endSketchMove() {
+    if (QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == m_undo.last()) {
+        m_undo.removeLast();
+        return;
+    }
+    commit();
+}
 
 void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) const {
     QList<Prim> prims;
@@ -159,7 +256,8 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         p.frame(&along, &across, &up);
         const double half = p.halfSection();
         const QVector3D start = p.a3() + QVector3D(0, 0, float(half));
-        auto run = [&](const QVector3D &from, const QVector3D &d, double length, const QList<double> &parts, bool plate) {
+        auto run = [&](const QVector3D &from, const QVector3D &d, double length, const QList<double> &parts, bool plate,
+                       double clipAt = 0, double clipSlope = 0) {
             if (length <= 0)
                 return;
             const QVector3D n = QVector3D::crossProduct(up, d).normalized();
@@ -170,7 +268,7 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
                 all.append({a, b});
                 return;
             }
-            for (const TrussModel::Bar &bar : truss->bars(length, parts, plate)) {
+            for (const TrussModel::Bar &bar : TrussModel::clipped(truss->bars(length, parts, plate), clipAt, clipSlope)) {
                 // Long tubes in pieces, so each is put in its right place far to near.
                 const QVector3D a = at(bar.a), b = at(bar.b);
                 const int pieces = std::max(1, int((b - a).length() / 400));
@@ -184,12 +282,19 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         if (!p.isCorner()) {
             run(start, along, p.trueLength(), p.parts, true);
         } else {
-            const double past = truss && p.ways == 2 ? truss->width / 2 : 0;
-            for (const QVector3D &end : p.legEnds3d()) {
-                const QVector3D v = end - p.a3();
+            const QList<QVector3D> ends = p.legEnds3d();
+            for (int i = 0; i < ends.size(); ++i) {
+                const QVector3D v = ends[i] - p.a3();
                 const double l = v.length();
-                if (l > 0)
-                    run(start - v / float(l) * float(past), v / float(l), l + past, {l + past}, false);
+                if (l <= 0)
+                    continue;
+                const QVector3D d = v / float(l);
+                double slope = 0, past = 0;
+                // Mitred, with this drawing's sideways axis, up × d.
+                if (truss && p.mitre(i, QVector3D::crossProduct(up, d).normalized(), truss->width / 2, &slope, &past))
+                    run(start - d * float(past), d, l + past, {l + past}, false, past, slope);
+                else
+                    run(start, d, l, {l}, false);
             }
         }
     }
@@ -230,24 +335,8 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
     if (all.isEmpty())
         return;
 
-    // The camera: from the house, a little to its right and above, at the middle of it all.
-    QVector3D lo = all.first(), hi = all.first();
-    for (const QVector3D &v : std::as_const(all)) {
-        lo = QVector3D(std::min(lo.x(), v.x()), std::min(lo.y(), v.y()), std::min(lo.z(), v.z()));
-        hi = QVector3D(std::max(hi.x(), v.x()), std::max(hi.y(), v.y()), std::max(hi.z(), v.z()));
-    }
-    lo.setZ(std::min(lo.z(), 0.0f));
-    const QVector3D target = (lo + hi) / 2;
-    const double size = std::max(4000.0, double((hi - lo).length()));
-    const double yaw = qDegreesToRadians(m_sketchYaw), pitch = qDegreesToRadians(m_sketchPitch);
-    QVector3D eye = target + QVector3D(float(std::sin(yaw) * std::cos(pitch)), float(-std::cos(yaw) * std::cos(pitch)),
-                                       float(std::sin(pitch))) * float(size * 1.3);
-    QVector3D forward = (target - eye).normalized();
-    // Taken from the 3D view, unless it looks straight up or down (no up to keep).
-    if (!m_sketchLook.isNull() && std::abs(m_sketchLook.z()) < 0.995f) {
-        eye = m_sketchEye;
-        forward = m_sketchLook;
-    }
+    QVector3D eye, forward;
+    sketchCameraFor(area.width() / std::max(1.0, area.height()), &eye, &forward);
     const QVector3D right = QVector3D::crossProduct(forward, QVector3D(0, 0, 1)).normalized();
     const QVector3D upward = QVector3D::crossProduct(right, forward);
     auto project = [&](const QVector3D &p, double *depth) {
@@ -271,7 +360,6 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
     }
 
     // Project, cull the faces turned away, and find how big it all is.
-    QRectF bounds;
     QList<Prim> shown;
     for (Prim &prim : prims) {
         if (prim.edge) {
@@ -325,14 +413,11 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
                 normal = -normal;
             prim.fill = shade(prim.fill, normal);
         }
-        bounds = bounds.isNull() ? prim.shape.boundingRect() : bounds.united(prim.shape.boundingRect());
         shown.append(prim);
     }
-    if (bounds.width() <= 0 || bounds.height() <= 0)
-        return;
-    const QRectF inner = area.adjusted(area.width() * 0.04, area.height() * 0.05, -area.width() * 0.04, -area.height() * 0.05);
-    const double k = std::min(inner.width() / bounds.width(), inner.height() / bounds.height());
-    const QPointF offset = inner.center() - bounds.center() * k;
+    // A camera's lens: the page's height is its field of view.
+    const double k = area.height() / 2 / std::tan(qDegreesToRadians(kSketchFov / 2));
+    const QPointF offset = area.center();
     std::stable_sort(shown.begin(), shown.end(), [](const Prim &a, const Prim &b) { return a.depth > b.depth; });
 
     painter.save();

@@ -2,6 +2,8 @@
 
 #include <QImage>
 #include <QPainter>
+#include <QQuaternion>
+#include <QVector3D>
 
 #include "plan.h"
 #include "planrenderer.h"
@@ -134,4 +136,59 @@ void SheetView::paint(QPainter *painter) {
         m_plan->paintSketchPage(*painter, page, dpmm);
     else
         m_plan->paintReport(*painter, page, dpmm, m_page - 2);
+}
+
+namespace {
+// The camera, the point it turns about (where it looks, as far off as the rig's middle).
+struct SketchCam {
+    QVector3D eye, look, target;
+    double distance = 1;
+};
+SketchCam sketchCam(const Plan &plan) {
+    const QVariantMap m = plan.sketchCamera();
+    SketchCam c{m.value(QStringLiteral("eye")).value<QVector3D>(), m.value(QStringLiteral("look")).value<QVector3D>()};
+    const QVector3D middle = m.value(QStringLiteral("middle")).value<QVector3D>();
+    c.distance = std::max(1000.0, double(QVector3D::dotProduct(middle - c.eye, c.look)));
+    c.target = c.eye + c.look * float(c.distance);
+    return c;
+}
+} // namespace
+
+void SheetView::orbitSketch(double dx, double dy) {
+    if (!m_plan)
+        return;
+    SketchCam c = sketchCam(*m_plan);
+    // Round the vertical through the rig, then up and down, never past straight down or level.
+    QVector3D back = -c.look;
+    back = QQuaternion::fromAxisAndAngle(0, 0, 1, float(-dx * 0.3)).rotatedVector(back);
+    const QVector3D right = QVector3D::crossProduct(-back, QVector3D(0, 0, 1)).normalized();
+    const QVector3D tipped = QQuaternion::fromAxisAndAngle(right, float(-dy * 0.3)).rotatedVector(back);
+    const double elevation = qRadiansToDegrees(std::asin(std::clamp(double(tipped.z()), -1.0, 1.0)));
+    if (elevation > -10 && elevation < 85)
+        back = tipped;
+    m_plan->moveSketchCamera(c.target + back * float(c.distance), -back);
+}
+
+void SheetView::panSketch(double dx, double dy) {
+    if (!m_plan)
+        return;
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (page.height() <= 0)
+        return;
+    const SketchCam c = sketchCam(*m_plan);
+    // A pixel is this many mm at the rig's distance (the page's height is the 45° lens).
+    const double mm = 2 * c.distance * std::tan(qDegreesToRadians(22.5)) / page.height();
+    const QVector3D right = QVector3D::crossProduct(c.look, QVector3D(0, 0, 1)).normalized();
+    const QVector3D up = QVector3D::crossProduct(right, c.look);
+    const QVector3D move = (-right * float(dx) + up * float(dy)) * float(mm);
+    m_plan->moveSketchCamera(c.eye + move, c.look);
+}
+
+void SheetView::zoomSketch(double factor) {
+    if (!m_plan)
+        return;
+    const SketchCam c = sketchCam(*m_plan);
+    const double distance = std::clamp(c.distance * factor, 1500.0, 200000.0);
+    m_plan->moveSketchCamera(c.target - c.look * float(distance), c.look);
 }

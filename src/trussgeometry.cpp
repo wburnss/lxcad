@@ -45,7 +45,7 @@ void TrussGeometry::rebuild() {
         QList<double> parts;
         for (const QVariant &p : std::as_const(m_parts))
             parts.append(p.toDouble());
-        const QList<TrussModel::Bar> bars = model->bars(m_length, parts, m_startPlate);
+        const QList<TrussModel::Bar> bars = TrussModel::clipped(model->bars(m_length, parts, m_startPlate), m_clipAt, m_clipSlope);
         m_barCount = int(bars.size());
         const float half = float(m_length / 2);
         // Plan mm (x along, y across, z up) to scene units (x along, y up, z across).

@@ -170,7 +170,6 @@
   "Plan": "Plan",
   "Plans and MVR scenes": "Plans and MVR scenes",
   "Position": "Position",
-  "Power: %1 kW": "Power: %1 kW",
   "Powered by GDTF": "Powered by GDTF",
   "Press P to draw a pipe, pick a fixture type on the left and click to hang it,\nor open an MVR scene with Ctrl+O.": "Press P to draw a pipe, pick a fixture type on the left and click to hang it,\nor open an MVR scene with Ctrl+O.",
   "Purpose": "Purpose",
@@ -229,7 +228,6 @@
   "User": "User",
   "User name": "User name",
   "Venue": "Venue",
-  "Weight: %1 kg": "Weight: %1 kg",
   "Wheel": "Wheel",
   "Your changes are lost if you don't save them.": "Your changes are lost if you don't save them.",
   "Zoom; right or middle drag pans": "Zoom; right or middle drag pans",
@@ -400,5 +398,6 @@
   "The PDF's 3D page will look from here": "The PDF's 3D page will look from here",
   "The PDF's 3D page now looks from this view": "The PDF's 3D page now looks from this view",
   "From the house": "From the house",
-  "3D view": "3D view"
+  "3D view": "3D view",
+  "Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer": "Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer"
 }

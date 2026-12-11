@@ -279,6 +279,23 @@ QList<QVector3D> Pipe::legEnds3d() const {
     return out;
 }
 
+bool Pipe::mitre(int leg, const QVector3D &n, double halfWidth, double *slope, double *past) const {
+    const QList<QVector3D> ends = legEnds3d();
+    if (ways != 2 || ends.size() != 2)
+        return false;
+    const QVector3D d = (ends[leg] - a3()).normalized(), e = (ends[1 - leg] - a3()).normalized();
+    const QVector3D m = d - e;
+    if (m.length() < 1e-4f)
+        return false;
+    const double dm = QVector3D::dotProduct(d, m);
+    if (dm < 1e-4)
+        return false;
+    *slope = -double(QVector3D::dotProduct(n, m)) / dm;
+    // Never beyond the other leg's far side, at a very sharp corner.
+    *past = std::min(std::abs(*slope) * halfWidth, halfWidth * 4);
+    return true;
+}
+
 QList<QPointF> Pipe::legEnds() const {
     QList<QPointF> out;
     if (isLevel() && std::abs(roll) < 1e-6) {
@@ -605,7 +622,8 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
              auto local = [&](const QVector3D &v) {
                  return QVector3D(QVector3D::dotProduct(v, along), QVector3D::dotProduct(v, up), -QVector3D::dotProduct(v, across)) / 10;
              };
-             auto leg = [&](const QVector3D &from, const QVector3D &to, const QList<double> &parts, bool startPlate) {
+             auto leg = [&](const QVector3D &from, const QVector3D &to, const QList<double> &parts, bool startPlate,
+                            double clipAt = 0, double clipSlope = 0) {
                  const QVector3D v = to - from;
                  const double len = v.length();
                  if (len <= 0)
@@ -620,20 +638,33 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
                      {QStringLiteral("length"), len},
                      {QStringLiteral("parts"), pieces},
                      {QStringLiteral("startPlate"), startPlate},
+                     {QStringLiteral("clipAt"), clipAt},
+                     {QStringLiteral("clipSlope"), clipSlope},
                  });
              };
              if (!p.isCorner()) {
                  leg(p.a3(), p.b3(), p.parts, true);
                  return out;
              }
-             // A two-way corner is a mitred truss, its legs on past the node by
-             // half their width; a block holds three ways or more.
-             const double off = p.ways == 2 ? -truss->width / 2 : truss->hubOffset(p.corner, p.ways);
-             for (const QVector3D &end : p.legEnds3d()) {
-                 const QVector3D v = end - p.a3();
+             // A two-way corner is a mitred truss: each leg reaches back past the
+             // node and its tubes are cut on the plane it shares with the other.
+             // A block holds three ways or more.
+             const QList<QVector3D> ends = p.legEnds3d();
+             for (int i = 0; i < ends.size(); ++i) {
+                 const QVector3D v = ends[i] - p.a3();
                  const double l = v.length();
+                 if (l <= 0)
+                     continue;
+                 const QVector3D d = v / float(l);
+                 double slope = 0, past = 0;
+                 // The mesh's tubes go sideways along d × up.
+                 if (p.mitre(i, QVector3D::crossProduct(d, up), truss->width / 2, &slope, &past)) {
+                     leg(p.a3() - d * float(past), ends[i], {l + past}, false, past, slope);
+                     continue;
+                 }
+                 const double off = truss->hubOffset(p.corner, p.ways);
                  if (l > off)
-                     leg(p.a3() + v / float(l) * float(off), end, {l - off}, false);
+                     leg(p.a3() + d * float(off), ends[i], {l - off}, false);
              }
              return out;
          }()},
@@ -3234,15 +3265,18 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
     QList<QPolygonF> out;
     double far = 0;
     int counted = 0;
-    auto run = [&](const QVector3D &from, const QVector3D &d, const QVector3D &n, const QVector3D &u, double len) {
+    // A run from `from` along d; a mitred leg starts on the slant s = clipAt + clipSlope · y.
+    auto run = [&](const QVector3D &from, const QVector3D &d, const QVector3D &n, const QVector3D &u, double len,
+                   double clipAt = 0, double clipSlope = 0) {
         if (len <= 0)
             return;
         auto at = [&](double s, double y, double z) { return from + d * float(s) + n * float(y) + u * float(z); };
+        auto first = [&](double y) { return std::clamp(clipAt + clipSlope * y, 0.0, len); };
         QList<QPointF> points;
-        for (double s : {0.0, len})
+        for (bool far : {false, true})
             for (double y : {-w / 2, w / 2})
                 for (double z : {-h / 2, h / 2})
-                    points.append(project(at(s, y, z)));
+                    points.append(project(at(far ? len : first(y), y, z)));
         out.append(convexHull(points));
         far += -double(QVector3D::dotProduct(at(len / 2, 0, 0), toward));
         ++counted;
@@ -3253,7 +3287,7 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
         QPointF lowYZ, highYZ;
         for (const auto &[cy, cz] : truss->chords()) {
             const double y = cy, z = cz - h / 2;
-            lines->append(QLineF(project(at(0, y, z)), project(at(len, y, z))));
+            lines->append(QLineF(project(at(first(y), y, z)), project(at(len, y, z))));
             // Highest and lowest as the view shows them.
             const QVector3D off = n * float(y) + u * float(z);
             const double screenUp = top ? QVector3D::dotProduct(off, QVector3D::crossProduct(toward, d).normalized()) : off.z();
@@ -3262,22 +3296,27 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
         }
         const double step = std::max(200.0, h);
         bool upward = true;
-        for (double s = 0; s + step <= len + 1; s += step, upward = !upward) {
+        for (double s = std::max(first(-w / 2), first(w / 2)); s + step <= len + 1; s += step, upward = !upward) {
             const QPointF s0 = upward ? lowYZ : highYZ, s1 = upward ? highYZ : lowYZ;
             lines->append(QLineF(project(at(s, s0.x(), s0.y())), project(at(s + step, s1.x(), s1.y()))));
         }
     };
     if (p.isCorner()) {
-        for (const QVector3D &end : p.legEnds3d()) {
+        const QList<QVector3D> ends = p.legEnds3d();
+        for (const QVector3D &end : ends) {
             const QVector3D v = end - p.a3();
             const double len = v.length();
             if (len <= 0)
                 continue;
             const QVector3D d = v / float(len);
-            // A two-way corner is mitred: each leg runs on past the node by half
-            // its width, so the outer chords meet at the outer corner.
-            const double past = p.ways == 2 ? w / 2 : 0;
-            run(start - d * float(past), d, QVector3D::crossProduct(up, d).normalized(), up, len + past);
+            // A two-way corner is mitred: each leg reaches back past the node,
+            // cut on the plane it shares with the other.
+            const QVector3D n = QVector3D::crossProduct(up, d).normalized();
+            double slope = 0, past = 0;
+            if (p.mitre(int(&end - &ends[0]), n, w / 2, &slope, &past))
+                run(start - d * float(past), d, n, up, len + past, past, slope);
+            else
+                run(start, d, n, up, len);
         }
     } else {
         run(start, along, across, up, p.trueLength());

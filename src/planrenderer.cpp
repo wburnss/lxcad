@@ -452,6 +452,8 @@ PlanStyle sheetStyle(double dpmm) {
     style.showSelection = false;
     style.grid = QColor(232, 232, 232);
     style.sheet = true;
+    style.solidSymbols = true;
+    style.patchTags = true;
     return style;
 }
 
@@ -613,8 +615,9 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const bool selected = style.showSelection && plan.isSelected(f.uuid);
         // A fixture given a color has it as its outline and a paler tint of it as its body.
         const QColor color(plan.colorOf(f));
-        const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
-        const QColor fill = selected ? style.accent : color.isValid() ? tint(color) : style.symbolFill;
+        const bool solid = style.solidSymbols && color.isValid() && !selected;
+        const QColor ink = selected ? style.accent : solid ? style.ink : color.isValid() ? color : style.ink;
+        const QColor fill = selected ? style.accent : solid ? color : color.isValid() ? tint(color) : style.symbolFill;
         // Flat on the plan, however it is tipped: the front and side views show that.
         paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation, fill, ink,
                     style.lineWidth * (selected || color.isValid() ? 2 : 1));
@@ -648,8 +651,25 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             painter.setPen(conflict ? QColor(Qt::white) : style.ink);
             painter.drawText(bubble, Qt::AlignCenter, id);
         }
-        // The patch just upstage of it.
-        if (style.showPatch && f.address > 0) {
+        // The patch just upstage of it: in a tag of the fixture's color, on the sheet.
+        if (style.showPatch && f.address > 0 && style.patchTags) {
+            const QColor color(plan.colorOf(f));
+            const QColor tag = conflict ? style.conflict : color.isValid() ? color : QColor(225, 225, 225);
+            const bool dark = tag.lightnessF() < 0.45;
+            const QString patch = QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0'));
+            const double h = style.labelPx * 1.45;
+            const double w = QFontMetricsF(font).horizontalAdvance(patch) + style.labelPx * 0.7;
+            QRectF box = QRectF(at.x() - w / 2, at.y() - reach - h + style.labelPx * 0.15, w, h).translated(shift(patchOffset));
+            if (!patchOffset.isNull())
+                leader(at, box);
+            painter.setPen(QPen(style.ink, style.lineWidth));
+            painter.setBrush(tag);
+            painter.drawRect(box);
+            painter.setFont(font);
+            painter.setPen(dark ? QColor(Qt::white) : style.ink);
+            painter.drawText(box, Qt::AlignCenter, patch);
+            record(f.uuid, "patch", box);
+        } else if (style.showPatch && f.address > 0) {
             painter.setFont(font);
             painter.setPen(conflict ? style.conflict : style.muted);
             const double h = style.labelPx * 1.4;

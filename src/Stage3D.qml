@@ -197,6 +197,8 @@ Item {
                                     length: legNode.modelData.length
                                     parts: legNode.modelData.parts
                                     startPlate: legNode.modelData.startPlate
+                                    clipAt: legNode.modelData.clipAt || 0
+                                    clipSlope: legNode.modelData.clipSlope || 0
                                 }
                                 pickable: true
                                 property string uuid: pipeNode.p.uuid

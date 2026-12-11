@@ -952,8 +952,19 @@ ApplicationWindow {
                             // Wheel to zoom, drag to move around, double click to see it whole.
                             WheelHandler {
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                                onWheel: (event) => sheetView.zoomAt(Math.pow(1.0015, event.angleDelta.y), point.position.x, point.position.y)
+                                onWheel: (event) => {
+                                    // On the 3D page the wheel brings its camera nearer or farther.
+                                    if (sheetView.page === 1) {
+                                        if (!sketchWheel.running) plan.beginSketchMove()
+                                        sketchWheel.restart()
+                                        sheetView.zoomSketch(Math.pow(0.999, event.angleDelta.y))
+                                        return
+                                    }
+                                    sheetView.zoomAt(Math.pow(1.0015, event.angleDelta.y), point.position.x, point.position.y)
+                                }
                             }
+                            // A burst of wheel steps is one undo.
+                            Timer { id: sketchWheel; interval: 400; onTriggered: plan.endSketchMove() }
                             // A label on the plan's page is picked up and moved where it reads
                             // best on paper (the sheet keeps its own places for them); anywhere
                             // else, dragging moves around the sheet.
@@ -963,13 +974,22 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 property bool labelDragging: false
+                                property bool turning: false
                                 property point last
                                 property point pressPlan
-                                cursorShape: labelDragging ? Qt.ClosedHandCursor
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                cursorShape: turning ? Qt.ClosedHandCursor : sheetView.page === 1 ? Qt.OpenHandCursor
+                                           : labelDragging ? Qt.ClosedHandCursor
                                            : (sheetView.page === 0 && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
                                              ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 onPressed: (mouse) => {
                                     last = Qt.point(mouse.x, mouse.y)
+                                    // The 3D page: drag to turn round the rig, right drag (or Shift) to move it across.
+                                    if (sheetView.page === 1) {
+                                        plan.beginSketchMove()
+                                        turning = true
+                                        return
+                                    }
                                     const label = sheetView.labelAt(mouse.x, mouse.y)
                                     if (label.uuid !== undefined) {
                                         if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
@@ -980,6 +1000,14 @@ ApplicationWindow {
                                 }
                                 onPositionChanged: (mouse) => {
                                     if (!pressed) return
+                                    if (turning) {
+                                        if ((mouse.buttons & (Qt.RightButton | Qt.MiddleButton)) || (mouse.modifiers & Qt.ShiftModifier))
+                                            sheetView.panSketch(mouse.x - last.x, mouse.y - last.y)
+                                        else
+                                            sheetView.orbitSketch(mouse.x - last.x, mouse.y - last.y)
+                                        last = Qt.point(mouse.x, mouse.y)
+                                        return
+                                    }
                                     if (labelDragging) {
                                         const p = sheetView.toPlan(mouse.x, mouse.y)
                                         plan.moveLabelBy(p.x - pressPlan.x, p.y - pressPlan.y)
@@ -990,9 +1018,11 @@ ApplicationWindow {
                                 }
                                 onReleased: {
                                     if (labelDragging) plan.endLabelMove()
+                                    if (turning) plan.endSketchMove()
                                     labelDragging = false
+                                    turning = false
                                 }
-                                onDoubleClicked: sheetView.reset()
+                                onDoubleClicked: if (sheetView.page !== 1) sheetView.reset()
                             }
                         }
                         // The plan's page, or the fixture report's.
@@ -1118,7 +1148,9 @@ ApplicationWindow {
                             elide: Text.ElideRight
                             color: win.muted
                             font.pixelSize: 12
-                            text: qsTr("Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole")
+                            text: sheetView.page === 1
+                                  ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
+                                  : qsTr("Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole")
                         }
                     }
                 }

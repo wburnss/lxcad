@@ -49,6 +49,12 @@ struct Pipe {
     // A corner's leg ends, seen from above and in 3D (at the trim level).
     QList<QPointF> legEnds() const;
     QList<QVector3D> legEnds3d() const;
+    // A two-way corner's leg `leg` is mitred where it meets the other: with
+    // `n` its tubes' sideways axis (world), a tube point x along the leg (from
+    // the node) and y across is kept when x >= slope · y; `past` is how far
+    // the leg reaches back beyond the node for its outer side, half its width
+    // times |slope|. False when the corner has no mitre.
+    bool mitre(int leg, const QVector3D &n, double halfWidth, double *slope, double *past) const;
 
     QPointF center() const { return (a + b) / 2; }
     // Seen from above.
@@ -425,6 +431,8 @@ public:
     void paintSheet(QPainter &painter, const QRectF &page, double dpmm) const;
     // Where the plan goes on the sheet's `page` (inside its margins): the
     // drawing's frame, plan mm to device pixels, and the scale (1:scale).
+    // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
+    void paintRulers(QPainter &painter, const QTransform &t, const QRectF &drawing, double dpmm, int scale) const;
     QTransform sheetTransform(const QRectF &page, double dpmm, int *scale = nullptr, QRectF *drawing = nullptr) const;
     // The fixture report after the sheet: a table of every fixture shown, its
     // ID, type, mode, patch, position and layer, as many pages as it takes.
@@ -438,6 +446,14 @@ public:
     // goes back to the view from the house.
     Q_INVOKABLE void setSketchCamera(const QVector3D &eye, const QVector3D &look);
     Q_INVOKABLE bool hasSketchCamera() const { return !m_sketchLook.isNull(); }
+    // Where it looks from now, for moving it on the preview: {eye, look, middle}
+    // (middle is the rig's, to turn about); moved live between begin and end.
+    Q_INVOKABLE QVariantMap sketchCamera() const;
+    Q_INVOKABLE void beginSketchMove();
+    Q_INVOKABLE void moveSketchCamera(const QVector3D &eye, const QVector3D &look);
+    Q_INVOKABLE void endSketchMove();
+    void sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward) const;
+    void sketchBounds(QVector3D *lo, QVector3D *hi, QList<QVector3D> *points = nullptr) const;
     QList<const Fixture *> reportFixtures() const;
     void paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
 

@@ -13,6 +13,9 @@ class TrussGeometry : public QQuick3DGeometry {
     Q_PROPERTY(QVariantList parts READ parts WRITE setParts NOTIFY changed)
     Q_PROPERTY(bool startPlate READ startPlate WRITE setStartPlate NOTIFY changed)
     Q_PROPERTY(int barCount READ barCount NOTIFY changed)
+    // A mitred corner's leg: tubes cut where x < clipAt + clipSlope · y (mm).
+    Q_PROPERTY(double clipAt READ clipAt WRITE setClipAt NOTIFY changed)
+    Q_PROPERTY(double clipSlope READ clipSlope WRITE setClipSlope NOTIFY changed)
 
 public:
     explicit TrussGeometry(QQuick3DObject *parent = nullptr);
@@ -26,6 +29,10 @@ public:
     bool startPlate() const { return m_startPlate; }
     void setStartPlate(bool on);
     int barCount() const { return m_barCount; }
+    double clipAt() const { return m_clipAt; }
+    void setClipAt(double mm) { if (mm != m_clipAt) { m_clipAt = mm; rebuild(); } }
+    double clipSlope() const { return m_clipSlope; }
+    void setClipSlope(double s) { if (s != m_clipSlope) { m_clipSlope = s; rebuild(); } }
 
 signals:
     void changed();
@@ -38,4 +45,5 @@ private:
     QVariantList m_parts;
     bool m_startPlate = true;
     int m_barCount = 0;
+    double m_clipAt = 0, m_clipSlope = 0;
 };

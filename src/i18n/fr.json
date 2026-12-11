@@ -185,7 +185,6 @@
   "Plan": "Plan",
   "Plans and MVR scenes": "Plans et scènes MVR",
   "Position": "Position",
-  "Power: %1 kW": "Puissance : %1 kW",
   "Powered by GDTF": "Powered by GDTF",
   "Press P to draw a pipe, pick a fixture type on the left and click to hang it,\nor open an MVR scene with Ctrl+O.": "Appuie sur P pour dessiner une perche, choisis un projecteur à gauche et clique pour l’accrocher,\nou ouvre une scène MVR avec Ctrl+O.",
   "Purpose": "Usage",
@@ -245,7 +244,6 @@
   "User": "Utilisateur",
   "User name": "Identifiant",
   "Venue": "Lieu",
-  "Weight: %1 kg": "Poids : %1 kg",
   "Wheel": "Molette",
   "Your changes are lost if you don't save them.": "Tes modifications seront perdues si tu ne les enregistres pas.",
   "Zoom; right or middle drag pans": "Zoomer ; glisser avec le bouton droit ou du milieu pour se déplacer",
@@ -421,5 +419,6 @@
   "The PDF's 3D page will look from here": "La page 3D du PDF sera vue d'ici",
   "The PDF's 3D page now looks from this view": "La page 3D du PDF est maintenant vue sous cet angle",
   "From the house": "Depuis la salle",
-  "3D view": "Vue 3D"
+  "3D view": "Vue 3D",
+  "Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer": "Fais glisser pour tourner autour du rig · clic droit ou Maj pour le décaler · molette pour t'approcher"
 }

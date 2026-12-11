@@ -32,6 +32,11 @@ public:
     // the plan point there, in mm.
     Q_INVOKABLE QVariantMap labelAt(double x, double y) const;
     Q_INVOKABLE QPointF toPlan(double x, double y) const;
+    // On the 3D page, its camera: turned about the rig by a drag of (dx, dy)
+    // pixels, moved sideways with it, or brought nearer (factor < 1).
+    Q_INVOKABLE void orbitSketch(double dx, double dy);
+    Q_INVOKABLE void panSketch(double dx, double dy);
+    Q_INVOKABLE void zoomSketch(double factor);
 
 signals:
     void planChanged();

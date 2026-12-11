@@ -389,3 +389,20 @@ QList<QPair<double, double>> TrussModel::chords() const {
     }
     return {};
 }
+
+QList<TrussModel::Bar> TrussModel::clipped(const QList<Bar> &bars, double x0, double slope) {
+    if (x0 == 0 && slope == 0)
+        return bars;
+    QList<Bar> out;
+    for (const Bar &bar : bars) {
+        const double fa = bar.a.x() - x0 - slope * bar.a.y(), fb = bar.b.x() - x0 - slope * bar.b.y();
+        if (fa >= -1e-3 && fb >= -1e-3) {
+            out.append(bar);
+        } else if (fa > 0 || fb > 0) {
+            const float t = float(fa / (fa - fb));
+            const QVector3D cut = bar.a + (bar.b - bar.a) * t;
+            out.append(fa > 0 ? Bar{bar.a, cut, bar.diameter} : Bar{cut, bar.b, bar.diameter});
+        }
+    }
+    return out;
+}

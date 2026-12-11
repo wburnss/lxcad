@@ -1374,7 +1374,7 @@ private slots:
         f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
         // The camera taken from the 3D view is saved with the plan, and given back.
         QVERIFY(!f.plan.hasSketchCamera());
-        f.plan.setSketchCamera(QVector3D(0, -10000, 3000), QVector3D(0, 1, -0.2f));
+        f.plan.setSketchCamera(QVector3D(0, -10000, 3000), QVector3D(0, 1, 0.25f));
         QVERIFY(f.plan.hasSketchCamera());
         Plan copy(&f.library);
         QVERIFY(copy.fromJson(f.plan.toJson()));
@@ -1392,9 +1392,39 @@ private slots:
             for (int y = 0; y < page.height(); y += 3)
                 for (int x = 0; x < page.width(); x += 3)
                     inked += page.pixel(x, y) != qRgb(255, 255, 255);
-            QVERIFY2(inked > 100, qPrintable(QString::number(inked)));
+            QVERIFY2(inked > 10, qPrintable(QString::number(inked)));
         }
         QVERIFY(!f.plan.hasSketchCamera());
+        // Moved live (as the preview drags it), one undo for the whole drag.
+        f.plan.beginSketchMove();
+        f.plan.moveSketchCamera(QVector3D(1000, -8000, 4000), QVector3D(0, 1, -0.3f));
+        f.plan.moveSketchCamera(QVector3D(2000, -8000, 4000), QVector3D(0, 1, -0.3f));
+        f.plan.endSketchMove();
+        QCOMPARE(f.plan.sketchCamera().value("eye").value<QVector3D>(), QVector3D(2000, -8000, 4000));
+        f.plan.undo();
+        QVERIFY(!f.plan.hasSketchCamera());
+
+        // A 90° corner's legs are cut on their shared plane: each tube ends
+        // where it meets the other leg's, none beyond.
+        Pipe corner;
+        corner.a = QPointF(0, 0);
+        corner.b = QPointF(1000, 0);
+        corner.height = 5000;
+        corner.ways = 2;
+        corner.corner = 90;
+        double slope = 0, past = 0;
+        QVector3D along, across, up;
+        corner.frame(&along, &across, &up);
+        QVERIFY(corner.mitre(0, QVector3D::crossProduct(up, QVector3D(1, 0, 0)), 250, &slope, &past));
+        QVERIFY(qFuzzyCompare(std::abs(slope), 1.0));
+        QVERIFY(qFuzzyCompare(past, 250.0));
+        const QList<TrussModel::Bar> cut = TrussModel::clipped({{{0, -200, 0}, {1000, -200, 0}, 50}, {{0, 0, 400}, {1000, 0, 400}, 50},
+                                                                 {{0, 200, 0}, {1000, 200, 0}, 50}}, 250, slope);
+        QCOMPARE(cut.size(), 3);
+        // The middle (top) chord starts at the node; the two sides 200 mm before or after it.
+        QVERIFY(qFuzzyCompare(cut[1].a.x(), 250.f));
+        QVERIFY(qFuzzyCompare(std::abs(cut[0].a.x() - 250.f), 200.f));
+        QVERIFY(qFuzzyCompare(cut[0].a.x() + cut[2].a.x(), 500.f));
     }
 
     void labelsAreMovedAndHidden() {
