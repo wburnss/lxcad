@@ -140,18 +140,26 @@ Item {
                 id: boxModel
                 required property var modelData
                 readonly property bool drape: modelData.kind === "drape"
-                source: "#Cube"
+                // A drape is cloth in folds; a box, a block.
+                source: drape ? "" : "#Cube"
+                geometry: drape ? drapeCloth : null
+                DrapeGeometry {
+                    id: drapeCloth
+                    width: Math.max(10, boxModel.modelData.width)
+                    height: Math.max(10, boxModel.modelData.height)
+                }
                 position: stage.toScene(modelData.x, modelData.y, modelData.z)
                 eulerRotation.y: modelData.rotation
-                // A drape is cloth: a couple of centimetres thick.
-                scale: Qt.vector3d(Math.max(10, modelData.width) / 1000, Math.max(10, modelData.height) / 1000,
-                                   drape ? 0.02 : Math.max(10, modelData.depth) / 1000)
+                scale: drape ? Qt.vector3d(1, 1, 1)
+                             : Qt.vector3d(Math.max(10, modelData.width) / 1000, Math.max(10, modelData.height) / 1000,
+                                           Math.max(10, modelData.depth) / 1000)
                 pickable: true
                 property string uuid: modelData.uuid
                 materials: PrincipledMaterial {
                     // Black cloth and grey decks, as they are; the layer's color is for the plan.
                     baseColor: boxModel.modelData.selected ? theme.accent : boxModel.drape ? "#18181c" : "#5a5a60"
                     roughness: boxModel.drape ? 1 : 0.7
+                    cullMode: boxModel.drape ? Material.NoCulling : Material.BackFaceCulling
                 }
             }
         }

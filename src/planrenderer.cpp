@@ -511,8 +511,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor color(plan.colorOf(p));
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
         const TrussModel *truss = TrussModel::find(p.truss);
-        if (style.sheet && truss && truss->shape != TrussModel::Tube) {
-            // On the sheet, as Capture prints it: every tube white in a black outline,
+        if (truss && truss->shape != TrussModel::Tube) {
+            // As Capture prints it: every tube white in a black outline,
             // its true width, the upper ones over the lower.
             QList<Plan::TubeLine> tubes;
             Plan::pipeOutline(p, QStringLiteral("top"), nullptr, nullptr, &tubes);
@@ -531,8 +531,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             QList<QLineF> lines;
             QColor body = ink;
             body.setAlphaF(0.14);
-            painter.setPen(QPen(ink, style.lineWidth * (style.sheet ? 0.9 : 1.2)));
-            painter.setBrush(style.sheet ? QColor(style.background) : body); // a tube on the sheet: white
+            painter.setPen(QPen(ink, style.lineWidth * 0.9));
+            painter.setBrush(style.background); // a tube, hollow as the rest
             for (const QPolygonF &poly : Plan::pipeOutline(p, QStringLiteral("top"), &lines))
                 painter.drawPolygon(t.map(poly));
             painter.setPen(QPen(ink, style.lineWidth * 0.7));
@@ -544,8 +544,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         } else {
             QPen pen(ink, std::max(style.lineWidth * 3, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter));
             pen.setCapStyle(p.isCorner() ? Qt::RoundCap : Qt::FlatCap);
-            if (style.sheet) {
-                // A tube, white in a black outline.
+            {
+                // A tube, the background's color in an outline.
                 const double w = std::max(style.lineWidth * 2, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter);
                 pen.setWidthF(w + 2 * style.lineWidth * 0.9);
                 painter.setPen(pen);

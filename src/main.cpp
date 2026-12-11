@@ -15,6 +15,7 @@
 #include "planview.h"
 #include "sheetview.h"
 #include "trussgeometry.h"
+#include "drapegeometry.h"
 #include "portalfilepicker.h"
 #include "thumbnails.h"
 #include "theme.h"
@@ -56,6 +57,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
     qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
     qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
+    qmlRegisterType<DrapeGeometry>("Rigplan", 1, 0, "DrapeGeometry");
     qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
 
     QQmlApplicationEngine engine;

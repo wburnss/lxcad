@@ -16,6 +16,7 @@
 #include <cmath>
 
 #include "glb.h"
+#include "drapegeometry.h"
 #include "library.h"
 #include "plan.h"
 #include "truss.h"
@@ -153,9 +154,11 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
     // A face; a big one (a deck, a drape) in tiles of at most kTile, with its
     // outline in pieces, as each piece is put far to near on its own.
     constexpr double kTile = 500;
-    auto face = [&](const QList<QVector3D> &points, const QColor &fill, const QVector3D *inside = nullptr) {
+    auto face = [&](const QList<QVector3D> &points, const QColor &fill, const QVector3D *inside = nullptr,
+                    bool outlined = true) {
         all.append(points);
         Prim prim{points, fill};
+        prim.tile = !outlined; // a strip of something bigger: no outline of its own
         if (inside) {
             prim.inside = *inside;
             prim.closed = true;
@@ -178,7 +181,7 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
             prims.append(p);
         };
         // Its outline, in pieces.
-        for (int i = 0; i < points.size(); ++i) {
+        for (int i = 0; outlined && i < points.size(); ++i) {
             const QVector3D a = points[i], b = points[(i + 1) % points.size()];
             const int n = std::max(1, int(std::ceil((b - a).length() / kTile)));
             for (int k = 0; k < n; ++k)
@@ -364,9 +367,36 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         const QColor color(colorOf(t));
         const float z0 = float(t.base), z1 = float(t.base + t.tall);
         if (t.isDrape()) {
+            // Cloth in folds, as the 3D view hangs it: strips, each its own shade, and
+            // its outline (hem, top and sides) round them.
             const QColor fill = color.isValid() ? color : QColor(128, 128, 128);
-            face({QVector3D(float(t.a.x()), float(t.a.y()), z0), QVector3D(float(t.b.x()), float(t.b.y()), z0),
-                  QVector3D(float(t.b.x()), float(t.b.y()), z1), QVector3D(float(t.a.x()), float(t.a.y()), z1)}, fill);
+            const QVector3D a(float(t.a.x()), float(t.a.y()), 0), b(float(t.b.x()), float(t.b.y()), 0);
+            const double width = (b - a).length();
+            if (width < 1)
+                continue;
+            const QVector3D along = (b - a) / float(width), out(-along.y(), along.x(), 0);
+            const int strips = std::max(2, int(std::ceil(width / DrapeGeometry::kFold * 8)));
+            auto at = [&](int i, float z) {
+                const double x = width * i / strips;
+                return a + along * float(x) + out * float(DrapeGeometry::swing(x)) + QVector3D(0, 0, z);
+            };
+            auto line = [&](const QVector3D &p, const QVector3D &q) {
+                Prim edge;
+                edge.points = {p, q};
+                edge.fill = Qt::black;
+                edge.border = true;
+                prims.append(edge);
+            };
+            for (int i = 0; i < strips; ++i) {
+                face({at(i, z0), at(i + 1, z0), at(i + 1, z1), at(i, z1)}, fill, nullptr, false);
+                line(at(i, z0), at(i + 1, z0));
+                line(at(i, z1), at(i + 1, z1));
+            }
+            for (int i : {0, strips})
+                for (int k = 0; k < std::max(1, int(std::ceil((z1 - z0) / kTile))); ++k) {
+                    const int n = std::max(1, int(std::ceil((z1 - z0) / kTile)));
+                    line(at(i, z0 + (z1 - z0) * k / n), at(i, z0 + (z1 - z0) * (k + 1) / n));
+                }
             continue;
         }
         const QColor fill = color.isValid() ? color : QColor(222, 222, 222);

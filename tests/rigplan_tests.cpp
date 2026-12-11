@@ -32,6 +32,7 @@
 #include "trussgeometry.h"
 #include "plan.h"
 #include "truss.h"
+#include "drapegeometry.h"
 #include "theme.h"
 #include "translator.h"
 #include "ziparchive.h"
@@ -1908,6 +1909,7 @@ private slots:
         qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
         qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
         qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Rigplan", 1, 0, "DrapeGeometry");
         qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
@@ -1969,6 +1971,7 @@ private slots:
         qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
         qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
         qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Rigplan", 1, 0, "DrapeGeometry");
         qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
 
         QQmlApplicationEngine engine;
