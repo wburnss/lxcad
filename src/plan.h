@@ -262,7 +262,7 @@ public:
     QList<ElevationItem> elevation(const QString &view) const;
     Q_INVOKABLE QString itemInView(const QString &view, double u, double v, double tolerance) const;
     Q_INVOKABLE void selectInView(const QString &view, double u1, double v1, double u2, double v2, bool additive = false);
-    QRectF extentInView(const QString &view) const;
+    Q_INVOKABLE QRectF extentInView(const QString &view) const;
     // A pipe's outline as `view` ("top", "front" or "side") shows it, a
     // polygon a run (a corner has one a leg), with a truss's chords and lacing
     // in `lines` when seen side on, and how far its middle is from the viewer.

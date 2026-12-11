@@ -35,11 +35,17 @@ Item {
         const w = Math.max(400, extent.width / 10), d = Math.max(400, extent.height / 10)
         const aspect = Math.max(0.2, view.width / Math.max(1, view.height))
         // Far enough back for `across` by `up` (cm) to fill the view, with a margin.
+        // From above the lens is wide and close, so what hangs higher shows
+        // bigger: a tipped frame reads as a trapezoid, as in the 3D view.
+        camera.fieldOfView = where === "top" ? 80 : 45
         const fit = (across, up) => Math.max(up, across / aspect) / (2 * Math.tan(camera.fieldOfView * Math.PI / 360)) * 1.12
         if (where === "top") {
+            const tall = plan.extentInView("front")
+            const highest = Math.max(300, (tall.y + tall.height) / 10)
             orbit.position = Qt.vector3d(cx, 0, cy)
             orbit.eulerRotation = Qt.vector3d(-90, 0, 0)
-            camera.position = Qt.vector3d(0, 0, Math.max(500, fit(w, d) + 800))
+            // Fitted at the rig's height, and never lower than 3 m above its top.
+            camera.position = Qt.vector3d(0, 0, Math.max(highest + 300, highest + fit(w, d)))
         } else if (where === "front") {
             orbit.position = Qt.vector3d(cx, 400, cy)
             orbit.eulerRotation = Qt.vector3d(0, 0, 0)
@@ -445,9 +451,10 @@ Item {
     // front, from the side, and the three-quarter view.
     Row {
         objectName: "viewpoints"
+        // At the top left, clear of the Beams button at the top right.
         anchors.top: parent.top
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.topMargin: 8
+        anchors.left: parent.left
+        anchors.margins: 10
         spacing: 2
         Repeater {
             model: [
