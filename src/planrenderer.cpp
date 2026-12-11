@@ -768,22 +768,6 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         const QColor own = item.color.isEmpty() ? style.ink : QColor(item.color);
         const QColor ink = item.selected && style.showSelection ? style.accent : item.conflict ? style.conflict : own;
         if (item.kind == QLatin1String("fixture")) {
-            if (!item.beam.isNull() && item.beam.length() > 0) {
-                // The beam as a cone in this view's plane.
-                const QLineF b(t.map(item.beam.p1()), t.map(item.beam.p2()));
-                const QPointF d = (b.p2() - b.p1()) / std::max(1e-6, b.length());
-                const QPointF n(-d.y(), d.x());
-                const double spread = item.beamSpread * pxPerMeter / 1000;
-                QColor glow = ink;
-                glow.setAlphaF(0.12);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(glow);
-                painter.drawPolygon(QPolygonF{b.p1(), b.p2() + n * spread, b.p2() - n * spread});
-                QColor axis = ink;
-                axis.setAlphaF(0.5);
-                painter.setPen(QPen(axis, lw, Qt::DashLine));
-                painter.drawLine(b);
-            }
             painter.setPen(QPen(ink, lw * (item.selected ? 2 : 1.2)));
             painter.setBrush(item.selected ? tint(style.accent) : item.color.isEmpty() ? style.symbolFill : tint(own));
             for (const QPolygonF &poly : item.shapes)

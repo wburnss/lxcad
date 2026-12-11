@@ -12,6 +12,9 @@ import Rigplan
 Item {
     id: stage
     property bool showBeams: true
+    // Room the page around keeps for its own buttons: on the right, and above.
+    property real rightReserve: 0
+    property real topReserve: 0
     readonly property rect extent: plan.revision >= 0 ? plan.extent() : Qt.rect(0, 0, 0, 0)
 
     function toScene(x, y, z) { return Qt.vector3d(x / 10, z / 10, -y / 10) }
@@ -467,12 +470,15 @@ Item {
 
     // Viewpoints, at the top in the middle: from above in perspective, from the
     // front, from the side, and the three-quarter view.
-    Row {
+    Flow {
         objectName: "viewpoints"
-        // At the top left, clear of the Beams button at the top right.
+        // At the top left, clear of what the page puts at the top right; on two
+        // lines when it is narrow.
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 10
+        anchors.topMargin: 10 + stage.topReserve
+        width: Math.max(160, parent.width - 20 - stage.rightReserve)
         spacing: 2
         Repeater {
             model: [

@@ -270,6 +270,7 @@ ApplicationWindow {
                     Item { Layout.preferredWidth: 12 }
                     ToolTab { text: qsTr("Open"); onClicked: win.guarded("open") }
                     ToolTab { text: qsTr("Save"); onClicked: backend.save() }
+                    ToolTab { objectName: "saveAsButton"; text: qsTr("Save as…"); onClicked: backend.saveAs() }
                     ToolTab {
                         id: exportButton
                         text: qsTr("Export")
@@ -458,7 +459,12 @@ ApplicationWindow {
                                     // Alt picks one thing out of its group.
                                     const alone = (mouse.modifiers & Qt.AltModifier) !== 0
                                     // Labels are picked up first: they are drawn over the rest.
-                                    const label = additive ? ({}) : planView.labelAt(mouse.x, mouse.y)
+                                    const label = planView.labelAt(mouse.x, mouse.y)
+                                    // Shift or Ctrl on a label: its fixture or pipe joins the selection, or leaves it.
+                                    if (label.uuid !== undefined && additive) {
+                                        plan.select(label.uuid, true, alone)
+                                        return
+                                    }
                                     if (label.uuid !== undefined) {
                                         if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
                                         plan.beginLabelMove(label.uuid, label.part)
@@ -865,7 +871,8 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 active: planPage.quad || item !== null
                                 source: "qrc:/Stage3D.qml"
-                                onLoaded: item.showBeams = Qt.binding(() => win.showBeams)
+                                // No beams among the views; its buttons below its name.
+                                onLoaded: { item.showBeams = false; item.topReserve = 22 }
                             }
                             HoverHandler { onHoveredChanged: if (hovered) win.activeView = "3d" }
                             Label {
@@ -895,7 +902,10 @@ ApplicationWindow {
                             anchors.fill: parent
                             active: win.mode === 2 || item !== null
                             source: "qrc:/Stage3D.qml"
-                            onLoaded: item.showBeams = Qt.binding(() => win.showBeams)
+                            onLoaded: {
+                                item.showBeams = Qt.binding(() => win.showBeams)
+                                item.rightReserve = Qt.binding(() => beamsRow.width + 10)
+                            }
                         }
                         Label {
                             anchors.left: parent.left
@@ -908,6 +918,7 @@ ApplicationWindow {
 
                         // The beams, on or off.
                         Row {
+                            id: beamsRow
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.margins: 10
@@ -974,6 +985,8 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 property bool labelDragging: false
+                                property bool picked: false
+                                property point pressedAt
                                 property bool turning: false
                                 property point last
                                 property point pressPlan
@@ -1001,7 +1014,14 @@ ApplicationWindow {
                                         turning = true
                                         return
                                     }
+                                    pressedAt = Qt.point(mouse.x, mouse.y)
                                     const label = sheetView.labelAt(mouse.x, mouse.y)
+                                    const additive = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
+                                    if (label.uuid !== undefined && additive) {
+                                        plan.select(label.uuid, true, (mouse.modifiers & Qt.AltModifier) !== 0)
+                                        picked = true
+                                        return
+                                    }
                                     if (label.uuid !== undefined) {
                                         if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
                                         pressPlan = sheetView.toPlan(mouse.x, mouse.y)
@@ -1027,11 +1047,21 @@ ApplicationWindow {
                                     sheetView.panBy(mouse.x - last.x, mouse.y - last.y)
                                     last = Qt.point(mouse.x, mouse.y)
                                 }
-                                onReleased: {
+                                onReleased: (mouse) => {
                                     if (labelDragging) plan.endLabelMove()
                                     if (turning) plan.endSketchMove()
+                                    // A click (not a drag) on the plan's page: the fixture or pipe under it, or nothing.
+                                    if (!labelDragging && !turning && !picked && sheetView.page === 0 && mouse.button === Qt.LeftButton
+                                            && Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < 4) {
+                                        const p = sheetView.toPlan(mouse.x, mouse.y), q = sheetView.toPlan(mouse.x + 8, mouse.y)
+                                        const hit = plan.itemAt(p.x, p.y, Math.hypot(q.x - p.x, q.y - p.y))
+                                        const additive = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
+                                        if (hit !== "") plan.select(hit, additive, (mouse.modifiers & Qt.AltModifier) !== 0)
+                                        else if (!additive) plan.clearSelection()
+                                    }
                                     labelDragging = false
                                     turning = false
+                                    picked = false
                                 }
                                 onDoubleClicked: if (sheetView.page !== 1) sheetView.reset()
                             }
@@ -1401,6 +1431,7 @@ ApplicationWindow {
                     { keys: "G", action: qsTr("GDTF Share") },
                     { keys: "Ctrl+Z", action: qsTr("Undo; Ctrl+Shift+Z redoes") },
                     { keys: "Ctrl+O  Ctrl+S", action: qsTr("Open, save") },
+                    { keys: "Ctrl+Shift+S", action: qsTr("Save under another name") },
                     { keys: "Ctrl+E", action: qsTr("Export MVR for the console") },
                     { keys: "Ctrl+P", action: qsTr("Export a PDF") },
                     { keys: "Ctrl+Shift+E", action: qsTr("Export the patch list") },

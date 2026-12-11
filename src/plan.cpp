@@ -3243,6 +3243,13 @@ QString Plan::itemInView(const QString &view, double u, double v, double toleran
             for (const QPolygonF &poly : item.shapes)
                 if (distanceToPolygon(p, poly) <= tolerance)
                     return item.uuid;
+            // Or its Fixture ID's bubble, just above it (some 10 px round, as the view draws it).
+            if (fixtures && !item.label.isEmpty()) {
+                const double px = tolerance / 8, r = 10.2 * px;
+                const QRectF b = item.bounds();
+                if (std::abs(u - b.center().x()) <= r + px && v >= b.bottom() && v <= b.bottom() + 2 * r + 4 * px)
+                    return item.uuid;
+            }
         }
     return {};
 }
@@ -3313,11 +3320,24 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
             return;
         auto at = [&](double s, double y, double z) { return from + d * float(s) + n * float(y) + u * float(z); };
         auto first = [&](double y) { return std::clamp(clipAt + clipSlope * y, 0.0, len); };
+        // Its section, round each chord (a plain pipe is its one tube), at both
+        // ends: a triangle truss seen end on is a triangle.
+        QList<QPair<double, double>> section;
+        double radius = w / 2;
+        if (truss && truss->shape != TrussModel::Tube) {
+            radius = truss->chord / 2;
+            for (const auto &[cy, cz] : truss->chords())
+                section.append({cy, cz - h / 2});
+        } else {
+            section.append({0, 0});
+        }
         QList<QPointF> points;
         for (bool far : {false, true})
-            for (double y : {-w / 2, w / 2})
-                for (double z : {-h / 2, h / 2})
+            for (const auto &[cy, cz] : std::as_const(section))
+                for (int k = 0; k < 12; ++k) {
+                    const double y = cy + radius * std::cos(k * M_PI / 6), z = cz + radius * std::sin(k * M_PI / 6);
                     points.append(project(at(far ? len : first(y), y, z)));
+                }
         out.append(convexHull(points));
         far += -double(QVector3D::dotProduct(at(len / 2, 0, 0), toward));
         ++counted;

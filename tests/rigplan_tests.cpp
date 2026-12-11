@@ -1235,6 +1235,26 @@ private slots:
         // From the side, the pipe is its section; the box spans its depth.
         QCOMPARE(t.plan.itemInView("side", 0, 6000, 20), pipe);
         QCOMPARE(t.plan.itemInView("side", 1500, 500, 20), box);
+        // A Fixture ID's bubble, drawn just above the fixture, picks it too.
+        t.plan.select(floor);
+        t.plan.setSelected("fixtureId", 7);
+        QRectF floorBounds;
+        for (const ElevationItem &item : t.plan.elevation("front"))
+            if (item.uuid == floor)
+                floorBounds = item.bounds();
+        QCOMPARE(t.plan.itemInView("front", floorBounds.center().x(), floorBounds.bottom() + 25, 20), floor);
+        // A triangle truss seen end on, from the side, is a triangle, not its square box.
+        t.plan.select(pipe);
+        t.plan.setSelected("truss", "asd-sd250");
+        const Pipe &tri = *std::find_if(t.plan.pipes().begin(), t.plan.pipes().end(), [&](const Pipe &p) { return p.uuid == pipe; });
+        const QList<QPolygonF> section = Plan::pipeOutline(tri, "side");
+        QVERIFY(!section.isEmpty());
+        double area = 0;
+        for (int i = 0; i < section[0].size(); ++i) {
+            const QPointF a = section[0][i], b = section[0][(i + 1) % section[0].size()];
+            area += a.x() * b.y() - b.x() * a.y();
+        }
+        QVERIFY2(std::abs(area) / 2 < 0.75 * 250 * 217, qPrintable(QString::number(std::abs(area) / 2)));
         // A band in the front view takes what is inside it.
         t.plan.selectInView("front", -3500, -100, 3500, 300);
         QCOMPARE(t.plan.selection(), QStringList{floor});
