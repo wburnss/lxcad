@@ -1307,22 +1307,21 @@ ApplicationWindow {
                             Button {
                                 objectName: "blockOnPlan"
                                 visible: sheetView.drawing
-                                text: qsTr("Title block on the plan")
-                                checkable: true
-                                checked: plan.blockOnPlan
-                                highlighted: checked
-                                flat: !checked
+                                text: sheetView.kind === "top" ? qsTr("Title block on the plan") : qsTr("Title block on the drawing")
+                                readonly property bool on: plan.revision >= 0 && plan.blockOnPlan(sheetView.kind)
+                                highlighted: on
+                                flat: !on
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
                                 implicitHeight: 36
                                 topInset: 0
                                 bottomInset: 0
                                 Material.roundedScale: theme.radius
-                                Material.foreground: checked ? theme.accentForeground : theme.foreground
+                                Material.foreground: on ? theme.accentForeground : theme.foreground
                                 ToolTip.visible: hovered
-                                ToolTip.text: qsTr("The plan takes the whole sheet, a smaller title block over it: drag it where it is out of the way")
+                                ToolTip.text: qsTr("The drawing takes the whole sheet, a smaller title block over it: drag it where it is out of the way. Each view has its own")
                                 ToolTip.delay: 600
-                                onClicked: plan.blockOnPlan = checked
+                                onClicked: plan.setBlockOnPlan(!on, sheetView.kind)
                             }
                             Button {
                                 id: zoomArea

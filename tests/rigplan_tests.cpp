@@ -424,6 +424,23 @@ private slots:
         // One undo step back to the corner it was in.
         f.plan.undo();
         QCOMPARE(f.plan.blockPlace(), QPointF(1, 1));
+        // Each view its own: the front beside its drawing until put on it, then moved alone.
+        QVERIFY(!f.plan.blockOnPlan("front"));
+        QRectF front;
+        f.plan.sheetTransform(page, 1, nullptr, &front, "front");
+        QVERIFY(front.width() < page.width() - 80);
+        f.plan.setBlockOnPlan(true, "front");
+        f.plan.sheetTransform(page, 1, nullptr, &front, "front");
+        QCOMPARE(front, page);
+        f.plan.beginBlockMove();
+        f.plan.moveBlock(QPointF(0, 1), "front");
+        f.plan.endBlockMove();
+        QCOMPARE(f.plan.blockPlace("front"), QPointF(0, 1));
+        QCOMPARE(f.plan.blockPlace(), QPointF(1, 1));
+        QVERIFY(f.plan.sheetBlock(page, 1, nullptr, "front").left() < 5);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.blockPlace("front"), QPointF(0, 1));
+        QVERIFY(!copy.blockOnPlan("side"));
     }
 
     void sheetPagesAreChosen() {

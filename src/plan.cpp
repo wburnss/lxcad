@@ -492,15 +492,27 @@ void Plan::setPaper(const QString &paper) {
     commit();
 }
 
-void Plan::setBlockOnPlan(bool on) {
-    if (on == m_blockOnPlan)
+void Plan::setBlockOnPlan(bool on, const QString &view) {
+    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+        return;
+    if (on == m_blockPlaces.contains(view))
         return;
     checkpoint();
-    m_blockOnPlan = on;
+    if (on)
+        m_blockPlaces.insert(view, QPointF(1, 1));
+    else
+        m_blockPlaces.remove(view);
     commit();
 }
 
 namespace {
+QJsonValue blockJson(const QHash<QString, QPointF> &places, const QString &view) {
+    if (!places.contains(view))
+        return {};
+    const QPointF p = places.value(view);
+    return QJsonArray{p.x(), p.y()};
+}
+
 QJsonValue rectJson(const QRectF &r) {
     return QJsonArray{r.x(), r.y(), r.width(), r.height()};
 }
@@ -553,11 +565,11 @@ void Plan::beginBlockMove() {
     checkpoint();
 }
 
-void Plan::moveBlock(const QPointF &place) {
+void Plan::moveBlock(const QPointF &place, const QString &view) {
     const QPointF p(std::clamp(place.x(), 0.0, 1.0), std::clamp(place.y(), 0.0, 1.0));
-    if (p == m_blockPlace)
+    if (!m_blockPlaces.contains(view) || p == m_blockPlaces.value(view))
         return;
-    m_blockPlace = p;
+    m_blockPlaces.insert(view, p);
     commit();
 }
 
@@ -3305,7 +3317,9 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("sheetArea"), !m_sheetAreas.contains(QStringLiteral("top")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("top")))},
         {QStringLiteral("sheetAreaFront"), !m_sheetAreas.contains(QStringLiteral("front")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("front")))},
         {QStringLiteral("sheetAreaSide"), !m_sheetAreas.contains(QStringLiteral("side")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("side")))},
-        {QStringLiteral("blockOnPlan"), m_blockOnPlan ? QJsonValue(QJsonArray{m_blockPlace.x(), m_blockPlace.y()}) : QJsonValue()},
+        {QStringLiteral("blockOnPlan"), blockJson(m_blockPlaces, QStringLiteral("top"))},
+        {QStringLiteral("blockOnFront"), blockJson(m_blockPlaces, QStringLiteral("front"))},
+        {QStringLiteral("blockOnSide"), blockJson(m_blockPlaces, QStringLiteral("side"))},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
@@ -3360,10 +3374,13 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
             if (kept.contains(QJsonValue(kind)))
                 pages.append(kind);
         m_sheetPages = pages.isEmpty() ? QStringList{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")} : pages;
-        const QJsonArray block = json.value(QStringLiteral("blockOnPlan")).toArray();
-        m_blockOnPlan = block.size() == 2;
-        m_blockPlace = m_blockOnPlan ? QPointF(std::clamp(block[0].toDouble(), 0.0, 1.0), std::clamp(block[1].toDouble(), 0.0, 1.0))
-                                     : QPointF(1, 1);
+        m_blockPlaces.clear();
+        for (const auto &[key, view] : {std::pair{"blockOnPlan", "top"}, {"blockOnFront", "front"}, {"blockOnSide", "side"}}) {
+            const QJsonArray block = json.value(QLatin1String(key)).toArray();
+            if (block.size() == 2)
+                m_blockPlaces.insert(QLatin1String(view), QPointF(std::clamp(block[0].toDouble(), 0.0, 1.0),
+                                                                  std::clamp(block[1].toDouble(), 0.0, 1.0)));
+        }
     }
     m_pipes.clear();
     m_fixtures.clear();
@@ -3399,8 +3416,7 @@ void Plan::clear() {
     m_venue.clear();
     m_paper = QStringLiteral("A3");
     m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
-    m_blockOnPlan = false;
-    m_blockPlace = QPointF(1, 1);
+    m_blockPlaces.clear();
     m_pipes.clear();
     m_fixtures.clear();
     m_tapes.clear();

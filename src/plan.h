@@ -212,7 +212,6 @@ class Plan : public QObject {
     Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
     // The title block on the plan, smaller, where it is put (the drawing then
     // takes the whole sheet), instead of beside it.
-    Q_PROPERTY(bool blockOnPlan READ blockOnPlan WRITE setBlockOnPlan NOTIFY changed)
     // The sheet's pages, in the PDF and the preview, in this order: "top"
     // the plan, "front" and "side" elevations, "3d" the drawing, "report".
     Q_PROPERTY(QStringList sheetPages READ sheetPages NOTIFY changed)
@@ -241,7 +240,9 @@ public:
     void setVenue(const QString &venue);
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
-    bool blockOnPlan() const { return m_blockOnPlan; }
+    // The title block over the drawing of that sheet view ("top", "front" or
+    // "side"), each its own, and where in the room left (0 to 1 across and down).
+    Q_INVOKABLE bool blockOnPlan(const QString &view = QStringLiteral("top")) const { return m_blockPlaces.contains(view); }
     QStringList sheetPages() const { return m_sheetPages; }
     // One kind of page in or out; the last one stays.
     Q_INVOKABLE void setSheetPage(const QString &kind, bool on);
@@ -249,7 +250,7 @@ public:
     QStringList sheetPageList() const;
     // One of them, by its kind (`report` the report page's number).
     void paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int report = 0) const;
-    void setBlockOnPlan(bool on);
+    Q_INVOKABLE void setBlockOnPlan(bool on, const QString &view = QStringLiteral("top"));
     void setPaper(const QString &paper);
     // Its size in millimetres, landscape.
     QSizeF paperSize() const;
@@ -518,10 +519,10 @@ public:
     Q_INVOKABLE void setSheetArea(double x1, double y1, double x2, double y2, const QString &view = QStringLiteral("top"));
     // Where the title block is on the plan: its share of the room left
     // across and down (0 0 the top left corner, 1 1 the bottom right).
-    QPointF blockPlace() const { return m_blockPlace; }
+    QPointF blockPlace(const QString &view = QStringLiteral("top")) const { return m_blockPlaces.value(view, QPointF(1, 1)); }
     // Moving it by hand: one undo step from begin to end.
     Q_INVOKABLE void beginBlockMove();
-    void moveBlock(const QPointF &place);
+    void moveBlock(const QPointF &place, const QString &view = QStringLiteral("top"));
     Q_INVOKABLE void endBlockMove();
     // The title block's frame on the sheet's `page`.
     // `room` gets the height it may take.
@@ -631,9 +632,8 @@ private:
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QHash<QString, QRectF> m_sheetAreas;
-    bool m_blockOnPlan = false;
     QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
-    QPointF m_blockPlace{1, 1};
+    QHash<QString, QPointF> m_blockPlaces;
     // Writes the title block from `at`, `width` wide and at most `room` high,
     // `k` times the usual size; draws it only when `draw`. Its height.
     double titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,

@@ -147,7 +147,7 @@ QString SheetView::legendAt(double x, double y) const {
 bool SheetView::blockAt(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
-    if (!drawing() || page.isEmpty() || !m_plan->blockOnPlan())
+    if (!drawing() || page.isEmpty() || !m_plan->blockOnPlan(kind()))
         return false;
     return m_plan->sheetBlock(page, dpmm, nullptr, kind()).contains(QPointF(x, y));
 }
@@ -155,16 +155,17 @@ bool SheetView::blockAt(double x, double y) const {
 void SheetView::moveBlockBy(double dx, double dy) {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
-    if (page.isEmpty() || !m_plan->blockOnPlan() || !this->drawing())
+    if (page.isEmpty() || !this->drawing() || !m_plan->blockOnPlan(kind()))
         return;
     QRectF drawing;
     m_plan->sheetTransform(page, dpmm, nullptr, &drawing, kind());
     const QRectF block = m_plan->sheetBlock(page, dpmm, nullptr, kind());
     // Its share of the room left, as sheetBlock places it.
     const double roomX = drawing.width() - block.width() - 4 * dpmm, roomY = drawing.height() - block.height() - 4 * dpmm;
-    const QPointF place = m_plan->blockPlace();
+    const QPointF place = m_plan->blockPlace(kind());
     m_plan->moveBlock(QPointF(roomX > 0 ? (block.left() + dx - drawing.left() - 2 * dpmm) / roomX : place.x(),
-                              roomY > 0 ? (block.top() + dy - drawing.top() - 2 * dpmm) / roomY : place.y()));
+                              roomY > 0 ? (block.top() + dy - drawing.top() - 2 * dpmm) / roomY : place.y()),
+                      kind());
 }
 
 QPointF SheetView::toPlan(double x, double y) const {
