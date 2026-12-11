@@ -2332,6 +2332,8 @@ private slots:
         QTRY_COMPARE(list->property("count").toInt(), 1);
         list->setProperty("currentIndex", 0);
         QTest::mouseMove(window, origin + QPoint(250, 202));
+        // A slow machine takes the pointer's place in on a later frame.
+        QTest::qWait(150);
         QTest::keyClick(window, Qt::Key_Space);
         QCOMPARE(backend.plan()->fixtureCount(), 1);
         QCOMPARE(backend.plan()->fixtures().first().pipe, pipe.uuid);
