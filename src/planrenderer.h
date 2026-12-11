@@ -29,6 +29,7 @@ struct PlanStyle {
     bool showGrid = true;
     bool showSelection = true;
     bool showPatch = true;
+    bool showIds = true;
     bool sheet = false;    // the printed sheet: its labels have offsets of their own
     // As Capture prints: symbols filled with their full color, black outlined,
     // and the patch in a tag of that color against the symbol.

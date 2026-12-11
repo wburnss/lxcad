@@ -88,14 +88,16 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     const QTransform t = sheetTransform(page, dpmm, &scale, &drawing, view);
 
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
+    PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4"));
+    style.showIds = sheetLabelShown(view, QStringLiteral("id"));
+    style.showPatch = sheetLabelShown(view, QStringLiteral("patch"));
     if (view == QLatin1String("top"))
-        PlanRenderer::paint(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")));
+        PlanRenderer::paint(painter, *this, t, drawing, style);
     else {
         painter.save();
         painter.setClipRect(drawing);
         // The rig as the 3D page draws it, from its models, square on.
-        PlanRenderer::paintElevation(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")),
-                                     view, [&] { paintSketch3d(painter, drawing, dpmm, view, t); });
+        PlanRenderer::paintElevation(painter, *this, t, drawing, style, view, [&] { paintSketch3d(painter, drawing, dpmm, view, t); });
         painter.restore();
     }
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
@@ -268,12 +270,26 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
                          + QLocale().toString(QDate::currentDate(), QLocale::ShortFormat));
 
     // The columns, as shares of the width.
-    struct Column { QString title; double share; Qt::Alignment align; };
-    const QList<Column> columns = {
-        {tr("ID"), 0.06, Qt::AlignRight}, {tr("Type"), 0.31, Qt::AlignLeft}, {tr("Mode"), 0.22, Qt::AlignLeft},
-        {tr("Ch."), 0.06, Qt::AlignRight}, {tr("Patch"), 0.08, Qt::AlignRight},
-        {tr("X"), 0.09, Qt::AlignRight}, {tr("Y"), 0.09, Qt::AlignRight}, {tr("Z"), 0.09, Qt::AlignRight},
+    // Those chosen, their shares made to fill the width.
+    struct Column { QString key; QString title; double share; Qt::Alignment align; };
+    const QList<Column> every = {
+        {QStringLiteral("id"), tr("ID"), 0.06, Qt::AlignRight}, {QStringLiteral("type"), tr("Type"), 0.31, Qt::AlignLeft},
+        {QStringLiteral("mode"), tr("Mode"), 0.22, Qt::AlignLeft}, {QStringLiteral("channels"), tr("Ch."), 0.06, Qt::AlignRight},
+        {QStringLiteral("patch"), tr("Patch"), 0.08, Qt::AlignRight}, {QStringLiteral("x"), tr("X"), 0.09, Qt::AlignRight},
+        {QStringLiteral("y"), tr("Y"), 0.09, Qt::AlignRight}, {QStringLiteral("z"), tr("Z"), 0.09, Qt::AlignRight},
+        {QStringLiteral("layer"), tr("Layer"), 0.14, Qt::AlignLeft}, {QStringLiteral("pipe"), tr("Pipe"), 0.14, Qt::AlignLeft},
+        {QStringLiteral("gel"), tr("Gel"), 0.08, Qt::AlignLeft}, {QStringLiteral("purpose"), tr("Purpose"), 0.16, Qt::AlignLeft},
+        {QStringLiteral("power"), tr("Power"), 0.08, Qt::AlignRight}, {QStringLiteral("weight"), tr("Weight"), 0.08, Qt::AlignRight},
     };
+    QList<Column> columns;
+    double total = 0;
+    for (const Column &c : every)
+        if (m_reportColumns.contains(c.key)) {
+            columns.append(c);
+            total += c.share;
+        }
+    for (Column &c : columns)
+        c.share /= total;
     const double pad = 1.2 * dpmm;
     double top = page.top() + kReportTop * dpmm - kReportRow * dpmm;
     const double row = kReportRow * dpmm;
@@ -313,14 +329,46 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
         // Its own name after the type's, unless the type's already says it.
         const QString typeName = t ? t->label() : typeLabel(f.type);
         const bool named = !f.name.isEmpty() && !typeName.contains(f.name, Qt::CaseInsensitive);
-        QStringList texts = {
-            f.fixtureId > 0 ? QString::number(f.fixtureId) : QString(),
-            typeName + (named ? QStringLiteral(" · ") + f.name : QString()),
-            f.mode,
-            QString::number(footprint(f)),
-            f.address > 0 ? QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0')) : QStringLiteral("—"),
-            metres(f.pos.x()), metres(f.pos.y()), metres(f.z),
+        auto text = [&](const QString &key) -> QString {
+            if (key == QLatin1String("id"))
+                return f.fixtureId > 0 ? QString::number(f.fixtureId) : QString();
+            if (key == QLatin1String("type"))
+                return typeName + (named ? QStringLiteral(" · ") + f.name : QString());
+            if (key == QLatin1String("mode"))
+                return f.mode;
+            if (key == QLatin1String("channels"))
+                return QString::number(footprint(f));
+            if (key == QLatin1String("patch"))
+                return f.address > 0 ? QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0')) : QStringLiteral("—");
+            if (key == QLatin1String("x"))
+                return metres(f.pos.x());
+            if (key == QLatin1String("y"))
+                return metres(f.pos.y());
+            if (key == QLatin1String("z"))
+                return metres(f.z);
+            if (key == QLatin1String("layer")) {
+                const Layer *l = layer(f.layer);
+                return l ? l->name : QString();
+            }
+            if (key == QLatin1String("pipe")) {
+                for (const Pipe &p : m_pipes)
+                    if (p.uuid == f.pipe)
+                        return p.name;
+                return QString();
+            }
+            if (key == QLatin1String("gel"))
+                return f.gel;
+            if (key == QLatin1String("purpose"))
+                return f.purpose;
+            if (key == QLatin1String("power"))
+                return t && t->power > 0 ? QStringLiteral("%1 W").arg(qRound(t->power)) : QString();
+            if (key == QLatin1String("weight"))
+                return t && t->weight > 0 ? QStringLiteral("%1 kg").arg(locale.toString(t->weight, 'f', 1)) : QString();
+            return QString();
         };
+        QStringList texts;
+        for (const Column &c : columns)
+            texts.append(text(c.key));
         cells(texts, y, font(2.9, false), Qt::black);
         // The ID in bold, colored as on the plan.
         const QColor color(colorOf(f));

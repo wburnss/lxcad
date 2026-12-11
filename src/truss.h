@@ -54,6 +54,10 @@ struct TrussModel {
     // A mitred corner's leg: its tubes cut where x < x0 + slope · y, so each
     // ends on the plane it shares with the other leg.
     static QList<Bar> clipped(const QList<Bar> &bars, double x0, double slope);
+    // A run as `bars`, cut as `clipped`; at the cut of a corner's leg (no plate
+    // at its start), the frame round the section that closes the corner: its
+    // posts and rungs on that plane, as a corner block has.
+    QList<Bar> mitred(double length, const QList<double> &parts, bool startPlate, double x0, double slope) const;
 
     const Corner *corner(double angle, int ways) const;
     // How far out from the node of a corner its legs start clear of each other, mm.

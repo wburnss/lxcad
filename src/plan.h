@@ -197,6 +197,7 @@ struct ElevationItem {
     double beamSpread = 0;   // the beam's half width at its far end
     double depth = 0;        // farther from the viewer is larger
     QString label;           // a fixture's ID, a pipe's name
+    QString patch;           // a fixture's "universe.address", or empty
     QString color;           // as colorOf, or empty
     bool selected = false;
     bool conflict = false;
@@ -244,6 +245,15 @@ public:
     // "side"), each its own, and where in the room left (0 to 1 across and down).
     Q_INVOKABLE bool blockOnPlan(const QString &view = QStringLiteral("top")) const { return m_blockPlaces.contains(view); }
     QStringList sheetPages() const { return m_sheetPages; }
+    // The Fixture IDs ("id") and patches ("patch") shown on a sheet view.
+    Q_INVOKABLE bool sheetLabelShown(const QString &view, const QString &what) const;
+    Q_INVOKABLE void setSheetLabelShown(const QString &view, const QString &what, bool on);
+    // The fixture report's columns, in their order: "id", "type", "mode",
+    // "channels", "patch", "x", "y", "z", "layer", "pipe", "gel", "purpose",
+    // "power", "weight". At least one.
+    QStringList reportColumns() const { return m_reportColumns; }
+    Q_INVOKABLE void setReportColumn(const QString &key, bool on);
+    Q_INVOKABLE bool reportColumnShown(const QString &key) const { return m_reportColumns.contains(key); }
     // One kind of page in or out; the last one stays.
     Q_INVOKABLE void setSheetPage(const QString &kind, bool on);
     // Every page in order, the report's once a page: "top", "front", "side", "3d", "report".
@@ -635,6 +645,10 @@ private:
     // the 3D view's camera was when it was taken for it (plan mm).
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QHash<QString, QRectF> m_sheetAreas;
+    QSet<QString> m_sheetLabels{QStringLiteral("top:id"), QStringLiteral("top:patch"), QStringLiteral("front:id"),
+                                QStringLiteral("side:id")};
+    QStringList m_reportColumns{QStringLiteral("id"), QStringLiteral("type"), QStringLiteral("mode"), QStringLiteral("channels"),
+                                QStringLiteral("patch"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
     QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
     QHash<QString, QPointF> m_blockPlaces;
     // Writes the title block from `at`, `width` wide and at most `room` high,

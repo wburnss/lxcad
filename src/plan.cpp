@@ -524,6 +524,54 @@ const QStringList &sheetKinds() {
 }
 } // namespace
 
+const QSet<QString> &defaultSheetLabels() {
+    static const QSet<QString> labels{QStringLiteral("top:id"), QStringLiteral("top:patch"), QStringLiteral("front:id"),
+                                      QStringLiteral("side:id")};
+    return labels;
+}
+
+const QStringList &reportKeys() {
+    static const QStringList keys{QStringLiteral("id"),     QStringLiteral("type"),    QStringLiteral("mode"),
+                                  QStringLiteral("channels"), QStringLiteral("patch"), QStringLiteral("x"),
+                                  QStringLiteral("y"),      QStringLiteral("z"),       QStringLiteral("layer"),
+                                  QStringLiteral("pipe"),   QStringLiteral("gel"),     QStringLiteral("purpose"),
+                                  QStringLiteral("power"),  QStringLiteral("weight")};
+    return keys;
+}
+
+const QStringList &defaultReportColumns() {
+    static const QStringList keys = reportKeys().mid(0, 8);
+    return keys;
+}
+
+bool Plan::sheetLabelShown(const QString &view, const QString &what) const {
+    return m_sheetLabels.contains(view + QLatin1Char(':') + what);
+}
+
+void Plan::setSheetLabelShown(const QString &view, const QString &what, bool on) {
+    if (sheetLabelShown(view, what) == on)
+        return;
+    checkpoint();
+    const QString key = view + QLatin1Char(':') + what;
+    if (on)
+        m_sheetLabels.insert(key);
+    else
+        m_sheetLabels.remove(key);
+    commit();
+}
+
+void Plan::setReportColumn(const QString &key, bool on) {
+    if (!reportKeys().contains(key) || m_reportColumns.contains(key) == on || (!on && m_reportColumns.size() == 1))
+        return;
+    checkpoint();
+    QStringList columns;
+    for (const QString &k : reportKeys())
+        if (k == key ? on : m_reportColumns.contains(k))
+            columns.append(k);
+    m_reportColumns = columns;
+    commit();
+}
+
 void Plan::setSheetPage(const QString &kind, bool on) {
     if (!sheetKinds().contains(kind) || m_sheetPages.contains(kind) == on || (!on && m_sheetPages.size() == 1))
         return;
@@ -3312,6 +3360,12 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("venue"), m_venue},
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
+        {QStringLiteral("sheetLabels"), QJsonArray::fromStringList([this] {
+             QStringList l(m_sheetLabels.cbegin(), m_sheetLabels.cend());
+             l.sort();
+             return l;
+         }())},
+        {QStringLiteral("reportColumns"), QJsonArray::fromStringList(m_reportColumns)},
         {QStringLiteral("sketchCamera"), m_sketchLook.isNull() ? QJsonValue() : QJsonValue(QJsonArray{
              m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
         {QStringLiteral("sheetArea"), !m_sheetAreas.contains(QStringLiteral("top")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("top")))},
@@ -3374,6 +3428,20 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
             if (kept.contains(QJsonValue(kind)))
                 pages.append(kind);
         m_sheetPages = pages.isEmpty() ? QStringList{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")} : pages;
+        // The labels shown, and the report's columns; as they always were when not saved.
+        if (json.contains(QStringLiteral("sheetLabels"))) {
+            m_sheetLabels.clear();
+            for (const QJsonValue &v : json.value(QStringLiteral("sheetLabels")).toArray())
+                m_sheetLabels.insert(v.toString());
+        } else {
+            m_sheetLabels = defaultSheetLabels();
+        }
+        QStringList columns;
+        const QJsonArray wanted = json.value(QStringLiteral("reportColumns")).toArray();
+        for (const QString &k : reportKeys())
+            if (wanted.contains(QJsonValue(k)))
+                columns.append(k);
+        m_reportColumns = columns.isEmpty() ? defaultReportColumns() : columns;
         m_blockPlaces.clear();
         for (const auto &[key, view] : {std::pair{"blockOnPlan", "top"}, {"blockOnFront", "front"}, {"blockOnSide", "side"}}) {
             const QJsonArray block = json.value(QLatin1String(key)).toArray();
@@ -3416,6 +3484,8 @@ void Plan::clear() {
     m_venue.clear();
     m_paper = QStringLiteral("A3");
     m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
+    m_sheetLabels = defaultSheetLabels();
+    m_reportColumns = defaultReportColumns();
     m_blockPlaces.clear();
     m_pipes.clear();
     m_fixtures.clear();
@@ -3640,6 +3710,8 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.conflict = m_conflicting.contains(f.uuid);
         if (f.fixtureId > 0)
             item.label = QString::number(f.fixtureId);
+        if (f.address > 0)
+            item.patch = QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0'));
         const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
         item.shapes = fixtureOutline(f, view, &item.beam, &item.beamSpread);
         item.depth = depthOf(origin);
@@ -3763,8 +3835,7 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
         // Every tube of it, as the 3D view builds it (bottom chords at z 0 there), cut by its mitre.
         if (!truss || (!lines && !tubes) || truss->shape == TrussModel::Tube)
             return;
-        for (const TrussModel::Bar &bar : TrussModel::clipped(truss->bars(len, parts.isEmpty() ? QList<double>{len} : parts, plate),
-                                                              clipAt, clipSlope)) {
+        for (const TrussModel::Bar &bar : truss->mitred(len, parts.isEmpty() ? QList<double>{len} : parts, plate, clipAt, clipSlope)) {
             const QVector3D a3 = at(bar.a.x(), bar.a.y(), bar.a.z() - h / 2), b3 = at(bar.b.x(), bar.b.y(), bar.b.z() - h / 2);
             const QLineF line(project(a3), project(b3));
             if (line.length() > 1 && lines)

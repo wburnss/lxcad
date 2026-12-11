@@ -720,7 +720,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QPointF patchOffset = style.sheet ? f.sheetPatchOffset : f.patchOffset;
 
         // The Fixture ID in a bubble just downstage of the symbol, unless moved.
-        if (f.fixtureId > 0) {
+        if (f.fixtureId > 0 && style.showIds) {
             const QString id = QString::number(f.fixtureId);
             // On the sheet a label can be bigger or smaller than the rest.
             const double px = style.labelPx * (style.sheet ? f.sheetIdSize : 1);
@@ -832,7 +832,19 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
             if (!rig)
                 for (const QPolygonF &poly : item.shapes)
                     painter.drawPolygon(t.map(poly));
-            if (!item.label.isEmpty()) {
+            // On the sheet, its patch under it when asked for.
+            if (style.sheet && style.showPatch && !item.patch.isEmpty()) {
+                    const QRectF bounds = t.mapRect(item.bounds());
+                    QFont small = painter.font();
+                    small.setPixelSize(int(std::max(6.0, style.labelPx * 0.8)));
+                    painter.setFont(small);
+                    painter.setPen(style.ink);
+                    painter.drawText(QRectF(bounds.center().x() - 100, bounds.bottom() + 2, 200, style.labelPx * 1.2),
+                                     Qt::AlignHCenter | Qt::AlignTop,
+                                     item.patch);
+                    painter.setFont(font);
+                }
+            if (!item.label.isEmpty() && style.showIds) {
                 const QRectF bounds = t.mapRect(item.bounds());
                 const double r = style.labelPx * 0.85;
                 const QRectF bubble(bounds.center().x() - r, bounds.top() - 2 * r - 3, 2 * r, 2 * r);

@@ -425,5 +425,9 @@
   "Whole view": "Whole view",
   "Drag a box round the part of this view to print · Esc to stop": "Drag a box round the part of this view to print · Esc to stop",
   "The drawing takes the whole sheet, a smaller title block over it: drag it where it is out of the way. Each view has its own": "The drawing takes the whole sheet, a smaller title block over it: drag it where it is out of the way. Each view has its own",
-  "Title block on the drawing": "Title block on the drawing"
+  "Title block on the drawing": "Title block on the drawing",
+  "Fixture IDs": "Fixture IDs",
+  "Columns:": "Columns:",
+  "Power": "Power",
+  "Weight": "Weight"
 }

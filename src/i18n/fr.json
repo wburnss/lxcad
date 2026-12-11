@@ -446,5 +446,9 @@
   "Whole view": "Vue entière",
   "Drag a box round the part of this view to print · Esc to stop": "Trace un cadre autour de la partie de cette vue à imprimer · Échap pour arrêter",
   "The drawing takes the whole sheet, a smaller title block over it: drag it where it is out of the way. Each view has its own": "Le dessin prend toute la feuille, avec un cartouche plus petit par-dessus : fais-le glisser là où il ne gêne pas. Chaque vue a le sien",
-  "Title block on the drawing": "Cartouche sur le dessin"
+  "Title block on the drawing": "Cartouche sur le dessin",
+  "Fixture IDs": "ID des projecteurs",
+  "Columns:": "Colonnes :",
+  "Power": "Puissance",
+  "Weight": "Poids"
 }

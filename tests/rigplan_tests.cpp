@@ -443,6 +443,29 @@ private slots:
         QVERIFY(!copy.blockOnPlan("side"));
     }
 
+    void mitredCornersAreClosed() {
+        const TrussModel *truss = TrussModel::find("asd-sz290"); // square
+        QVERIFY(truss);
+        // A leg cut at 45°: a post up each side of the cut, and rungs across it, on that plane.
+        const double x0 = 250, slope = 1;
+        const QList<TrussModel::Bar> plain = TrussModel::clipped(truss->bars(2000, {2000}, false), x0, slope);
+        const QList<TrussModel::Bar> closed = truss->mitred(2000, {2000}, false, x0, slope);
+        QCOMPARE(closed.size(), plain.size() + 4);
+        int posts = 0;
+        for (const TrussModel::Bar &bar : closed.mid(plain.size())) {
+            for (const QVector3D &p : {bar.a, bar.b})
+                QVERIFY(std::abs(p.x() - (x0 + slope * p.y())) < 0.01);
+            posts += std::abs(bar.a.z() - bar.b.z()) > 100;
+        }
+        QCOMPARE(posts, 2);
+        // A straight run's start keeps its plate, and nothing more.
+        QCOMPARE(truss->mitred(2000, {2000}, true, 0, 0).size(), truss->bars(2000, {2000}, true).size());
+        // A triangle's: its three sides.
+        const TrussModel *tri = TrussModel::find("stacco-500");
+        QCOMPARE(tri->mitred(2000, {2000}, false, x0, slope).size(),
+                 TrussModel::clipped(tri->bars(2000, {2000}, false), x0, slope).size() + 3);
+    }
+
     void sheetPagesAreChosen() {
         Fixture_ f;
         f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
@@ -477,6 +500,24 @@ private slots:
         QVERIFY(copy.fromJson(f.plan.toJson()));
         QCOMPARE(copy.sheetPages(), QStringList({"front"}));
         QVERIFY(copy.hasSheetArea("front") && !copy.hasSheetArea("top"));
+        // Labels hidden on one view only; the report's columns chosen, in their order, one at least.
+        QVERIFY(f.plan.sheetLabelShown("top", "id") && f.plan.sheetLabelShown("front", "id") && !f.plan.sheetLabelShown("front", "patch"));
+        f.plan.setSheetLabelShown("front", "id", false);
+        f.plan.setSheetLabelShown("front", "patch", true);
+        QCOMPARE(f.plan.reportColumns().size(), 8);
+        f.plan.setReportColumn("weight", true);
+        f.plan.setReportColumn("layer", true);
+        for (const char *k : {"id", "type", "mode", "channels", "patch", "x", "y", "z"})
+            f.plan.setReportColumn(k, false);
+        QCOMPARE(f.plan.reportColumns(), QStringList({"layer", "weight"}));
+        f.plan.setReportColumn("weight", false);
+        f.plan.setReportColumn("layer", false);
+        QCOMPARE(f.plan.reportColumns(), QStringList({"layer"}));
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QVERIFY(!copy.sheetLabelShown("front", "id") && copy.sheetLabelShown("front", "patch") && copy.sheetLabelShown("top", "id"));
+        QCOMPARE(copy.reportColumns(), QStringList({"layer"}));
+        for (int i = 0; i < 13; ++i)
+            f.plan.undo();
         f.plan.setSheetArea(0, 0, 0, 0, "front");
         QVERIFY(!f.plan.hasSheetArea("front"));
         f.plan.undo();

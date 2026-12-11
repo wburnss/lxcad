@@ -1279,7 +1279,66 @@ ApplicationWindow {
                                     enabled: !checked || plan.sheetPages.length > 1
                                     onToggled: {
                                         plan.setSheetPage(modelData.kind, checked)
+                                        checked = Qt.binding(() => plan.sheetPages.indexOf(modelData.kind) >= 0)
                                         if (checked) { sheetView.show(modelData.kind); sheetView.reset() }
+                                    }
+                                }
+                            }
+                            Item { width: 12; height: 36 }
+                            // On a drawing: its labels shown or not.
+                            Repeater {
+                                model: [
+                                    { text: qsTr("Fixture IDs"), what: "id" },
+                                    { text: qsTr("Patch"), what: "patch" }
+                                ]
+                                CheckBox {
+                                    required property var modelData
+                                    readonly property bool shown: plan.revision >= 0 && plan.sheetLabelShown(sheetView.kind, modelData.what)
+                                    objectName: "sheetLabel_" + modelData.what
+                                    visible: sheetView.drawing
+                                    text: modelData.text
+                                    height: 36
+                                    font.pixelSize: 12
+                                    focusPolicy: Qt.NoFocus
+                                    checked: shown
+                                    onToggled: {
+                                        plan.setSheetLabelShown(sheetView.kind, modelData.what, checked)
+                                        checked = Qt.binding(() => shown)
+                                    }
+                                }
+                            }
+                            // On the report: its columns.
+                            Label {
+                                visible: sheetView.kind === "report"
+                                height: 36
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Columns:")
+                                color: win.muted
+                                font.pixelSize: 12
+                            }
+                            Repeater {
+                                model: [
+                                    { text: qsTr("ID"), key: "id" }, { text: qsTr("Type"), key: "type" },
+                                    { text: qsTr("Mode"), key: "mode" }, { text: qsTr("Ch."), key: "channels" },
+                                    { text: qsTr("Patch"), key: "patch" }, { text: qsTr("X"), key: "x" },
+                                    { text: qsTr("Y"), key: "y" }, { text: qsTr("Z"), key: "z" },
+                                    { text: qsTr("Layer"), key: "layer" }, { text: qsTr("Pipe"), key: "pipe" },
+                                    { text: qsTr("Gel"), key: "gel" }, { text: qsTr("Purpose"), key: "purpose" },
+                                    { text: qsTr("Power"), key: "power" }, { text: qsTr("Weight"), key: "weight" }
+                                ]
+                                CheckBox {
+                                    required property var modelData
+                                    readonly property bool shown: plan.revision >= 0 && plan.reportColumnShown(modelData.key)
+                                    objectName: "reportColumn_" + modelData.key
+                                    visible: sheetView.kind === "report"
+                                    text: modelData.text
+                                    height: 36
+                                    font.pixelSize: 12
+                                    focusPolicy: Qt.NoFocus
+                                    checked: shown
+                                    onToggled: {
+                                        plan.setReportColumn(modelData.key, checked)
+                                        checked = Qt.binding(() => shown)
                                     }
                                 }
                             }

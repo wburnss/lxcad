@@ -122,7 +122,10 @@ QVariantMap SheetView::labelAt(double x, double y) const {
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     QList<PlanRenderer::LabelBox> labels;
-    PlanRenderer::paint(painter, *m_plan, t, drawing, PlanRenderer::sheetStyle(dpmm, m_plan->paper() == QLatin1String("A4")), &labels);
+    PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_plan->paper() == QLatin1String("A4"));
+    style.showIds = m_plan->sheetLabelShown(QStringLiteral("top"), QStringLiteral("id"));
+    style.showPatch = m_plan->sheetLabelShown(QStringLiteral("top"), QStringLiteral("patch"));
+    PlanRenderer::paint(painter, *m_plan, t, drawing, style, &labels);
     for (int i = int(labels.size()) - 1; i >= 0; --i)
         if (labels[i].rect.adjusted(-2, -2, 2, 2).contains(QPointF(x, y)))
             return {{QStringLiteral("uuid"), labels[i].uuid}, {QStringLiteral("part"), labels[i].part}};

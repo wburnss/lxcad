@@ -377,6 +377,27 @@ QList<TrussModel::Bar> TrussModel::bars(double length, const QList<double> &part
     return out;
 }
 
+QList<TrussModel::Bar> TrussModel::mitred(double length, const QList<double> &parts, bool startPlate, double x0,
+                                          double slope) const {
+    QList<Bar> out = clipped(bars(length, parts, startPlate), x0, slope);
+    if (startPlate || (x0 == 0 && slope == 0) || shape == Tube || length <= 0)
+        return out;
+    const double y = std::max(0.0, width - chord) / 2, z0 = chord / 2;
+    const double z1 = shape == Ladder ? z0 : z0 + std::max(0.0, height - chord);
+    auto on = [&](double cy, double cz) { return QVector3D(float(x0 + slope * cy), float(cy), float(cz)); };
+    const float d = float(chord * 0.6);
+    out.append({on(-y, z0), on(y, z0), d});
+    if (shape == Square || shape == Rectangle) {
+        out.append({on(-y, z1), on(y, z1), d});
+        out.append({on(-y, z0), on(-y, z1), d});
+        out.append({on(y, z0), on(y, z1), d});
+    } else if (shape == Triangle) {
+        out.append({on(-y, z0), on(0, z1), d});
+        out.append({on(y, z0), on(0, z1), d});
+    }
+    return out;
+}
+
 QList<QPair<double, double>> TrussModel::chords() const {
     const double y = std::max(0.0, width - chord) / 2, top = std::max(0.0, height - chord);
     const double z = chord / 2;

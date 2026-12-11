@@ -362,7 +362,7 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, con
                 all.append({a, b});
                 return;
             }
-            for (const TrussModel::Bar &bar : TrussModel::clipped(truss->bars(length, parts, plate), clipAt, clipSlope)) {
+            for (const TrussModel::Bar &bar : truss->mitred(length, parts, plate, clipAt, clipSlope)) {
                 // Long tubes in pieces, so each is put in its right place far to near.
                 const QVector3D a = at(bar.a), b = at(bar.b);
                 const int pieces = std::max(1, int((b - a).length() / 400));
