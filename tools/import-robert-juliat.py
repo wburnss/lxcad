@@ -42,10 +42,17 @@ FRONT_3DS, YOKE_3DS = (0, -1, 0), (0, 0, -1)   # once assimp has turned the .3ds
 FRONT_STEP_PROFILE, YOKE_STEP = (0, 0, -1), (0, 1, 0)
 FRONT_STEP_FRESNEL = (0, 0, 1)    # and the 710SX2's, drawn the other way round
 
-# The 611SX's and 613SX's .3ds are in other units and only two meshes, with no
-# STEP to check them against: they are left out.
+# The 611SX's and 613SX's .3ds are in centimetres, drawn along X with the yoke
+# up (their datasheets' lengths, 785 and 565 mm, match them).
+FRONT_CM, YOKE_CM = (1, 0, 0), (0, 1, 0)
+SCALE = {"611SX": 10, "613SX": 10}  # to millimetres
+
 # name, file in the kit, front, yoke, watts, kg, (narrowest, widest) degrees, angle is field, lens radius m, long name
 FIXTURES = [
+    ("611SX", "02 - Profile spots/600SX/611SX/611SX.3DS", FRONT_CM, YOKE_CM, 1000, 13, (11, 26), True, 0.075,
+     "611SX profile 1 kW, zoom 11-26 degrees"),
+    ("613SX", "02 - Profile spots/600SX/613SX/613SX.3DS", FRONT_CM, YOKE_CM, 1000, 11, (28, 54), True, 0.075,
+     "613SX profile 1 kW, zoom 28-54 degrees"),
     ("614SX", "02 - Profile spots/600SX/614SX/614 SX.3ds", FRONT_3DS, YOKE_3DS, 1000, 13, (16, 35), True, 0.075,
      "614SX profile 1 kW, zoom 16-35 degrees"),
     ("710SX2", "02 - Profile spots/700SX2/710SX2/710SX2.STEP", FRONT_STEP_FRESNEL, YOKE_STEP, 2000, 23, (10, 25), True, 0.09,
@@ -207,6 +214,7 @@ def turn(front, yoke):
 def build(entry, parts):
     name, _, front, yoke_dir, watts, kg, (lo_angle, hi_angle), is_field, lens_r, long_name = entry
     r = turn(front, yoke_dir)
+    r = [[c * SCALE.get(name, 1) for c in row] for row in r]
     parts = [piece for part in parts for piece in pieces(part)]
     # Metres, GDTF's axes.
     parts = [[tuple(tuple(sum(r[i][k] * p[k] for k in range(3)) / 1000 for i in range(3)) for p in t) for t in part] for part in parts]
