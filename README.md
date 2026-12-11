@@ -34,6 +34,15 @@ Lighting plans from GDTF fixture types. Draw pipes, hang fixtures on them, numbe
 - **Copy and paste** (Ctrl+C, Ctrl+X, Ctrl+V) take pipes along with the fixtures on them. Copies land under the pointer, in the current layer, unnumbered and unpatched.
 - **Plans** are saved as `.rigplan` files (JSON).
 
+Robert Juliat's own 3D models can be turned into fixtures for your library:
+download their CAD kit (robertjuliat.fr, Téléchargements, "Fichiers CAO 2D & 3D")
+and run `tools/import-robert-juliat.py RJ_CAD_Files.zip`. It makes the 614SX,
+the 710SX2, 711SX2, 713SX2 and 714SX2 profiles and the 306LF Lutin, 310HF and
+329HF Fresnels, each hung from its yoke with its body tipped 45°, with the
+weight, power and angles of its datasheet. The kit stays yours: its files are
+Robert Juliat's and are not shipped with Rig Plan. It needs `assimp` for the
+.3ds models and `pip install cadquery-ocp` for the ones only there as STEP.
+
 Powered by GDTF.
 
 ## Shortcuts

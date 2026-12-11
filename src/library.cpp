@@ -22,6 +22,15 @@
 
 #include <algorithm>
 
+namespace {
+// A replaced file gets fresh models: its time and size are in the key.
+QByteArray cacheKey(const QString &path) {
+    const QFileInfo info(path);
+    return path.toUtf8() + '|' + QByteArray::number(info.lastModified().toMSecsSinceEpoch()) + '|'
+           + QByteArray::number(info.size());
+}
+} // namespace
+
 Library::Library(const QString &folder, QObject *parent)
     : QAbstractListModel(parent),
       m_folder(folder.isEmpty()
@@ -200,7 +209,7 @@ QVariantMap Library::scene3d(const QString &fileName) {
     // Each type's models go in a folder named after its file, so two
     // revisions of a fixture never share one.
     const QString folder = m_modelCache + QLatin1Char('/')
-                           + QString::fromLatin1(QCryptographicHash::hash(t->path.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+                           + QString::fromLatin1(QCryptographicHash::hash(cacheKey(t->path), QCryptographicHash::Sha1).toHex().left(16));
     QVariantList parts, beams;
     QHash<QString, QString> unpacked;
     for (const GdtfPart &part : t->parts) {
