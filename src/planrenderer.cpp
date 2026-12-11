@@ -92,7 +92,7 @@ void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const
         fill.setAlphaF(shape.isBox() ? 0.16 : 0.12);
         painter.setBrush(shape.filled || shape.isBox() ? QBrush(fill) : Qt::NoBrush);
         painter.drawPolygon(outline);
-        if (shape.isBox() && outline.size() == 4) {
+        if (shape.isBox() && outline.size() == 4 && !shape.heightHidden) {
             // A box: its top height in its middle, as a riser is marked.
             QFont font = painter.font();
             font.setPixelSize(int(std::round(style.labelPx)));
@@ -538,6 +538,11 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         if (p.isCorner() || p.labelHidden)
             continue;
         const QPointF moved = shift(style.sheet ? p.sheetLabelOffset : p.labelOffset);
+        // On the sheet its name and trim can be bigger or smaller than the rest.
+        const double lp = style.labelPx * (style.sheet ? p.sheetLabelSize : 1);
+        QFont pf = font, pb = bold;
+        pf.setPixelSize(std::max(1, int(std::round(lp))));
+        pb.setPixelSize(std::max(1, int(std::round(lp))));
         // A truss has its name and trim beside its middle, clear of the corners at its ends.
         if (truss && truss->shape != TrussModel::Tube) {
             const QPointF mid = (a + b) / 2;
@@ -547,12 +552,12 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             // Above a run that goes across, to the left of one that goes up.
             if ((across && normal.y() > 0) || (!across && normal.x() > 0))
                 normal = -normal;
-            const double clear = truss->width / 2 / 1000 * pxPerMeter + style.labelPx * 0.9;
+            const double clear = truss->width / 2 / 1000 * pxPerMeter + lp * 0.9;
             const QString height = trimText(p);
-            const QFontMetricsF nameMetrics(bold), heightMetrics(font);
-            const double gap = style.labelPx * 0.6;
+            const QFontMetricsF nameMetrics(pb), heightMetrics(pf);
+            const double gap = lp * 0.6;
             const double w = nameMetrics.horizontalAdvance(p.name) + gap + heightMetrics.horizontalAdvance(height);
-            const double h = style.labelPx * 1.6;
+            const double h = lp * 1.6;
             QPointF at = mid + normal * clear;
             // The text's box sits on that side of the point.
             QRectF box(0, 0, w, h);
@@ -564,24 +569,24 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             if (!moved.isNull())
                 leader(mid, box);
             record(p.uuid, "name", box);
-            painter.setFont(bold);
+            painter.setFont(pb);
             painter.setPen(ink);
             painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, p.name);
-            painter.setFont(font);
+            painter.setFont(pf);
             painter.setPen(style.muted);
             painter.drawText(box, Qt::AlignRight | Qt::AlignVCenter, height);
             continue;
         }
-        painter.setFont(bold);
+        painter.setFont(pb);
         const QPointF left = a.x() <= b.x() ? a : b, right = a.x() <= b.x() ? b : a;
-        const double h = style.labelPx * 1.6;
+        const double h = lp * 1.6;
         const QString height = trimText(p);
-        const double nameW = QFontMetricsF(bold).horizontalAdvance(p.name), heightW = QFontMetricsF(font).horizontalAdvance(height);
-        QRectF nameBox(left.x() - nameW - style.labelPx, left.y() - h / 2, nameW, h);
-        QRectF heightBox(right.x() + style.labelPx, right.y() - h / 2, heightW, h);
+        const double nameW = QFontMetricsF(pb).horizontalAdvance(p.name), heightW = QFontMetricsF(pf).horizontalAdvance(height);
+        QRectF nameBox(left.x() - nameW - lp, left.y() - h / 2, nameW, h);
+        QRectF heightBox(right.x() + lp, right.y() - h / 2, heightW, h);
         if (!moved.isNull()) {
             // Moved, the name and the trim go together, the name first.
-            const double gap = style.labelPx * 0.6;
+            const double gap = lp * 0.6;
             QRectF both(0, 0, nameW + gap + heightW, h);
             both.moveCenter(nameBox.center() + moved);
             nameBox.moveTopLeft(both.topLeft());
@@ -590,7 +595,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         }
         painter.setPen(ink);
         painter.drawText(nameBox.adjusted(-2, 0, 2, 0), Qt::AlignRight | Qt::AlignVCenter, p.name);
-        painter.setFont(font);
+        painter.setFont(pf);
         painter.setPen(style.muted);
         painter.drawText(heightBox.adjusted(-2, 0, 2, 0), Qt::AlignLeft | Qt::AlignVCenter, height);
         if (!p.name.isEmpty())
@@ -638,8 +643,12 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         // The Fixture ID in a bubble just downstage of the symbol, unless moved.
         if (f.fixtureId > 0) {
             const QString id = QString::number(f.fixtureId);
-            const double d = std::max(metrics.horizontalAdvance(id) + style.labelPx * 0.7, style.labelPx * 1.7);
-            const QRectF bubble = QRectF(at.x() - d / 2, at.y() + reach + style.labelPx * 0.3, d, style.labelPx * 1.7)
+            // On the sheet a label can be bigger or smaller than the rest.
+            const double px = style.labelPx * (style.sheet ? f.sheetIdSize : 1);
+            QFont idFont = bold;
+            idFont.setPixelSize(std::max(1, int(std::round(px))));
+            const double d = std::max(QFontMetricsF(idFont).horizontalAdvance(id) + px * 0.7, px * 1.7);
+            const QRectF bubble = QRectF(at.x() - d / 2, at.y() + reach + style.labelPx * 0.3, d, px * 1.7)
                                       .translated(shift(idOffset));
             if (!idOffset.isNull())
                 leader(at, bubble);
@@ -647,26 +656,23 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             painter.setPen(QPen(conflict ? style.conflict : style.ink, style.lineWidth));
             painter.setBrush(conflict ? style.conflict : style.background);
             painter.drawRoundedRect(bubble, bubble.height() / 2, bubble.height() / 2);
-            painter.setFont(bold);
+            painter.setFont(idFont);
             painter.setPen(conflict ? QColor(Qt::white) : style.ink);
             painter.drawText(bubble, Qt::AlignCenter, id);
         }
-        // The patch just upstage of it: in a tag of the fixture's color, on the sheet.
+        // The patch just upstage of it; in bold on the sheet, its size its own.
         if (style.showPatch && f.address > 0 && style.patchTags) {
-            const QColor color(plan.colorOf(f));
-            const QColor tag = conflict ? style.conflict : color.isValid() ? color : QColor(225, 225, 225);
-            const bool dark = tag.lightnessF() < 0.45;
+            const double px = style.labelPx * f.sheetPatchSize;
+            QFont patchFont = bold;
+            patchFont.setPixelSize(std::max(1, int(std::round(px))));
             const QString patch = QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0'));
-            const double h = style.labelPx * 1.45;
-            const double w = QFontMetricsF(font).horizontalAdvance(patch) + style.labelPx * 0.7;
-            QRectF box = QRectF(at.x() - w / 2, at.y() - reach - h + style.labelPx * 0.15, w, h).translated(shift(patchOffset));
+            const double h = px * 1.3;
+            const double w = QFontMetricsF(patchFont).horizontalAdvance(patch) + 4;
+            const QRectF box = QRectF(at.x() - w / 2, at.y() - reach - h - style.labelPx * 0.1, w, h).translated(shift(patchOffset));
             if (!patchOffset.isNull())
                 leader(at, box);
-            painter.setPen(QPen(style.ink, style.lineWidth));
-            painter.setBrush(tag);
-            painter.drawRect(box);
-            painter.setFont(font);
-            painter.setPen(dark ? QColor(Qt::white) : style.ink);
+            painter.setFont(patchFont);
+            painter.setPen(conflict ? style.conflict : style.ink);
             painter.drawText(box, Qt::AlignCenter, patch);
             record(f.uuid, "patch", box);
         } else if (style.showPatch && f.address > 0) {

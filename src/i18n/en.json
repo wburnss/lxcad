@@ -393,11 +393,15 @@
     "one": "and %Ln more type, in the report",
     "other": "and %Ln more types, in the report"
   },
-  "Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole": "Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole",
   "Use for the PDF": "Use for the PDF",
   "The PDF's 3D page will look from here": "The PDF's 3D page will look from here",
   "The PDF's 3D page now looks from this view": "The PDF's 3D page now looks from this view",
   "From the house": "From the house",
   "3D view": "3D view",
-  "Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer": "Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer"
+  "Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer": "Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer",
+  "Bigger text": "Bigger text",
+  "Smaller text": "Smaller text",
+  "Usual size": "Usual size",
+  "Its height on the plan": "Its height on the plan",
+  "Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole": "Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole"
 }

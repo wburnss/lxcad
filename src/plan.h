@@ -32,6 +32,7 @@ struct Pipe {
     bool labelHidden = false; // its name and trim left off the plan
     QPointF labelOffset;      // its name and trim moved from where they go, mm
     QPointF sheetLabelOffset; // the same on the printed sheet, which has its own
+    double sheetLabelSize = 1; // its text on the sheet, times the usual size
     QList<double> parts; // the truss lengths it was laid from, in order from a; empty: worked out
     // Turned about its own length, degrees (right hand round a -> b), about
     // the middle of its section: a square truss on its edge, a triangle point down.
@@ -92,6 +93,7 @@ struct Tape {
     // drape (a leg, a border, a backdrop) hangs along a line from `a` to `b`.
     double base = 0;       // its underside (a drape's hem), above the floor, mm
     double tall = 1000;    // how high it stands from there, mm
+    bool heightHidden = false; // a box: its height left off the plan
 
     bool isDrape() const { return kind == QLatin1String("drape"); }
     bool hasVolume() const { return isBox() || isDrape(); }
@@ -157,6 +159,8 @@ struct Fixture {
     // The same on the printed sheet: its labels are bigger next to the drawing,
     // so they are laid out on their own.
     QPointF sheetIdOffset, sheetPatchOffset;
+    // Their text on the sheet, times the usual size.
+    double sheetIdSize = 1, sheetPatchSize = 1;
 };
 
 // Something as the front or side view shows it, in that view's millimetres:
@@ -387,6 +391,9 @@ public:
     Q_INVOKABLE void endLabelMove();
     // The selection's labels back where they go.
     Q_INVOKABLE void resetLabels();
+    // A label's text on the sheet made bigger (factor > 1), smaller, or back to
+    // its size (factor 0); with the same label of everything else selected.
+    Q_INVOKABLE void scaleLabel(const QString &uuid, const QString &part, double factor);
 
     // Dragging: begin once, move by the total offset since then, end once.
     Q_INVOKABLE void beginMove();

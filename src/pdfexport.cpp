@@ -102,8 +102,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
 
-    // Title block.
-    painter.drawRect(block);
+    // Title block, as tall as what is in it.
     double y = block.top() + 6 * dpmm;
     const double x = block.left() + 5 * dpmm, w = block.width() - 10 * dpmm;
     auto write = [&](const QString &text, double sizeMm, bool bold, const QColor &color = Qt::black) {
@@ -174,6 +173,9 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm) const 
         y += height;
     }
 
+    painter.setPen(QPen(Qt::black, 0.35 * dpmm));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(QRectF(block.left(), block.top(), block.width(), std::min(block.height(), y - block.top() + 3 * dpmm)));
     painter.restore();
 }
 

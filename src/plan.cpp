@@ -71,6 +71,8 @@ QJsonObject pipeToJson(const Pipe &p) {
         o.insert(QStringLiteral("labelHidden"), true);
     putPoint(o, "labelOffset", p.labelOffset);
     putPoint(o, "sheetLabelOffset", p.sheetLabelOffset);
+    if (p.sheetLabelSize != 1)
+        o.insert(QLatin1String("sheetLabelSize"), p.sheetLabelSize);
     if (p.roll != 0)
         o.insert(QStringLiteral("roll"), p.roll);
     if (p.rise != 0)
@@ -106,6 +108,10 @@ QJsonObject fixtureToJson(const Fixture &f) {
     putPoint(o, "patchOffset", f.patchOffset);
     putPoint(o, "sheetIdOffset", f.sheetIdOffset);
     putPoint(o, "sheetPatchOffset", f.sheetPatchOffset);
+    if (f.sheetIdSize != 1)
+        o.insert(QLatin1String("sheetIdSize"), f.sheetIdSize);
+    if (f.sheetPatchSize != 1)
+        o.insert(QLatin1String("sheetPatchSize"), f.sheetPatchSize);
     if (f.tilt != 0)
         o.insert(QStringLiteral("tilt"), f.tilt);
     if (f.roll != 0)
@@ -145,6 +151,8 @@ QJsonObject tapeToJson(const Tape &t) {
             o.insert(QStringLiteral("rotation"), t.rotation);
         if (t.filled)
             o.insert(QStringLiteral("filled"), true);
+        if (t.heightHidden)
+            o.insert(QStringLiteral("heightHidden"), true);
         if (t.hasVolume()) {
             o.insert(QStringLiteral("base"), t.base);
             o.insert(QStringLiteral("tall"), t.tall);
@@ -167,6 +175,7 @@ Tape tapeFromJson(const QJsonObject &o) {
     t.tall = o.value(QStringLiteral("tall")).toDouble(1000);
     t.rotation = o.value(QStringLiteral("rotation")).toDouble();
     t.filled = o.value(QStringLiteral("filled")).toBool();
+    t.heightHidden = o.value(QStringLiteral("heightHidden")).toBool();
     t.group = o.value(QStringLiteral("group")).toString();
     return t;
 }
@@ -183,6 +192,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.labelHidden = o.value(QStringLiteral("labelHidden")).toBool();
     p.labelOffset = getPoint(o, "labelOffset");
     p.sheetLabelOffset = getPoint(o, "sheetLabelOffset");
+    p.sheetLabelSize = std::clamp(o.value(QLatin1String("sheetLabelSize")).toDouble(1), 0.4, 5.0);
     p.roll = o.value(QStringLiteral("roll")).toDouble();
     p.rise = o.value(QStringLiteral("rise")).toDouble();
     if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
@@ -220,6 +230,8 @@ Fixture fixtureFromJson(const QJsonObject &o) {
     f.patchOffset = getPoint(o, "patchOffset");
     f.sheetIdOffset = getPoint(o, "sheetIdOffset");
     f.sheetPatchOffset = getPoint(o, "sheetPatchOffset");
+    f.sheetIdSize = std::clamp(o.value(QLatin1String("sheetIdSize")).toDouble(1), 0.4, 5.0);
+    f.sheetPatchSize = std::clamp(o.value(QLatin1String("sheetPatchSize")).toDouble(1), 0.4, 5.0);
     f.tilt = o.value(QStringLiteral("tilt")).toDouble();
     f.roll = o.value(QStringLiteral("roll")).toDouble();
     f.standing = o.value(QStringLiteral("standing")).toBool();
@@ -1825,6 +1837,8 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             t.centered = value.toBool();
         } else if (key == QLatin1String("filled") && t.isArea()) {
             t.filled = value.toBool();
+        } else if (key == QLatin1String("heightHidden") && t.isBox()) {
+            t.heightHidden = value.toBool();
         } else if (key == QLatin1String("base") && t.hasVolume()) {
             t.base = std::max(0.0, value.toDouble());
         } else if (key == QLatin1String("tall") && t.hasVolume() && value.toDouble() > 0) {
@@ -2481,6 +2495,31 @@ void Plan::moveLabelBy(double dx, double dy) {
     emit changed();
 }
 
+void Plan::scaleLabel(const QString &uuid, const QString &part, double factor) {
+    QStringList which = m_selection.contains(uuid) ? m_selection : QStringList{uuid};
+    auto apply = [&](double &size) {
+        const double next = factor <= 0 ? 1.0 : std::clamp(size * factor, 0.4, 5.0);
+        const bool changed = std::abs(next - size) > 1e-9;
+        size = next;
+        return changed;
+    };
+    checkpoint();
+    bool changed = false;
+    for (Fixture &f : m_fixtures)
+        if (which.contains(f.uuid)) {
+            if (part == QLatin1String("id")) changed |= apply(f.sheetIdSize);
+            else if (part == QLatin1String("patch")) changed |= apply(f.sheetPatchSize);
+        }
+    for (Pipe &p : m_pipes)
+        if (which.contains(p.uuid) && part == QLatin1String("name"))
+            changed |= apply(p.sheetLabelSize);
+    if (!changed) {
+        m_undo.removeLast();
+        return;
+    }
+    commit();
+}
+
 void Plan::endLabelMove() {
     if (m_labelUuid.isEmpty())
         return;
@@ -2769,6 +2808,7 @@ void Plan::updateSelectionInfo() {
             info.insert(QStringLiteral("rotation"), qRound(t->rotation * 10) / 10.0);
             info.insert(QStringLiteral("filled"), t->filled);
             if (t->hasVolume()) {
+                info.insert(QStringLiteral("heightHidden"), t->heightHidden);
                 info.insert(QStringLiteral("base"), qRound(t->base));
                 info.insert(QStringLiteral("tall"), qRound(t->tall));
             }

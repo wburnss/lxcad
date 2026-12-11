@@ -636,6 +636,13 @@ Rectangle {
                     }
                 }
                 CheckBox {
+                    objectName: "boxHeightShown"
+                    visible: inspector.info.tapes === 1 && parent.shape === "box"
+                    text: qsTr("Its height on the plan")
+                    checked: inspector.info.heightHidden !== true
+                    onToggled: plan.setSelected("heightHidden", !checked)
+                }
+                CheckBox {
                     visible: inspector.info.tapes === 1 && (parent.shape === "rect" || parent.shape === "ellipse")
                     text: qsTr("Filled")
                     checked: inspector.info.filled === true

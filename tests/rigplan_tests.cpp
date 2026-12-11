@@ -1334,6 +1334,16 @@ private slots:
         f.plan.select(uuid);
         f.plan.resetLabels();
         QVERIFY(find(f.plan).sheetIdOffset.isNull());
+        // A label's text made bigger on the sheet, saved, back to its size; the plan view's stays.
+        f.plan.scaleLabel(uuid, "patch", 1.25);
+        f.plan.scaleLabel(uuid, "patch", 1.25);
+        QVERIFY(qFuzzyCompare(find(f.plan).sheetPatchSize, 1.5625));
+        QVERIFY(qFuzzyCompare(find(f.plan).sheetIdSize, 1.0));
+        Plan sized(&f.library);
+        QVERIFY(sized.fromJson(f.plan.toJson()));
+        QVERIFY(qFuzzyCompare(find(sized).sheetPatchSize, 1.5625));
+        f.plan.scaleLabel(uuid, "patch", 0);
+        QVERIFY(qFuzzyCompare(find(f.plan).sheetPatchSize, 1.0));
         // The report: one page, in Fixture ID order.
         QCOMPARE(f.plan.reportPageCount(), 1);
         QCOMPARE(f.plan.reportFixtures().size(), 2);

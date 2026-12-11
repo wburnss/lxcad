@@ -984,6 +984,17 @@ ApplicationWindow {
                                              ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 onPressed: (mouse) => {
                                     last = Qt.point(mouse.x, mouse.y)
+                                    // A right click on a label: its size on the sheet.
+                                    if (sheetView.page === 0 && mouse.button === Qt.RightButton) {
+                                        const hit = sheetView.labelAt(mouse.x, mouse.y)
+                                        if (hit.uuid !== undefined) {
+                                            if (plan.selection.indexOf(hit.uuid) < 0) plan.select(hit.uuid, false, true)
+                                            labelMenu.uuid = hit.uuid
+                                            labelMenu.part = hit.part
+                                            labelMenu.popup()
+                                        }
+                                        return
+                                    }
                                     // The 3D page: drag to turn round the rig, right drag (or Shift) to move it across.
                                     if (sheetView.page === 1) {
                                         plan.beginSketchMove()
@@ -1023,6 +1034,16 @@ ApplicationWindow {
                                     turning = false
                                 }
                                 onDoubleClicked: if (sheetView.page !== 1) sheetView.reset()
+                            }
+                            // A label's size on the sheet (with the same label of the rest of the selection).
+                            Menu {
+                                id: labelMenu
+                                objectName: "labelMenu"
+                                property string uuid
+                                property string part
+                                MenuItem { text: qsTr("Bigger text"); onTriggered: plan.scaleLabel(labelMenu.uuid, labelMenu.part, 1.25) }
+                                MenuItem { text: qsTr("Smaller text"); onTriggered: plan.scaleLabel(labelMenu.uuid, labelMenu.part, 0.8) }
+                                MenuItem { text: qsTr("Usual size"); onTriggered: plan.scaleLabel(labelMenu.uuid, labelMenu.part, 0) }
                             }
                         }
                         // The plan's page, or the fixture report's.
@@ -1150,7 +1171,7 @@ ApplicationWindow {
                             font.pixelSize: 12
                             text: sheetView.page === 1
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
-                                  : qsTr("Drag a label to move it on the sheet only · hidden layers are left off · wheel to zoom, double click to see it whole")
+                                  : qsTr("Drag a label to move it on the sheet only, right click for its size · hidden layers are left off · wheel to zoom, double click to see it whole")
                         }
                     }
                 }
