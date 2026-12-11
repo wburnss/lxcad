@@ -505,7 +505,10 @@ public:
     int reportPageCount() const;
     // The rig drawn in 3D as a line drawing, in perspective from the house
     // (flat shaded faces with black outlines, white truss), filling `area`.
-    void paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) const;
+    // In perspective from its camera; or, `view` "front" or "side", square on
+    // as an elevation, `t` mapping that view's (u, v) to the page.
+    void paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, const QString &view = QStringLiteral("3d"),
+                       const QTransform &t = QTransform()) const;
     // A page of the sheet with that drawing on it, a small title in its corner.
     void paintSketchPage(QPainter &painter, const QRectF &page, double dpmm) const;
     // The 3D drawing looks from here (plan mm) toward `look`; a null look

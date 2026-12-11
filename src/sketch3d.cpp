@@ -153,7 +153,8 @@ void Plan::endSketchMove() {
     commit();
 }
 
-void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) const {
+void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, const QString &view, const QTransform &t) const {
+    const bool ortho = view == QLatin1String("front") || view == QLatin1String("side");
     QList<Prim> prims;
     QList<QVector3D> all; // for the framing
     // A face; a big one (a deck, a drape) in tiles of at most kTile, with its
@@ -459,11 +460,29 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         return;
 
     QVector3D eye, forward;
-    sketchCameraFor(area.width() / std::max(1.0, area.height()), &eye, &forward);
+    if (ortho) {
+        // Square on, from far off: from the house for the front, from stage
+        // left (+X) for the side.
+        QVector3D lo = all.first(), hi = lo;
+        for (const QVector3D &v : std::as_const(all)) {
+            lo = QVector3D(std::min(lo.x(), v.x()), std::min(lo.y(), v.y()), std::min(lo.z(), v.z()));
+            hi = QVector3D(std::max(hi.x(), v.x()), std::max(hi.y(), v.y()), std::max(hi.z(), v.z()));
+        }
+        forward = view == QLatin1String("front") ? QVector3D(0, 1, 0) : QVector3D(-1, 0, 0);
+        eye = (lo + hi) / 2 - forward * 1e7f;
+    } else {
+        sketchCameraFor(area.width() / std::max(1.0, area.height()), &eye, &forward);
+    }
     const QVector3D right = QVector3D::crossProduct(forward, QVector3D(0, 0, 1)).normalized();
     const QVector3D upward = QVector3D::crossProduct(right, forward);
     auto project = [&](const QVector3D &p, double *depth) {
         const QVector3D v = p - eye;
+        if (ortho) {
+            // The view's own (u, v): across and up, in millimetres.
+            if (depth)
+                *depth = QVector3D::dotProduct(v, forward);
+            return QPointF(QVector3D::dotProduct(p, right), p.z());
+        }
         // What is behind the eye is pushed to just in front of it.
         const double d = std::max(50.0, double(QVector3D::dotProduct(v, forward)));
         if (depth)
@@ -525,8 +544,8 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
                 normal = -normal;
             prim.fill = shade(prim.fill, normal);
         } else if (prim.tube) {
-            prim.width = prim.diameter / prim.depth; // in projected units for now
-            if (prim.hasAxis && prim.axis.z() > eye.z())
+            prim.width = ortho ? prim.diameter : prim.diameter / prim.depth; // in projected units for now
+            if (!ortho && prim.hasAxis && prim.axis.z() > eye.z())
                 prim.depth = std::max(50.0, double(QVector3D::dotProduct(prim.axis - eye, forward)) + prim.behind);
         } else {
             QVector3D normal = QVector3D::crossProduct(prim.points[1] - prim.points[0], prim.points[2] - prim.points[0]);
@@ -550,7 +569,7 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
         shown.append(prim);
     }
     // A camera's lens: the page's height is its field of view.
-    const double k = area.height() / 2 / std::tan(qDegreesToRadians(kSketchFov / 2));
+    const double k = ortho ? t.m11() : area.height() / 2 / std::tan(qDegreesToRadians(kSketchFov / 2));
     const QPointF offset = area.center();
     std::stable_sort(shown.begin(), shown.end(), [](const Prim &a, const Prim &b) { return a.depth > b.depth; });
 
@@ -561,7 +580,7 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm) con
     for (Prim &prim : shown) {
         QPolygonF shape;
         for (const QPointF &p : std::as_const(prim.shape))
-            shape.append(p * k + offset);
+            shape.append(ortho ? t.map(p) : p * k + offset);
         if (prim.edge || prim.border) {
             painter.setPen(QPen(Qt::black, outline, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(shape[0], shape[1]);

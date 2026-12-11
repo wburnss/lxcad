@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <QColor>
 #include <QList>
 #include <QPointF>
@@ -72,8 +73,10 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, cons
 // The front ("front") or side ("side") elevation: the floor, the heights,
 // and what stands and hangs over it, with each fixture's beam. `t` maps the
 // view's (u, v) millimetres to device pixels as `transform` does.
+// With `rig`, that draws the rig itself (the sheet's, from the 3D models),
+// and only the names and Fixture IDs go over it.
 void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport,
-                    const PlanStyle &style, const QString &view);
+                    const PlanStyle &style, const QString &view, const std::function<void()> &rig = {});
 
 // The body color for a fixture outlined in `c`: the color mixed 60 % of the
 // way to white, so the outline stands out on it.

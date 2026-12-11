@@ -777,7 +777,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 namespace PlanRenderer {
 
 void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport,
-                    const PlanStyle &style, const QString &view) {
+                    const PlanStyle &style, const QString &view, const std::function<void()> &rig) {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.fillRect(viewport, style.background);
@@ -818,14 +818,20 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                      view == QLatin1String("side") ? Plan::tr("← Audience") : Plan::tr("Floor"));
 
     const double lw = style.lineWidth;
+    if (rig) {
+        painter.save();
+        rig();
+        painter.restore();
+    }
     for (const ElevationItem &item : plan.elevation(view)) {
         const QColor own = item.color.isEmpty() ? style.ink : QColor(item.color);
         const QColor ink = item.selected && style.showSelection ? style.accent : item.conflict ? style.conflict : own;
         if (item.kind == QLatin1String("fixture")) {
             painter.setPen(QPen(ink, lw * (item.selected ? 2 : 1.2)));
             painter.setBrush(item.selected ? tint(style.accent) : item.color.isEmpty() ? style.symbolFill : tint(own));
-            for (const QPolygonF &poly : item.shapes)
-                painter.drawPolygon(t.map(poly));
+            if (!rig)
+                for (const QPolygonF &poly : item.shapes)
+                    painter.drawPolygon(t.map(poly));
             if (!item.label.isEmpty()) {
                 const QRectF bounds = t.mapRect(item.bounds());
                 const double r = style.labelPx * 0.85;
@@ -835,6 +841,16 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                 painter.drawEllipse(bubble);
                 painter.setPen(style.ink);
                 painter.drawText(bubble, Qt::AlignCenter, item.label);
+            }
+            continue;
+        }
+        if (rig) {
+            // Drawn already: only its name over it.
+            if (!item.label.isEmpty()) {
+                const QRectF b = t.mapRect(item.bounds());
+                painter.setPen(style.ink);
+                painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 200.0), style.labelPx * 1.6),
+                                 Qt::AlignLeft | Qt::AlignBottom, item.label);
             }
             continue;
         }

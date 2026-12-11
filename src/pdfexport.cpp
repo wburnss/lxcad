@@ -93,8 +93,9 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     else {
         painter.save();
         painter.setClipRect(drawing);
+        // The rig as the 3D page draws it, from its models, square on.
         PlanRenderer::paintElevation(painter, *this, t, drawing, PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4")),
-                                     view);
+                                     view, [&] { paintSketch3d(painter, drawing, dpmm, view, t); });
         painter.restore();
     }
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
