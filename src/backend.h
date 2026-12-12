@@ -25,6 +25,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY messageChanged)
     // R is held down: the wheel or trackpad turns the selection meanwhile.
     Q_PROPERTY(bool turning READ turning NOTIFY turningChanged)
+    // Whether what is drawn or moved holds on the points of what is near, remembered between runs.
+    Q_PROPERTY(bool magnet READ magnet WRITE setMagnet NOTIFY magnetChanged)
 
 public:
     // The backend owns everything it is given.
@@ -39,6 +41,8 @@ public:
     QString message() const { return m_message; }
     bool messageIsError() const { return m_messageIsError; }
     bool turning() const { return m_turning; }
+    bool magnet() const { return m_magnet; }
+    void setMagnet(bool on);
 
     // Opens a .rigplan, an .mvr, or adds .gdtf files to the library.
     Q_INVOKABLE bool openPath(const QString &path);
@@ -53,11 +57,14 @@ public:
     Q_INVOKABLE void newPlan();
     Q_INVOKABLE void dismissMessage();
     Q_INVOKABLE void forgetRecentFiles();
+    // The plan last opened or saved that is still there, or empty: offered at the start.
+    Q_INVOKABLE QString lastFile() const;
 
 signals:
     void messageChanged();
     void saved(const QString &then);
     void turningChanged();
+    void magnetChanged();
     void recentFilesChanged();
     // R came back up; a quick press with no turning means a quarter turn.
     void turnReleased();
@@ -80,6 +87,7 @@ private:
     void writeRecent();
 
     bool m_turning = false;
+    bool m_magnet = true;
     FilePicker *m_picker;
     Library *m_library;
     LibraryFilter *m_filter;

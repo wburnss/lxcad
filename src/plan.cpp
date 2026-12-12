@@ -187,6 +187,14 @@ QJsonObject tapeToJson(const Tape &t) {
             o.insert(QStringLiteral("base"), t.base);
             o.insert(QStringLiteral("tall"), t.tall);
         }
+        if (!t.view.isEmpty())
+            o.insert(QStringLiteral("view"), t.view);
+        if (t.isAnnotation() && !t.text.isEmpty())
+            o.insert(QStringLiteral("text"), t.text);
+        if (t.isAnnotation() && t.textSize != 1)
+            o.insert(QStringLiteral("textSize"), t.textSize);
+        if (t.isDimension() && t.offset != 0)
+            o.insert(QStringLiteral("offset"), t.offset);
     }
     return o;
 }
@@ -208,6 +216,11 @@ Tape tapeFromJson(const QJsonObject &o) {
     t.stage = t.isBox() && o.value(QStringLiteral("stage")).toBool();
     t.heightHidden = o.value(QStringLiteral("heightHidden")).toBool();
     t.group = o.value(QStringLiteral("group")).toString();
+    t.text = o.value(QStringLiteral("text")).toString();
+    if (const QString view = o.value(QStringLiteral("view")).toString(); Plan::isElevation(view) && !t.hasVolume())
+        t.view = view;
+    t.textSize = std::clamp(o.value(QStringLiteral("textSize")).toDouble(1), 0.4, 5.0);
+    t.offset = o.value(QStringLiteral("offset")).toDouble();
     return t;
 }
 
@@ -440,6 +453,10 @@ void Tape::setSize(double width, double height) {
 }
 
 QPolygonF Tape::outline() const {
+    if (isDimension()) {
+        const QLineF l = dimensionLine();
+        return QPolygonF{l.p1(), l.p2()};
+    }
     if (!isArea())
         return QPolygonF{a, b};
     const QPointF c = (a + b) / 2;
@@ -457,6 +474,14 @@ QPolygonF Tape::outline() const {
     return out;
 }
 
+QLineF Tape::dimensionLine() const {
+    const double len = length();
+    if (len <= 0)
+        return QLineF(a, b);
+    const QPointF left(-(b.y() - a.y()) / len, (b.x() - a.x()) / len);
+    return QLineF(a + left * offset, b + left * offset);
+}
+
 double Tape::length() const {
     return QLineF(a, b).length();
 }
@@ -467,6 +492,15 @@ double Tape::angle() const {
 }
 
 Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(library) {
+    // Fixture types come and go: the 3D drawings are made again.
+    if (m_library) {
+        auto forget = [this] {
+            m_sketchCache.clear();
+            m_sketchScenes.clear();
+        };
+        connect(m_library, &QAbstractItemModel::modelReset, this, forget);
+        connect(m_library, &Library::countChanged, this, forget);
+    }
     ensureLayers();
     m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
     updateRows();
@@ -751,6 +785,28 @@ void Plan::moveBlock(const QPointF &place, const QString &view) {
     commit();
 }
 
+void Plan::resizeBlock(double size, const QString &view) {
+    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+        return;
+    // Snapped to its usual size near it, and to hundredths.
+    size = std::clamp(std::round(size * 100) / 100, kMinBlockSize, kMaxBlockSize);
+    if (std::abs(size - 1) < 0.03)
+        size = 1;
+    if (size == blockSize(view))
+        return;
+    if (size == 1)
+        m_blockSizes.remove(view);
+    else
+        m_blockSizes.insert(view, size);
+    commit();
+}
+
+void Plan::setBlockSize(double size, const QString &view) {
+    beginBlockMove();
+    resizeBlock(size, view);
+    endBlockMove();
+}
+
 void Plan::endBlockMove() {
     if (!m_undo.isEmpty() && QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == m_undo.last())
         m_undo.removeLast();
@@ -804,13 +860,25 @@ void Plan::setSheetArea(double x1, double y1, double x2, double y2, const QStrin
     // Too small to mean anything: the whole view again.
     if (area.width() < 200 && area.height() < 200)
         area = QRectF();
-    if (area == m_sheetAreas.value(view))
+    if (area == m_sheetAreas.value(view) && !m_sheetOffsets.contains(view))
         return;
     checkpoint();
+    m_sheetOffsets.remove(view);
     if (area.isValid())
         m_sheetAreas.insert(view, area);
     else
         m_sheetAreas.remove(view);
+    commit();
+}
+
+void Plan::moveSheetBy(const QPointF &by, const QString &view) {
+    if ((view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side")) || by.isNull())
+        return;
+    const QPointF offset = m_sheetOffsets.value(view) + by;
+    if (offset.manhattanLength() < 1e-6)
+        m_sheetOffsets.remove(view);
+    else
+        m_sheetOffsets.insert(view, offset);
     commit();
 }
 
@@ -839,8 +907,10 @@ void Plan::setOrigin(double x, double y) {
         p.b += d;
     }
     for (Tape &t : m_tapes) {
-        t.a += d;
-        t.b += d;
+        // One drawn in an elevation goes across with what it shows.
+        const QPointF by = t.onPlan() ? d : QPointF(project(t.view, QVector3D(float(d.x()), float(d.y()), 0)).x(), 0);
+        t.a += by;
+        t.b += by;
     }
     // The areas printed move with it: across on an elevation, up never.
     for (auto it = m_sheetAreas.begin(); it != m_sheetAreas.end(); ++it)
@@ -957,7 +1027,8 @@ QRectF Plan::extent() const {
     for (const Pipe &p : m_pipes)
         add(QRectF(p.a, p.b).normalized().adjusted(-200, -200, 200, 200));
     for (const Tape &t : m_tapes)
-        add(t.outline().boundingRect().normalized().adjusted(-400, -400, 400, 400));
+        if (t.onPlan())
+            add(t.outline().boundingRect().normalized().adjusted(-400, -400, 400, 400));
     for (const Fixture &f : m_fixtures)
         add(QRectF(f.pos - QPointF(400, 400), QSizeF(800, 800)));
     if (r.isNull())
@@ -1845,6 +1916,11 @@ QString Plan::addShape(const QString &kind, double x1, double y1, double x2, dou
     t.a = QPointF(x1, y1);
     t.b = QPointF(x2, y2);
     t.layer = m_currentLayer;
+    if (t.isNote()) {
+        // Written where it was put last: the first click is what it points at.
+        std::swap(t.a, t.b);
+        t.text = tr("Note");
+    }
     if (t.isDrape()) {
         // From the pipe or truss under its middle, else a 6 m drop.
         t.tall = 6000;
@@ -2196,10 +2272,20 @@ QVector3D Plan::selectionPivot() const {
     for (const Fixture &f : m_fixtures)
         if (m_selection.contains(f.uuid) && !pipes.contains(f.pipe))
             add(f.pos.x(), f.pos.y(), f.z);
-    for (const Tape &t : m_tapes)
-        if (m_selection.contains(t.uuid))
-            for (const QPointF &q : t.outline())
+    for (const Tape &t : m_tapes) {
+        if (!m_selection.contains(t.uuid))
+            continue;
+        // One drawn in an elevation: where it is in the room, on the view's middle plane.
+        const ViewAxes axes = viewAxes(t.view);
+        for (const QPointF &q : t.outline()) {
+            if (t.onPlan()) {
                 add(q.x(), q.y(), t.hasVolume() ? t.base + t.tall / 2 : 0);
+            } else {
+                const QVector3D w = axes.right * float(q.x()) + axes.up * float(q.y());
+                add(w.x(), w.y(), w.z());
+            }
+        }
+    }
     if (lo[0] > hi[0])
         return {};
     return QVector3D(float((lo[0] + hi[0]) / 2), float((lo[1] + hi[1]) / 2), float((lo[2] + hi[2]) / 2));
@@ -2209,10 +2295,9 @@ QVector3D Plan::selectionPivot() const {
 // audience looks along, "side" the line across the stage; counter-clockwise
 // as the view shows it. In doubles, so a quarter turn lands exactly.
 void Plan::applyTurn(double degrees, const QString &view) {
-    const bool top = view != QLatin1String("front") && view != QLatin1String("side");
-    const bool front = view == QLatin1String("front");
-    // The world axis: up for the plan, toward the audience (-Y) for the front, +X for the side.
-    const QVector3D axis = top ? QVector3D(0, 0, 1) : front ? QVector3D(0, -1, 0) : QVector3D(1, 0, 0);
+    const bool top = !isElevation(view);
+    // The world axis: the one pointing at the viewer.
+    const QVector3D axis = viewAxes(view).toward;
     const QQuaternion turn = QQuaternion::fromAxisAndAngle(axis, float(degrees));
 
     bool eachInPlace = true;
@@ -2230,13 +2315,18 @@ void Plan::applyTurn(double degrees, const QString &view) {
             const QPointF p = rotated(QPointF(x, y), pivot, degrees);
             return std::array<double, 3>{p.x(), p.y(), z};
         }
-        // front: in x-z, counter-clockwise seen from the audience; side: in y-z, seen from +X.
-        if (front) {
-            const QPointF p = rotated(QPointF(x, z), QPointF(c.x(), c.z()), degrees);
-            return std::array<double, 3>{p.x(), y, p.y()};
-        }
-        const QPointF p = rotated(QPointF(y, z), QPointF(c.y(), c.z()), degrees);
-        return std::array<double, 3>{x, p.x(), p.y()};
+        // In the view's plane, counter-clockwise as it shows it; its depth kept.
+        const ViewAxes v = viewAxes(view);
+        auto dot = [](const QVector3D &axis, double px, double py, double pz) {
+            return axis.x() * px + axis.y() * py + axis.z() * pz;
+        };
+        const double dx = x - c.x(), dy = y - c.y(), dz = z - c.z();
+        const QPointF uv = rotated(QPointF(dot(v.right, dx, dy, dz), dot(v.up, dx, dy, dz)), QPointF(), degrees);
+        const double depth = dot(v.toward, dx, dy, dz);
+        auto back = [&](int k) {
+            return c[k] + v.right[k] * uv.x() + v.up[k] * uv.y() + v.toward[k] * depth;
+        };
+        return std::array<double, 3>{back(0), back(1), back(2)};
     };
     auto aim = [&](Fixture &f) {
         if (top)
@@ -2301,6 +2391,17 @@ void Plan::applyTurn(double degrees, const QString &view) {
     for (Tape &t : m_tapes) {
         if (!m_selection.contains(t.uuid))
             continue;
+        if (!t.onPlan()) {
+            // Drawn in an elevation: turned in it when it is the one turning.
+            if (t.view != view)
+                continue;
+            const QPointF about = project(view, c);
+            t.a = rotated(t.a, about, degrees);
+            t.b = rotated(t.b, about, degrees);
+            if (t.isArea())
+                t.rotation = std::fmod(t.rotation + degrees + 360, 360);
+            continue;
+        }
         if (top) {
             // A measuring tape alone turns about its 0, which stays where it was laid.
             const QPointF about = loneTape ? t.zero() : pivot;
@@ -2440,6 +2541,15 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             continue;
         if (key == QLatin1String("layer") && layer(value.toString())) {
             t.layer = value.toString();
+        } else if (key == QLatin1String("text") && t.isAnnotation()) {
+            t.text = value.toString();
+        } else if (key == QLatin1String("textSize") && t.isAnnotation() && value.toDouble() > 0) {
+            t.textSize = std::clamp(value.toDouble(), 0.4, 5.0);
+        } else if (key == QLatin1String("offset") && t.isDimension()) {
+            t.offset = value.toDouble();
+        } else if (key == QLatin1String("arrow") && t.isNote()) {
+            // An arrow out to its lower right, or none.
+            t.b = value.toBool() ? t.a + QPointF(1000, -1000) : t.a;
         } else if (key == QLatin1String("centered") && t.isTape()) {
             t.centered = value.toBool();
         } else if (key == QLatin1String("filled") && t.isArea()) {
@@ -2630,10 +2740,10 @@ void Plan::spreadSelection(double u1, double v1, double u2, double v2, const QSt
     QList<Fixture *> list = selectedFixtures();
     if (list.size() < 2)
         return;
-    const bool top = view != QLatin1String("front") && view != QLatin1String("side");
-    const bool side = view == QLatin1String("side");
+    const bool top = !isElevation(view);
+    const QVector3D right = viewAxes(view).right;
     auto inView = [&](const Fixture *f) {
-        return top ? f->pos : side ? QPointF(f->pos.y(), f->z) : QPointF(f->pos.x(), f->z);
+        return top ? f->pos : Plan::project(view, QVector3D(float(f->pos.x()), float(f->pos.y()), float(f->z)));
     };
     const QPointF a(u1, v1), b(u2, v2), dir = b - a;
     if (QPointF::dotProduct(dir, dir) < 1)
@@ -2663,10 +2773,9 @@ void Plan::spreadSelection(double u1, double v1, double u2, double v2, const QSt
                 }
             }
         } else {
-            if (side)
-                f.pos.setY(at.x());
-            else
-                f.pos.setX(at.x());
+            // Across the view to there, its depth kept.
+            const double now = inView(&f).x();
+            f.pos += QPointF(right.x(), right.y()) * (at.x() - now);
             f.z = std::max(0.0, at.y());
             f.pipe.clear();
         }
@@ -2737,7 +2846,7 @@ void Plan::alignSelection(const QString &axis) {
         }
     }
     for (Tape &t : m_tapes) {
-        if (!m_selection.contains(t.uuid))
+        if (!m_selection.contains(t.uuid) || !t.onPlan())
             continue;
         if (k == 2) {
             if (t.hasVolume())
@@ -2933,10 +3042,12 @@ void Plan::moveSelectionBy(double dx, double dy) {
     }
     for (Tape &t : m_tapes) {
         const auto it = m_moveStart.constFind(t.uuid);
-        if (it != m_moveStart.constEnd()) {
-            t.a = it->first + d;
-            t.b = it->second + d;
-        }
+        if (it == m_moveStart.constEnd())
+            continue;
+        // One drawn in an elevation moves only with a move in that view.
+        const QPointF by = t.onPlan() ? d : t.view == m_moveView ? m_moveViewDelta : QPointF();
+        t.a = it->first + by;
+        t.b = it->second + by;
     }
     ++m_revision;
     emit changed();
@@ -2979,6 +3090,22 @@ void Plan::nudgeSelection(double dx, double dy) {
     endMove();
 }
 
+void Plan::moveSelectionInView(const QString &view, double du, double dv) {
+    const ViewAxes axes = viewAxes(view);
+    const QVector3D d = axes.right * float(du) + axes.up * float(dv);
+    m_moveView = view;
+    m_moveViewDelta = QPointF(du, dv);
+    moveSelection3d(d.x(), d.y(), d.z());
+    m_moveView.clear();
+    m_moveViewDelta = QPointF();
+}
+
+void Plan::nudgeSelectionInView(const QString &view, double du, double dv) {
+    beginMove();
+    moveSelectionInView(view, du, dv);
+    endMove();
+}
+
 void Plan::nudgeSelection3d(double dx, double dy, double dz) {
     beginMove();
     moveSelection3d(dx, dy, dz);
@@ -2986,6 +3113,131 @@ void Plan::nudgeSelection3d(double dx, double dy, double dz) {
 }
 
 // ---------------------------------------------------------------- selection
+
+namespace {
+
+// The points something can be held on: a fixture's middle, a pipe's ends, legs
+// and middle, a shape's corners, ends and middle, a note's arrow tip.
+QList<QPointF> keyPoints(const Tape &t) {
+    if (t.isNote())
+        return {t.b};
+    if (!t.isArea())
+        return {t.a, t.b, (t.a + t.b) / 2};
+    const QPolygonF o = t.outline();
+    QList<QPointF> out;
+    if (t.kind == QLatin1String("ellipse")) {
+        for (int i = 0; i < o.size(); i += 18) // its four ends
+            out.append(o[i]);
+    } else {
+        out = QList<QPointF>(o.cbegin(), o.cend());
+    }
+    out.append(t.middle());
+    return out;
+}
+
+QList<QPointF> keyPoints(const Pipe &p) {
+    QList<QPointF> out{p.a, p.b, p.center()};
+    out.append(p.legEnds());
+    return out;
+}
+
+// Where a point near `p` is held, among what is visible and not `moving`:
+// a point of something, else the nearest along a pipe.
+bool snapAmong(const Plan &plan, const QPointF &p, double tolerance, const QSet<QString> &moving, QPointF *to,
+               double *distance) {
+    double bestDistance = tolerance;
+    bool found = false;
+    auto consider = [&](const QPointF &q) {
+        const double d = QLineF(p, q).length();
+        if (d <= bestDistance) {
+            bestDistance = d;
+            *to = q;
+            found = true;
+        }
+    };
+    for (const Fixture &f : plan.fixtures())
+        if (plan.isVisible(f) && !moving.contains(f.uuid))
+            consider(f.pos);
+    for (const Pipe &pipe : plan.pipes())
+        if (plan.isVisible(pipe) && !moving.contains(pipe.uuid))
+            for (const QPointF &q : keyPoints(pipe))
+                consider(q);
+    for (const Tape &t : plan.tapes())
+        if (plan.isVisible(t) && t.onPlan() && !moving.contains(t.uuid))
+            for (const QPointF &q : keyPoints(t))
+                consider(q);
+    if (!found) {
+        for (const Pipe &pipe : plan.pipes()) {
+            if (!plan.isVisible(pipe) || moving.contains(pipe.uuid))
+                continue;
+            QPointF on;
+            const double d = distanceToSegment(p, pipe.a, pipe.b, &on);
+            if (d <= bestDistance) {
+                bestDistance = d;
+                *to = on;
+                found = true;
+            }
+        }
+    }
+    if (distance)
+        *distance = bestDistance;
+    return found;
+}
+
+} // namespace
+
+QVariantMap Plan::objectSnap(double x, double y, double tolerance, bool skipSelected) const {
+    QPointF to;
+    const QSet<QString> skipped = skipSelected ? QSet<QString>(m_selection.cbegin(), m_selection.cend()) : QSet<QString>();
+    if (!snapAmong(*this, QPointF(x, y), tolerance, skipped, &to, nullptr))
+        return {};
+    return {{QStringLiteral("x"), to.x()}, {QStringLiteral("y"), to.y()}};
+}
+
+QVariantMap Plan::moveSnap(double dx, double dy, double tolerance) const {
+    const QPointF d(dx, dy);
+    const QVariantMap unchanged{{QStringLiteral("dx"), dx}, {QStringLiteral("dy"), dy}};
+    if (!m_moving)
+        return unchanged;
+    // What moves (fixtures on a moved pipe with it) holds on nothing of its own.
+    const QStringList keys = m_moveStart.keys();
+    const QSet<QString> moving(keys.cbegin(), keys.cend());
+    // The points of what moves, where the move puts them.
+    QList<QPointF> points;
+    for (const Fixture &f : m_fixtures)
+        if (m_selection.contains(f.uuid) && m_moveStart.contains(f.uuid))
+            points.append(m_moveStart.value(f.uuid).first + d);
+    for (Pipe p : m_pipes)
+        if (m_moveStart.contains(p.uuid)) {
+            p.a = m_moveStart.value(p.uuid).first + d;
+            p.b = m_moveStart.value(p.uuid).second + d;
+            points.append(keyPoints(p));
+        }
+    for (Tape t : m_tapes)
+        if (m_moveStart.contains(t.uuid)) {
+            t.a = m_moveStart.value(t.uuid).first + d;
+            t.b = m_moveStart.value(t.uuid).second + d;
+            points.append(keyPoints(t));
+        }
+    double best = tolerance;
+    QPointF from, to;
+    bool found = false;
+    for (const QPointF &p : std::as_const(points)) {
+        QPointF q;
+        double distance = 0;
+        if (snapAmong(*this, p, best, moving, &q, &distance)) {
+            best = distance;
+            from = p;
+            to = q;
+            found = true;
+        }
+    }
+    if (!found)
+        return unchanged;
+    const QPointF snapped = d + (to - from);
+    return {{QStringLiteral("dx"), snapped.x()}, {QStringLiteral("dy"), snapped.y()},
+            {QStringLiteral("x"), to.x()}, {QStringLiteral("y"), to.y()}};
+}
 
 QString Plan::itemAt(double x, double y, double tolerance) const {
     const QPointF p(x, y);
@@ -3008,7 +3260,7 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
         return best;
     // Tapes lie over the pipes, so they come before them.
     for (const Tape &t : m_tapes) {
-        if (!isVisible(t) || !t.isTape())
+        if (!isVisible(t) || !t.isTape() || !t.onPlan())
             continue;
         double d = distanceToSegment(p, t.a, t.b, nullptr);
         // Or on its ticks and numbers, which stand on its left (upstage of one drawn left to right).
@@ -3047,7 +3299,7 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     // Shapes lie under everything: picked on their outline, or inside a filled one.
     for (int i = int(m_tapes.size()) - 1; i >= 0; --i) {
         const Tape &t = m_tapes[i];
-        if (!isVisible(t) || t.isTape())
+        if (!isVisible(t) || t.isTape() || !t.onPlan())
             continue;
         const QPolygonF o = t.outline();
         double d = std::numeric_limits<double>::max();
@@ -3147,6 +3399,11 @@ void Plan::beginLabelMove(const QString &uuid, const QString &part, bool sheet, 
     for (const Pipe &p : m_pipes)
         if (p.uuid == uuid && part == QLatin1String("name"))
             m_labelStart = sheet ? p.sheetLabelOffset : p.labelOffset, m_labelUuid = uuid;
+    // A note's text goes where it is dragged, its arrow still pointing where it did;
+    // a dimension's distance pulls its line aside. On the plan only: the sheet's are paper millimetres.
+    for (const Tape &t : m_tapes)
+        if (!sheet && t.uuid == uuid && ((t.isNote() && part == QLatin1String("note")) || (t.isDimension() && part == QLatin1String("dimension"))))
+            m_labelStart = t.isNote() ? t.a : QPointF(t.offset, 0), m_labelUuid = uuid;
     if (m_labelUuid.isEmpty())
         return;
     m_labelPart = part;
@@ -3176,6 +3433,20 @@ void Plan::moveLabelBy(double dx, double dy) {
     for (Pipe &p : m_pipes)
         if (p.uuid == m_labelUuid)
             (m_labelSheet ? p.sheetLabelOffset : p.labelOffset) = to;
+    for (Tape &t : m_tapes) {
+        if (t.uuid != m_labelUuid)
+            continue;
+        if (t.isNote()) {
+            // An arrowless note moves whole.
+            const bool alone = t.a == t.b;
+            t.a = to;
+            if (alone)
+                t.b = to;
+        } else if (t.isDimension() && t.length() > 0) {
+            const QPointF left(-(t.b.y() - t.a.y()) / t.length(), (t.b.x() - t.a.x()) / t.length());
+            t.offset = std::round(m_labelStart.x() + dx * left.x() + dy * left.y());
+        }
+    }
     ++m_revision;
     emit changed();
 }
@@ -3198,6 +3469,9 @@ void Plan::scaleLabel(const QString &uuid, const QString &part, double factor) {
     for (Pipe &p : m_pipes)
         if (which.contains(p.uuid) && part == QLatin1String("name"))
             changed |= apply(p.sheetLabelSize);
+    for (Tape &t : m_tapes)
+        if (which.contains(t.uuid) && ((t.isNote() && part == QLatin1String("note")) || (t.isDimension() && part == QLatin1String("dimension"))))
+            changed |= apply(t.textSize);
     if (!changed) {
         m_undo.removeLast();
         return;
@@ -3311,7 +3585,7 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
         if (isVisible(p) && r.contains(p.a) && r.contains(p.b) && !next.contains(p.uuid))
             next.append(p.uuid);
     for (const Tape &t : m_tapes)
-        if (isVisible(t) && r.contains(t.outline().boundingRect().normalized()) && !next.contains(t.uuid))
+        if (isVisible(t) && t.onPlan() && r.contains(t.outline().boundingRect().normalized()) && !next.contains(t.uuid))
             next.append(t.uuid);
     // A group comes in whole with any part of it.
     for (const QString &uuid : QStringList(next))
@@ -3566,6 +3840,8 @@ void Plan::updateSelectionInfo() {
     if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty()) {
         const Tape *t = tapes.first();
         info.insert(QStringLiteral("shape"), t->kind);
+        if (!t->onPlan())
+            info.insert(QStringLiteral("view"), t->view);
         info.insert(QStringLiteral("x"), qRound(t->middle().x()));
         info.insert(QStringLiteral("y"), qRound(t->middle().y()));
         if (t->isArea()) {
@@ -3582,6 +3858,15 @@ void Plan::updateSelectionInfo() {
         } else {
             info.insert(QStringLiteral("length"), qRound(t->length()));
             info.insert(QStringLiteral("angle"), qRound(t->angle() * 10) / 10.0);
+            if (t->isAnnotation()) {
+                info.insert(QStringLiteral("text"), t->text);
+                info.insert(QStringLiteral("textSize"), t->textSize);
+            }
+            if (t->isNote()) {
+                info.insert(QStringLiteral("arrow"), t->a != t->b);
+            }
+            if (t->isDimension())
+                info.insert(QStringLiteral("offset"), qRound(t->offset));
             if (t->isDrape()) {
                 info.insert(QStringLiteral("base"), qRound(t->base));
                 info.insert(QStringLiteral("tall"), qRound(t->tall));
@@ -3722,6 +4007,18 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("blockOnPlan"), blockJson(m_blockPlaces, QStringLiteral("top"))},
         {QStringLiteral("blockOnFront"), blockJson(m_blockPlaces, QStringLiteral("front"))},
         {QStringLiteral("blockOnSide"), blockJson(m_blockPlaces, QStringLiteral("side"))},
+        {QStringLiteral("sheetOffset"), m_sheetOffsets.isEmpty() ? QJsonValue() : [this] {
+             QJsonObject offsets;
+             for (auto it = m_sheetOffsets.cbegin(); it != m_sheetOffsets.cend(); ++it)
+                 offsets.insert(it.key(), QJsonArray{std::round(it.value().x()), std::round(it.value().y())});
+             return QJsonValue(offsets);
+         }()},
+        {QStringLiteral("blockSize"), m_blockSizes.isEmpty() ? QJsonValue() : [this] {
+             QJsonObject sizes;
+             for (auto it = m_blockSizes.cbegin(); it != m_blockSizes.cend(); ++it)
+                 sizes.insert(it.key(), it.value());
+             return QJsonValue(sizes);
+         }()},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
@@ -3834,6 +4131,20 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
                 m_blockPlaces.insert(QLatin1String(view), QPointF(std::clamp(block[0].toDouble(), 0.0, 1.0),
                                                                   std::clamp(block[1].toDouble(), 0.0, 1.0)));
         }
+        m_sheetOffsets.clear();
+        const QJsonObject offsets = json.value(QStringLiteral("sheetOffset")).toObject();
+        for (const char *view : {"top", "front", "side"}) {
+            const QJsonArray o = offsets.value(QLatin1String(view)).toArray();
+            if (o.size() == 2 && (o[0].toDouble() != 0 || o[1].toDouble() != 0))
+                m_sheetOffsets.insert(QLatin1String(view), QPointF(o[0].toDouble(), o[1].toDouble()));
+        }
+        m_blockSizes.clear();
+        const QJsonObject sizes = json.value(QStringLiteral("blockSize")).toObject();
+        for (const char *view : {"top", "front", "side"}) {
+            const double size = sizes.value(QLatin1String(view)).toDouble(1);
+            if (size != 1)
+                m_blockSizes.insert(QLatin1String(view), std::clamp(size, kMinBlockSize, kMaxBlockSize));
+        }
     }
     m_pipes.clear();
     m_fixtures.clear();
@@ -3886,6 +4197,8 @@ void Plan::clear() {
     m_sheetLabels = defaultSheetLabels();
     m_reportColumns = defaultReportColumns();
     m_blockPlaces.clear();
+    m_blockSizes.clear();
+    m_sheetOffsets.clear();
     m_pipes.clear();
     m_fixtures.clear();
     m_tapes.clear();
@@ -4077,10 +4390,10 @@ double distanceToPolygon(const QPointF &p, const QPolygonF &poly) {
 } // namespace
 
 QList<ElevationItem> Plan::elevation(const QString &view) const {
-    const bool side = view == QLatin1String("side");
-    // Front: seen from the audience, x across. Side: seen from stage left (+X, the audience's right), y across.
-    auto project = [side](const QVector3D &p) { return side ? QPointF(p.y(), p.z()) : QPointF(p.x(), p.z()); };
-    auto depthOf = [side](const QVector3D &p) { return side ? -double(p.x()) : double(p.y()); };
+    const ViewAxes axes = viewAxes(view);
+    auto project = [&view](const QVector3D &p) { return Plan::project(view, p); };
+    // Far is big: away from the viewer.
+    auto depthOf = [&axes](const QVector3D &p) { return -double(QVector3D::dotProduct(p, axes.toward)); };
     QList<ElevationItem> out;
 
     const QHash<QString, int> heads = structureHeads();
@@ -4149,9 +4462,49 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
     return out;
 }
 
+Plan::ViewAxes Plan::viewAxes(const QString &view) {
+    if (view == QLatin1String("front"))
+        return {{1, 0, 0}, {0, 0, 1}, {0, -1, 0}};
+    if (view == QLatin1String("back"))
+        return {{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}};
+    if (view == QLatin1String("side"))
+        return {{0, 1, 0}, {0, 0, 1}, {1, 0, 0}};
+    if (view == QLatin1String("sideLeft"))
+        return {{0, -1, 0}, {0, 0, 1}, {-1, 0, 0}};
+    return {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+}
+
+bool Plan::isElevation(const QString &view) {
+    return view == QLatin1String("front") || view == QLatin1String("back") || view == QLatin1String("side")
+           || view == QLatin1String("sideLeft");
+}
+
+QPointF Plan::project(const QString &view, const QVector3D &p) {
+    const ViewAxes a = viewAxes(view);
+    return QPointF(QVector3D::dotProduct(p, a.right), QVector3D::dotProduct(p, a.up));
+}
+
 QString Plan::itemInView(const QString &view, double u, double v, double tolerance) const {
     const QList<ElevationItem> items = elevation(view);
     const QPointF p(u, v);
+    // What was drawn in the view lies over the rest: picked on its outline, a
+    // note by its text or its arrow.
+    for (qsizetype i = m_tapes.size() - 1; i >= 0; --i) {
+        const Tape &t = m_tapes[i];
+        if (t.view != view || !isVisible(t))
+            continue;
+        const QPolygonF o = t.outline();
+        double d = std::numeric_limits<double>::max();
+        const int edges = t.isArea() ? int(o.size()) : 1;
+        for (int k = 0; k < edges; ++k)
+            d = std::min(d, distanceToSegment(p, o[k], o[(k + 1) % o.size()], nullptr));
+        if (t.filled && t.isArea() && o.containsPoint(p, Qt::OddEvenFill))
+            d = 0;
+        if (t.isNote())
+            d = std::min(d, QLineF(p, t.a).length() - tolerance * 3);
+        if (d <= tolerance)
+            return t.uuid;
+    }
     // Nearest the viewer first, fixtures before what they hang on.
     for (const bool fixtures : {true, false})
         for (qsizetype i = items.size() - 1; i >= 0; --i) {
@@ -4181,6 +4534,9 @@ void Plan::selectInView(const QString &view, double u1, double v1, double u2, do
         if (in && !next.contains(item.uuid))
             next.append(item.uuid);
     }
+    for (const Tape &t : m_tapes)
+        if (t.view == view && isVisible(t) && r.contains(t.outline().boundingRect().normalized()) && !next.contains(t.uuid))
+            next.append(t.uuid);
     for (const QString &uuid : QStringList(next))
         for (const QString &u : groupOf(uuid))
             if (!next.contains(u))
@@ -4194,10 +4550,127 @@ void Plan::selectInView(const QString &view, double u1, double v1, double u2, do
     emit changed();
 }
 
+QString Plan::addPipeInView(const QString &view, double u1, double v1, double u2, double v2, const QString &truss) {
+    if (!isElevation(view))
+        return {};
+    const ViewAxes axes = viewAxes(view);
+    const QPointF across(axes.right.x(), axes.right.y());
+    checkpoint();
+    Pipe p;
+    p.uuid = newUuid();
+    p.a = across * u1;
+    p.b = across * u2;
+    p.height = std::max(0.0, v1);
+    p.rise = std::max(0.0, v2) - p.height;
+    if (TrussModel::find(truss))
+        p.truss = truss;
+    p.name = tr("LX %1").arg(m_pipes.size() + 1);
+    p.layer = m_currentLayer;
+    m_pipes.append(p);
+    m_selection = {p.uuid};
+    emit selectionChanged();
+    commit();
+    return p.uuid;
+}
+
+QString Plan::addShapeInView(const QString &view, const QString &kind, double u1, double v1, double u2, double v2) {
+    if (!isElevation(view))
+        return {};
+    const ViewAxes axes = viewAxes(view);
+    // Across the view, and away from the viewer, on the floor.
+    const QPointF across(axes.right.x(), axes.right.y()), away(-axes.toward.x(), -axes.toward.y());
+    if (kind == QLatin1String("stand"))
+        return addStand(across.x() * u1, across.y() * u1, v1 > 300 ? v1 : 2000);
+    if (!Tape::knownKind(kind))
+        return {};
+    checkpoint();
+    Tape t;
+    t.uuid = newUuid();
+    t.kind = kind;
+    t.layer = m_currentLayer;
+    const double lo = std::max(0.0, std::min(v1, v2)), hi = std::max(v1, v2);
+    if (t.isBox()) {
+        // As wide and high as drawn, a metre deep about the view's middle line.
+        t.a = across * std::min(u1, u2) - away * 500;
+        t.b = across * std::max(u1, u2) + away * 500;
+        t.base = lo;
+        t.tall = std::max(10.0, hi - lo);
+    } else if (t.isDrape()) {
+        // Along the view, from its top to its hem as drawn.
+        t.a = across * u1;
+        t.b = across * u2;
+        t.base = lo;
+        t.tall = std::max(100.0, hi - lo);
+    } else {
+        t.view = view;
+        t.a = QPointF(u1, v1);
+        t.b = QPointF(u2, v2);
+        if (t.isNote()) {
+            std::swap(t.a, t.b);
+            t.text = tr("Note");
+        }
+    }
+    m_tapes.append(t);
+    m_selection = {t.uuid};
+    emit selectionChanged();
+    commit();
+    return t.uuid;
+}
+
+QVariantMap Plan::objectSnapInView(const QString &view, double u, double v, double tolerance) const {
+    const QPointF p(u, v);
+    QPointF best;
+    double bestDistance = tolerance;
+    bool found = false;
+    auto consider = [&](const QPointF &q) {
+        const double d = QLineF(p, q).length();
+        if (d <= bestDistance) {
+            bestDistance = d;
+            best = q;
+            found = true;
+        }
+    };
+    const QList<ElevationItem> items = elevation(view);
+    // Corners: of a truss, a box, a fixture; the ends of what was drawn in the view.
+    for (const ElevationItem &item : items)
+        for (const QPolygonF &poly : item.shapes)
+            for (const QPointF &q : poly)
+                consider(q);
+    for (const Tape &t : m_tapes)
+        if (t.view == view && isVisible(t))
+            for (const QPointF &q : keyPoints(t))
+                consider(q);
+    // Else on an outline, then the floor.
+    if (!found)
+        for (const ElevationItem &item : items)
+            for (const QPolygonF &poly : item.shapes)
+                for (int k = 0; k < poly.size(); ++k) {
+                    QPointF on;
+                    const double d = distanceToSegment(p, poly[k], poly[(k + 1) % poly.size()], &on);
+                    if (d <= bestDistance) {
+                        bestDistance = d;
+                        best = on;
+                        found = true;
+                    }
+                }
+    if (!found && std::abs(v) <= tolerance) {
+        best = QPointF(u, 0);
+        found = true;
+    }
+    if (!found)
+        return {};
+    return {{QStringLiteral("x"), best.x()}, {QStringLiteral("y"), best.y()}};
+}
+
 QRectF Plan::extentInView(const QString &view) const {
     QRectF r;
     for (const ElevationItem &item : elevation(view))
         r = r.isNull() ? item.bounds() : r.united(item.bounds());
+    for (const Tape &t : m_tapes)
+        if (t.view == view) {
+            const QRectF b = t.outline().boundingRect().normalized().adjusted(-200, -200, 200, 200);
+            r = r.isNull() ? b : r.united(b);
+        }
     // The floor, and a stage's worth when there is nothing yet.
     if (r.isNull())
         r = QRectF(-5000, 0, 10000, 6000);
@@ -4216,12 +4689,9 @@ QList<double> Plan::railsOf(const QString &uuid) const {
 
 QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLineF> *lines, double *depth,
                                     QList<TubeLine> *tubes) {
-    const bool top = view == QLatin1String("top"), side = view == QLatin1String("side");
-    auto project = [&](const QVector3D &v) {
-        return top ? QPointF(v.x(), v.y()) : side ? QPointF(v.y(), v.z()) : QPointF(v.x(), v.z());
-    };
-    // Front: the viewer is at -Y; side: at +X; top: above.
-    const QVector3D toward = top ? QVector3D(0, 0, 1) : side ? QVector3D(1, 0, 0) : QVector3D(0, -1, 0);
+    const bool top = !isElevation(view);
+    auto project = [&](const QVector3D &v) { return Plan::project(view, v); };
+    const QVector3D toward = viewAxes(view).toward;
     const TrussModel *truss = TrussModel::find(p.truss);
     const double w = truss ? truss->width : 48, h = truss ? truss->height : 48;
     QVector3D along, across, up;
@@ -4299,7 +4769,7 @@ QList<QPolygonF> Plan::pipeOutline(const Pipe &p, const QString &view, QList<QLi
             for (int k = 0; k < 48; ++k)
                 disc.append(p.a + QPointF(r * std::cos(k * M_PI / 24), r * std::sin(k * M_PI / 24)));
         } else {
-            const double c = side ? p.a.y() : p.a.x();
+            const double c = Plan::project(view, QVector3D(float(p.a.x()), float(p.a.y()), 0)).x();
             disc = QPolygonF(QRectF(c - r, p.height - base->thickness, 2 * r, base->thickness));
         }
         out.prepend(disc);
@@ -4314,12 +4784,8 @@ bool Plan::isTipped(const Fixture &f) {
 }
 
 QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLineF *beam, double *beamSpread) const {
-    const bool top = view == QLatin1String("top"), side = view == QLatin1String("side");
-    auto project = [&](const QVector3D &v) {
-        return top ? QPointF(v.x(), v.y()) : side ? QPointF(v.y(), v.z()) : QPointF(v.x(), v.z());
-    };
-    // Toward the viewer: up for the plan, -Y for the front, +X for the side.
-    const QVector3D toward = top ? QVector3D(0, 0, 1) : side ? QVector3D(1, 0, 0) : QVector3D(0, -1, 0);
+    auto project = [&](const QVector3D &v) { return Plan::project(view, v); };
+    const QVector3D toward = viewAxes(view).toward;
     const QQuaternion q = f.orientation();
     const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
     auto world = [&](const QVector3D &local) { return origin + q.rotatedVector(local * 1000); };

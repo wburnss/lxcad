@@ -112,13 +112,16 @@ PlanStyle PlanView::style() const {
 }
 
 QVariantMap PlanView::labelAt(double x, double y) const {
-    if (!m_plan || m_view != QLatin1String("top"))
+    if (!m_plan)
         return {};
     // Drawn again where nothing shows, to see where the labels went.
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     QList<PlanRenderer::LabelBox> labels;
-    PlanRenderer::paint(painter, *m_plan, transform(), QRectF(0, 0, width(), height()), style(), &labels);
+    if (m_view == QLatin1String("top"))
+        PlanRenderer::paint(painter, *m_plan, transform(), QRectF(0, 0, width(), height()), style(), &labels);
+    else
+        PlanRenderer::paintElevation(painter, *m_plan, transform(), QRectF(0, 0, width(), height()), style(), m_view, [] {}, &labels);
     // The last drawn is on top.
     for (int i = int(labels.size()) - 1; i >= 0; --i)
         if (labels[i].rect.adjusted(-3, -3, 3, 3).contains(QPointF(x, y)))
@@ -132,21 +135,15 @@ void PlanView::paint(QPainter *painter) {
     const PlanStyle style = this->style();
     const QRectF viewport(0, 0, width(), height());
     const QTransform t = transform();
-    if (m_view != QLatin1String("top")) {
+    // An elevation, or the plan; then what is being drawn, the band and the magnet over either.
+    const bool top = m_view == QLatin1String("top");
+    if (top)
+        PlanRenderer::paint(*painter, *m_plan, t, viewport, style);
+    else
         PlanRenderer::paintElevation(*painter, *m_plan, t, viewport, style, m_view);
-        if (!m_band.isNull()) {
-            QColor fillBand = m_accent;
-            fillBand.setAlphaF(0.12);
-            painter->setPen(QPen(m_accent, 1, Qt::DashLine));
-            painter->setBrush(fillBand);
-            painter->drawRect(m_band.normalized());
-        }
-        return;
-    }
-    PlanRenderer::paint(*painter, *m_plan, t, viewport, style);
 
     painter->setRenderHint(QPainter::Antialiasing);
-    if (!m_ghostType.isEmpty()) {
+    if (!m_ghostType.isEmpty() && top) {
         const GdtfType *type = m_plan->library() ? m_plan->library()->visual(m_ghostType) : nullptr;
         QColor ink = m_accent;
         ink.setAlphaF(0.8);
@@ -163,6 +160,11 @@ void PlanView::paint(QPainter *painter) {
         shape.kind = m_pipeShape;
         shape.a = m_pipeFrom;
         shape.b = m_pipeTo;
+        if (shape.isNote()) {
+            // Written where the pointer is, pointing back at the first click.
+            std::swap(shape.a, shape.b);
+            shape.text = tr("Note");
+        }
         PlanStyle style;
         style.labelPx = 12;
         PlanRenderer::paintShape(*painter, t, shape, m_accent, style);
@@ -171,7 +173,8 @@ void PlanView::paint(QPainter *painter) {
         font.setPixelSize(13);
         painter->setFont(font);
         const QLocale locale;
-        const QString size = shape.isArea()
+        const QString size = shape.isAnnotation() ? QString()
+                           : shape.isArea()
                                  ? QStringLiteral("%1 × %2 m").arg(locale.toString(shape.size().width() / 1000.0, 'f', 2),
                                                                    locale.toString(shape.size().height() / 1000.0, 'f', 2))
                                  : locale.toString(shape.length() / 1000.0, 'f', 2) + QStringLiteral(" m");
@@ -216,5 +219,14 @@ void PlanView::paint(QPainter *painter) {
         painter->setPen(QPen(m_accent, 1, Qt::DashLine));
         painter->setBrush(fillBand);
         painter->drawRect(m_band.normalized());
+    }
+    if (m_snapShown) {
+        // The point held, and a magnet beside it.
+        const QPointF at = t.map(m_snapMark);
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(QPen(style.background, 1.5));
+        painter->setBrush(m_accent);
+        painter->drawEllipse(at, 3.5, 3.5);
+        PlanRenderer::paintMagnet(*painter, at + QPointF(13, -13), 16, m_accent, style.background);
     }
 }

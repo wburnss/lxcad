@@ -70,6 +70,15 @@ public:
     Q_INVOKABLE QRectF reportColumnRect(const QString &key) const;
     Q_INVOKABLE QRectF reportSlotRect(int slot) const;
     Q_INVOKABLE void moveBlockBy(double dx, double dy);
+    // The title block's edge that resizes it, on the plan or beside it: the
+    // side towards the drawing. Whether (x, y) is on it, and that edge taken
+    // to x (between Plan::beginBlockMove and endBlockMove).
+    Q_INVOKABLE bool blockEdgeAt(double x, double y) const;
+    // Whether (x, y) is in the frame of the drawing; the drawing moved in it
+    // by (dx, dy) pixels (between Plan::beginSheetMove and endSheetMove).
+    Q_INVOKABLE bool drawingAt(double x, double y) const;
+    Q_INVOKABLE void moveDrawingBy(double dx, double dy);
+    Q_INVOKABLE void resizeBlockTo(double x);
     // On the 3D page, its camera: turned about the rig by a drag of (dx, dy)
     // pixels, moved sideways with it, or brought nearer (factor < 1).
     Q_INVOKABLE void orbitSketch(double dx, double dy);

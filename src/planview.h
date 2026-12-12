@@ -35,6 +35,9 @@ class PlanView : public QQuickPaintedItem {
     Q_PROPERTY(QString pipeTruss MEMBER m_pipeTruss NOTIFY overlayChanged)
     // It meets the end of a truss already there.
     Q_PROPERTY(bool pipeSnapped MEMBER m_pipeSnapped NOTIFY overlayChanged)
+    // A point what is drawn or moved holds on, with a magnet by it; none when not shown.
+    Q_PROPERTY(QPointF snapMark MEMBER m_snapMark NOTIFY overlayChanged)
+    Q_PROPERTY(bool snapShown MEMBER m_snapShown NOTIFY overlayChanged)
     // A corner rather than a section: its turn and legs (pipeFrom its node, pipeTo its first leg's end).
     Q_PROPERTY(double pipeCorner MEMBER m_pipeCorner NOTIFY overlayChanged)
     Q_PROPERTY(int pipeWays MEMBER m_pipeWays NOTIFY overlayChanged)
@@ -92,6 +95,8 @@ private:
     QString m_pipeShape;
     QString m_pipeTruss;
     bool m_pipeSnapped = false;
+    QPointF m_snapMark;
+    bool m_snapShown = false;
     double m_pipeCorner = 0;
     int m_pipeWays = 0;
     QRectF m_band;

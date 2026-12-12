@@ -39,17 +39,31 @@ ApplicationWindow {
         win.tool = "spread"
         planArea.pipeStarted = false
     }
-    // The view under the pointer, which R turns in: "top", "front", "side" or "3d".
+    // The view the Plot tab shows whole: "top", "front", "back", "side" (from the
+    // audience's right) or "sideLeft"; all four views at once are mode 4.
+    property string plotView: "top"
+    // Whether the plot was last seen as all four views, for the Plot tab to go back to.
+    property bool plotAll: false
+    onModeChanged: if (mode === 0 || mode === 4) plotAll = mode === 4
+    readonly property var viewNames: ({ top: qsTr("Top"), front: qsTr("Front"), back: qsTr("Back"),
+                                        sideLeft: qsTr("Side left"), side: qsTr("Side right") })
+    readonly property bool soloElevation: win.mode === 0 && plotView !== "top"
+    onPlotViewChanged: activeView = plotView
+    // The view under the pointer, which R turns in: "top", an elevation or "3d".
     property string activeView: "top"
-    readonly property string turnView: win.mode === 4 && (activeView === "front" || activeView === "side") ? activeView : "top"
-    readonly property var turnPane: turnView === "front" ? frontPane : turnView === "side" ? sidePane : null
+    readonly property bool elevationActive: ["front", "back", "side", "sideLeft"].indexOf(activeView) >= 0
+    readonly property string turnView: (win.mode === 4 || win.soloElevation) && elevationActive ? activeView : "top"
+    readonly property var turnPane: turnView === "top" ? null : win.soloElevation ? soloPane
+                                  : turnView === "front" ? frontPane : turnView === "side" ? sidePane : null
     // In 3D the beams are an option, off at first.
     property bool showBeams: false
     // On the preview: every page small, to put them in order or take some out.
     property bool sheetOverview: false
+    // On a drawing's page: dragging moves the drawing in its frame (a double click there turns it on and off).
+    property bool sheetMoving: false
     // "select", "place" (the library's fixture type goes where you click), "pipe", "tape" or "shape".
     property string tool: "select"
-    // The shape the Draw tool puts down: "rect", "ellipse", "line", "arrow", "box" or "drape".
+    // The shape the Draw tool puts down: "rect", "ellipse", "line", "arrow", "box", "drape", "stand", "note" or "dimension".
     property string drawShape: "rect"
     property string placeType: libraryPane.currentFileName
     property string placeMode: libraryPane.currentMode
@@ -67,6 +81,10 @@ ApplicationWindow {
     function leaveFields() {
         if (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")) contentItem.forceActiveFocus()
     }
+    // The magnet's mark goes with the tool.
+    onToolChanged: planView.snapShown = false
+    onDrawShapeChanged: planView.snapShown = false
+    Connections { target: backend; function onMagnetChanged() { planView.snapShown = false } }
     readonly property bool typing: (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition"))
                                    || shareDialog.opened || numberDialog.opened || patchDialog.opened || quitDialog.opened
     // What to do once the plan is saved or its changes are dropped.
@@ -111,15 +129,20 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Undo]; enabled: !win.typing; onActivated: plan.undo() }
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: !win.typing; onActivated: plan.redo() }
     Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: win.placeAtPointer() }
-    Shortcut { sequence: "P"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false } }
+    Shortcut { sequence: "P"; enabled: !win.typing; onActivated: { if (win.mode !== 4) win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false } }
     Shortcut { sequence: "M"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "tape"; planArea.pipeStarted = false } }
     Shortcut { sequence: "S"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "shape"; planArea.pipeStarted = false } }
     Shortcut { sequence: "V"; enabled: !win.typing; onActivated: win.tool = "select" }
+    Shortcut { sequence: "Shift+M"; enabled: !win.typing; onActivated: backend.magnet = !backend.magnet }
     Shortcut {
         sequence: "Escape"; enabled: !win.typing
         onActivated: {
             if (zoomArea.checked) zoomArea.checked = false
-            else if (win.tool === "shape" && planArea.pipeStarted) { planArea.pipeStarted = false; planView.pipePreview = false }
+            else if (win.sheetMoving) win.sheetMoving = false
+            else if (win.tool === "shape" && (planArea.pipeStarted || soloPane.started || frontPane.started || sidePane.started)) {
+                planArea.pipeStarted = false; planView.pipePreview = false
+                for (const pane of [soloPane, frontPane, sidePane]) pane.cancelDraw()
+            }
             else if (win.tool === "spread") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; frontPane.cancelSpread(); sidePane.cancelSpread() }
             else if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; planView.pipeTruss = "" }
             else plan.clearSelection()
@@ -161,7 +184,7 @@ ApplicationWindow {
             planArea.turnApplied = 0
         }
         function onAltReleased() {
-            for (const pane of [frontPane, sidePane])
+            for (const pane of [frontPane, sidePane, soloPane])
                 if (pane.turned && !backend.turning) { plan.endTurn(); pane.resetTurn() }
             if (!planArea.turned || backend.turning) return
             plan.endTurn()
@@ -208,9 +231,8 @@ ApplicationWindow {
     // the plan across and up/downstage; in the front and side views across (or
     // up/downstage) and up and down.
     function nudge(h, v, step) {
-        const view = win.mode === 4 ? win.activeView : "top"
-        if (view === "front") plan.nudgeSelection3d(h * step, 0, v * step)
-        else if (view === "side") plan.nudgeSelection3d(0, h * step, v * step)
+        const view = win.turnView
+        if (view !== "top") plan.nudgeSelectionInView(view, h * step, v * step)
         else plan.nudgeSelection(h * step, v * step)
     }
     Repeater {
@@ -259,9 +281,44 @@ ApplicationWindow {
                     }
                     Item { Layout.fillWidth: true }
 
-                    ToolTab { text: qsTr("Plan"); checked: win.mode === 0; onClicked: win.mode = 0 }
+                    // The plot, seen one way whole, or the four views together.
+                    ToolTab {
+                        id: plotTab
+                        objectName: "plotTab"
+                        text: qsTr("Plot") + " · " + (win.mode === 4 ? qsTr("All") : win.viewNames[win.plotView])
+                        checked: win.mode === 0 || win.mode === 4
+                        // A click goes back to the plot as it was seen last; a right click lists its views.
+                        onClicked: win.mode = win.plotAll ? 4 : 0
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: plotMenu.open()
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Right click for the views: top, front, back, sides or all")
+                        Menu {
+                            id: plotMenu
+                            y: plotTab.height
+                            Repeater {
+                                model: ["top", "front", "back", "sideLeft", "side"]
+                                MenuItem {
+                                    required property string modelData
+                                    text: win.viewNames[modelData]
+                                    checkable: true
+                                    checked: win.mode === 0 && win.plotView === modelData
+                                    onTriggered: { win.plotView = modelData; win.mode = 0 }
+                                }
+                            }
+                            MenuSeparator {}
+                            MenuItem {
+                                text: qsTr("All: top, front, side and 3D")
+                                checkable: true
+                                checked: win.mode === 4
+                                onTriggered: win.mode = 4
+                            }
+                        }
+                    }
                     ToolTab { text: qsTr("3D"); checked: win.mode === 2; onClicked: win.mode = 2 }
-                    ToolTab { text: qsTr("Views"); objectName: "viewsTab"; checked: win.mode === 4; onClicked: win.mode = 4 }
                     ToolTab { text: qsTr("Preview"); objectName: "previewTab"; checked: win.mode === 3; onClicked: win.mode = 3 }
                     ToolTab { text: qsTr("Patch"); checked: win.mode === 1; onClicked: win.mode = 1 }
                     Item { Layout.preferredWidth: 12 }
@@ -273,18 +330,43 @@ ApplicationWindow {
                     ToolTab {
                         text: qsTr("Draw pipe")
                         checked: win.tool === "pipe"
-                        onClicked: { win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false }
+                        // On the plan, or across and up in an elevation.
+                        onClicked: { if (win.mode !== 4) win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false }
                     }
                     ToolTab {
                         text: qsTr("Draw")
                         objectName: "drawTab"
                         checked: win.tool === "shape"
-                        onClicked: { win.mode = 0; win.tool = "shape"; planArea.pipeStarted = false }
+                        // In any view of the plot.
+                        onClicked: { if (win.mode !== 4) win.mode = 0; win.tool = "shape"; planArea.pipeStarted = false }
                     }
                     ToolTab {
                         text: qsTr("Measure")
                         checked: win.tool === "tape"
-                        onClicked: { win.mode = 0; win.tool = "tape"; planArea.pipeStarted = false }
+                        onClicked: { win.mode = 0; win.plotView = "top"; win.tool = "tape"; planArea.pipeStarted = false }
+                    }
+                    // The magnet: what is drawn or moved holds on what is near.
+                    ToolTab {
+                        id: magnetButton
+                        objectName: "magnetButton"
+                        checked: backend.magnet
+                        onClicked: backend.magnet = !backend.magnet
+                        contentItem: Item {
+                            implicitWidth: 18
+                            implicitHeight: 18
+                            MagnetIcon {
+                                anchors.centerIn: parent
+                                width: 18
+                                height: 18
+                                color: magnetButton.checked ? theme.accentForeground : theme.foreground
+                                poles: magnetButton.checked ? theme.accent : theme.background
+                                opacity: magnetButton.checked ? 1 : 0.55
+                            }
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: backend.magnet ? qsTr("Magnet on: what you draw or move holds on fixtures, pipes and corners (Shift+M; Shift frees it)")
+                                                     : qsTr("Magnet off (Shift+M)")
                     }
                     Item { Layout.preferredWidth: 12 }
                     ToolTab { text: qsTr("Open"); onClicked: win.guarded("open") }
@@ -357,9 +439,12 @@ ApplicationWindow {
                     Item {
                         id: planPage
                         readonly property bool quad: win.mode === 4
+                        // One elevation, all of the page.
+                        readonly property bool solo: win.soloElevation
                         // The plan: all of the page, or its top left quarter among the four views.
                         Item {
                             id: topPane
+                            visible: !planPage.solo
                             width: planPage.quad ? Math.floor((planPage.width - 1) / 2) : planPage.width
                             height: planPage.quad ? Math.floor((planPage.height - 1) / 2) : planPage.height
                             clip: true
@@ -419,8 +504,11 @@ ApplicationWindow {
                                 function pipePoint(x, y, free) {
                                     let p = planView.toPlan(x, y)
                                     if (free) return p
+                                    // With the magnet, the ends hold on what is near: a fixture, a pipe's end or middle, a corner.
+                                    const held = magnetPoint(x, y, free)
+                                    if (held !== null) return held
                                     // Shapes on a 5 cm grid; lines and drapes straight unless Shift is held.
-                                    const area = win.tool === "shape" && ["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
+                                    const area = win.tool === "shape" && ["rect", "ellipse", "box", "note"].indexOf(win.drawShape) >= 0
                                     p = planView.snapped(p.x, p.y, win.tool === "shape" || win.tool === "spread" ? 50 : 250)
                                     if (pipeStarted && !area) {
                                         if (Math.abs(p.x - pipeFrom.x) > Math.abs(p.y - pipeFrom.y)) p.y = pipeFrom.y
@@ -429,6 +517,18 @@ ApplicationWindow {
                                     return p
                                 }
 
+                                // The point of something what is drawn holds on, under the pointer, or null.
+                                function magnetPoint(x, y, free) {
+                                    if (free || !backend.magnet || ["pipe", "tape", "shape", "spread"].indexOf(win.tool) < 0) return null
+                                    const p = planView.toPlan(x, y)
+                                    const s = plan.objectSnap(p.x, p.y, 12 * 1000 / planView.pxPerMeter, win.tool === "spread")
+                                    return s.x === undefined ? null : Qt.point(s.x, s.y)
+                                }
+                                function showSnap(x, y, free) {
+                                    const s = pointerInside ? magnetPoint(x, y, free) : null
+                                    planView.snapShown = s !== null
+                                    if (s !== null) planView.snapMark = s
+                                }
                                 // The truss section under the pointer: on the end of one of the same series
                                 // when it is near, else free on a 5 cm grid (Shift: no magnet, no grid).
                                 function sectionAt(x, y, free) {
@@ -450,7 +550,7 @@ ApplicationWindow {
                                     planView.pipeWays = win.drawWays
                                     planView.pipePreview = s.x1 !== undefined
                                 }
-                                onExited: if (win.assembling) planView.pipePreview = false
+                                onExited: { if (win.assembling) planView.pipePreview = false; planView.snapShown = false }
 
                                 onPressed: (mouse) => {
                                     win.leaveFields() // the arrows and keys go to the plan again, not a field
@@ -493,6 +593,15 @@ ApplicationWindow {
                                             planView.pipeFrom = p
                                             planView.pipeTo = p
                                             planView.pipePreview = true
+                                        } else if (win.tool === "shape" && win.drawShape === "note") {
+                                            // A second click on the first writes it there, with no arrow.
+                                            const near = Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) <= 100
+                                            plan.addShape("note", pipeFrom.x, pipeFrom.y, near ? pipeFrom.x : p.x, near ? pipeFrom.y : p.y)
+                                            pipeStarted = false
+                                            planView.pipePreview = false
+                                            // Then its words, in the inspector.
+                                            win.tool = "select"
+                                            inspector.editText()
                                         } else {
                                             if (Math.hypot(p.x - pipeFrom.x, p.y - pipeFrom.y) > 100) {
                                                 if (win.tool === "spread") plan.spreadSelection(pipeFrom.x, pipeFrom.y, p.x, p.y, "top")
@@ -544,6 +653,7 @@ ApplicationWindow {
                                         showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                         return
                                     }
+                                    showSnap(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                     if ((win.tool === "pipe" || win.tool === "tape" || win.tool === "shape" || win.tool === "spread") && pipeStarted) {
                                         planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                         return
@@ -561,9 +671,16 @@ ApplicationWindow {
                                         if (!moved) plan.beginMove()
                                         moved = true
                                         const p = planView.toPlan(mouse.x, mouse.y)
-                                        // Moves go in 5 cm steps; Shift moves freely.
-                                        const step = (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50
-                                        const d = planView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, step)
+                                        // Moves go in 5 cm steps; Shift moves freely. With the magnet,
+                                        // what moves holds on what is near it.
+                                        const free = (mouse.modifiers & Qt.ShiftModifier) !== 0
+                                        let d = planView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, free ? 0 : 50)
+                                        planView.snapShown = false
+                                        if (backend.magnet && !free) {
+                                            const s = plan.moveSnap(d.x, d.y, 12 * 1000 / planView.pxPerMeter)
+                                            d = Qt.point(s.dx, s.dy)
+                                            if (s.x !== undefined) { planView.snapMark = Qt.point(s.x, s.y); planView.snapShown = true }
+                                        }
                                         plan.moveSelectionBy(d.x, d.y)
                                     } else if (banding) {
                                         moved = true
@@ -580,6 +697,7 @@ ApplicationWindow {
                                         planMenu.popup()
                                     }
                                     if (dragging && moved) plan.endMove()
+                                    if (dragging) planView.snapShown = false
                                     if (labelDragging) plan.endLabelMove()
                                     labelDragging = false
                                     if (banding && moved) {
@@ -596,6 +714,10 @@ ApplicationWindow {
                                 property bool turned: false
                                 property real turnTotal: 0
                                 property real turnApplied: 0
+                                // Double-click a note to change its words.
+                                onDoubleClicked: (mouse) => {
+                                    if (win.tool === "select" && plan.selectionInfo.shape === "note") inspector.editText()
+                                }
                                 onWheel: (wheel) => {
                                     if ((backend.turning || (wheel.modifiers & Qt.AltModifier)) && plan.selection.length > 0) {
                                         if (!turned) { plan.beginTurn(); turned = true; turnTotal = 0 }
@@ -652,6 +774,20 @@ ApplicationWindow {
                             MenuItem { objectName: "groupItem"; text: qsTr("Group"); enabled: plan.selectionInfo.canGroup === true; onTriggered: plan.groupSelection() }
                                 MenuItem { text: qsTr("Ungroup"); enabled: plan.selectionInfo.inGroup === true; onTriggered: plan.ungroupSelection() }
                                 MenuItem { text: qsTr("Put the labels back"); enabled: plan.selectionInfo.labelsMoved === true; onTriggered: plan.resetLabels() }
+                                // A note's or a dimension's text, bigger or smaller.
+                                MenuItem {
+                                    readonly property bool annotation: plan.selectionInfo.shape === "note" || plan.selectionInfo.shape === "dimension"
+                                    visible: annotation
+                                    height: visible ? implicitHeight : 0
+                                    text: qsTr("Bigger text")
+                                    onTriggered: plan.scaleLabel(plan.selection[0], plan.selectionInfo.shape, 1.25)
+                                }
+                                MenuItem {
+                                    visible: plan.selectionInfo.shape === "note" || plan.selectionInfo.shape === "dimension"
+                                    height: visible ? implicitHeight : 0
+                                    text: qsTr("Smaller text")
+                                    onTriggered: plan.scaleLabel(plan.selection[0], plan.selectionInfo.shape, 0.8)
+                                }
                                 MenuSeparator {}
                                 MenuItem { text: qsTr("Delete"); enabled: planMenu.any; onTriggered: plan.deleteSelection() }
                             }
@@ -696,11 +832,19 @@ ApplicationWindow {
                                           ? (planArea.pipeStarted ? qsTr("Click where the pipe ends · Shift for any angle · Esc to stop")
                                                                   : qsTr("Click where the pipe starts · Esc to stop"))
                                           : win.tool === "shape"
-                                          ? (planArea.pipeStarted ? (["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
+                                          ? (planArea.pipeStarted ? (win.drawShape === "note"
+                                                                     ? qsTr("Click where the text goes · Esc to cancel")
+                                                                     : win.drawShape === "dimension"
+                                                                     ? qsTr("Click where the distance ends · its ends hold on fixtures, pipes and corners · Shift off them · then drag its number aside · Esc to cancel")
+                                                                     : ["rect", "ellipse", "box"].indexOf(win.drawShape) >= 0
                                                                      ? qsTr("Click the opposite corner · Shift off the grid · Esc to cancel")
                                                                      : qsTr("Click where it ends · Shift for any angle · Esc to cancel"))
                                                                   : win.drawShape === "stand"
                                                                   ? qsTr("Click where the stand goes · fixtures put on its base stand on its top · Esc to stop")
+                                                                  : win.drawShape === "note"
+                                                                  ? qsTr("Click what the note points at · click there again for no arrow · Esc to stop")
+                                                                  : win.drawShape === "dimension"
+                                                                  ? qsTr("Click where the distance starts · it holds on fixtures, pipes and corners · Shift off them · Esc to stop")
                                                                   : win.drawShape === "drape"
                                                                   ? qsTr("Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop")
                                                                   : qsTr("Click where the shape starts · Esc to stop"))
@@ -714,174 +858,6 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Which shape the Draw tool puts down.
-                            Rectangle {
-                                id: shapePanel
-                                objectName: "shapePanel"
-                                visible: win.tool === "shape"
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                anchors.margins: 12
-                                width: shapeColumn.implicitWidth + 20
-                                height: shapeColumn.implicitHeight + 20
-                                radius: Math.min(6, theme.radius)
-                                color: win.panel
-                                border.color: win.line
-                                MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
-                                ColumnLayout {
-                                    id: shapeColumn
-                                    x: 10
-                                    y: 10
-                                    spacing: 6
-                                    Label { text: qsTr("Shape"); font.pixelSize: 11; color: win.muted }
-                                    Flow {
-                                        Layout.preferredWidth: 338
-                                        spacing: 4
-                                        Repeater {
-                                            model: [
-                                                { kind: "rect", label: qsTr("Rectangle") },
-                                                { kind: "ellipse", label: qsTr("Ellipse") },
-                                                { kind: "line", label: qsTr("Line") },
-                                                { kind: "arrow", label: qsTr("Arrow") },
-                                                { kind: "box", label: qsTr("Box") },
-                                                { kind: "drape", label: qsTr("Drape") },
-                                                { kind: "stand", label: qsTr("Stand") }
-                                            ]
-                                            Button {
-                                                required property var modelData
-                                                readonly property bool on: win.drawShape === modelData.kind
-                                                objectName: "shape_" + modelData.kind
-                                                text: modelData.label
-                                                highlighted: on
-                                                flat: !on
-                                                focusPolicy: Qt.NoFocus
-                                                font.pixelSize: 12
-                                                implicitHeight: 32
-                                                implicitWidth: 110
-                                                topInset: 0
-                                                bottomInset: 0
-                                                Material.roundedScale: theme.radius
-                                                Material.foreground: on ? theme.accentForeground : theme.foreground
-                                                onClicked: { win.drawShape = modelData.kind; planArea.pipeStarted = false; planView.pipePreview = false }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Drawing: a plain pipe, or truss laid a section at a time.
-                            Rectangle {
-                                id: drawPanel
-                                objectName: "drawPanel"
-                                visible: win.tool === "pipe"
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                anchors.margins: 12
-                                width: 300
-                                height: drawColumn.implicitHeight + 20
-                                radius: Math.min(6, theme.radius)
-                                color: win.panel
-                                border.color: win.line
-                                // Clicks here stay here.
-                                MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
-                                ColumnLayout {
-                                    id: drawColumn
-                                    x: 10
-                                    y: 10
-                                    width: parent.width - 20
-                                    spacing: 6
-                                    Label { text: qsTr("Structure"); font.pixelSize: 11; color: win.muted }
-                                    ComboBox {
-                                        id: drawTrussCombo
-                                        objectName: "drawTrussCombo"
-                                        Layout.fillWidth: true
-                                        implicitHeight: 40
-                                        topInset: 0
-                                        bottomInset: 0
-                                        focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
-                                        font.pixelSize: 12
-                                        readonly property var models: [{ id: "", label: qsTr("Pipe ø 48"), detail: "" }].concat(plan.trussModels())
-                                        model: models.map(m => m.detail ? m.label + "  ·  " + m.detail : m.label)
-                                        currentIndex: models.findIndex(m => m.id === win.drawTruss)
-                                        displayText: currentIndex < 0 ? "" : models[currentIndex].label
-                                        onActivated: (i) => {
-                                            win.drawTruss = models[i].id
-                                            win.drawWays = 0
-                                            const lengths = plan.trussLengths(win.drawTruss).map(l => l.length)
-                                            // The same length when the series has it, else 3 m, else its longest.
-                                            if (lengths.indexOf(win.drawLength) < 0)
-                                                win.drawLength = lengths.indexOf(3000) >= 0 ? 3000 : (lengths.length ? lengths[lengths.length - 1] : 0)
-                                            planArea.pipeStarted = false
-                                            if (!win.assembling) { planView.pipePreview = false; planView.pipeTruss = "" }
-                                        }
-                                    }
-                                    Label {
-                                        visible: win.drawTruss !== ""
-                                        text: qsTr("Section")
-                                        font.pixelSize: 11
-                                        color: win.muted
-                                    }
-                                    Flow {
-                                        visible: win.drawTruss !== ""
-                                        Layout.fillWidth: true
-                                        spacing: 4
-                                        Repeater {
-                                            model: plan.trussLengths(win.drawTruss)
-                                            Button {
-                                                required property var modelData
-                                                readonly property bool on: Math.abs(modelData.length - win.drawLength) < 1
-                                                objectName: "section" + Math.round(modelData.length)
-                                                // "0,742 m", "2,5 m", "3 m"
-                                                text: Number(modelData.length / 1000).toLocaleString(Qt.locale(), "f", 3).replace(/0+$/, "").replace(/[.,]$/, "") + " m"
-                                                highlighted: on
-                                                flat: !on
-                                                focusPolicy: Qt.NoFocus
-                                                font.pixelSize: 12
-                                                implicitHeight: 32
-                                                implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
-                                                topInset: 0
-                                                bottomInset: 0
-                                                Material.roundedScale: theme.radius
-                                                Material.foreground: on ? theme.accentForeground : theme.foreground
-                                                onClicked: { win.drawLength = modelData.length; win.drawWays = 0 }
-                                            }
-                                        }
-                                    }
-                                    Label {
-                                        visible: win.drawTruss !== "" && cornerRepeater.count > 0
-                                        text: qsTr("Corner")
-                                        font.pixelSize: 11
-                                        color: win.muted
-                                    }
-                                    Flow {
-                                        visible: win.drawTruss !== "" && cornerRepeater.count > 0
-                                        Layout.fillWidth: true
-                                        spacing: 4
-                                        Repeater {
-                                            id: cornerRepeater
-                                            model: plan.trussCorners(win.drawTruss)
-                                            Button {
-                                                required property var modelData
-                                                readonly property bool on: win.drawWays === modelData.ways && Math.abs(win.drawCorner - modelData.angle) < 0.5
-                                                objectName: "corner" + modelData.angle + "x" + modelData.ways
-                                                text: modelData.label
-                                                highlighted: on
-                                                flat: !on
-                                                focusPolicy: Qt.NoFocus
-                                                font.pixelSize: 12
-                                                implicitHeight: 32
-                                                implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
-                                                topInset: 0
-                                                bottomInset: 0
-                                                Material.roundedScale: theme.radius
-                                                Material.foreground: on ? theme.accentForeground : theme.foreground
-                                                onClicked: { win.drawCorner = modelData.angle; win.drawWays = modelData.ways }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             Label {
                                 visible: planPage.quad
                                 anchors.left: parent.left
@@ -894,11 +870,189 @@ ApplicationWindow {
                             }
                         }
                         ElevationPane {
+                            id: soloPane
+                            objectName: "soloPane"
+                            visible: planPage.solo
+                            anchors.fill: parent
+                            view: win.plotView === "top" ? "front" : win.plotView
+                        }
+                        // Which shape the Draw tool puts down, over whichever view it is drawn in.
+                        Rectangle {
+                            id: shapePanel
+                            objectName: "shapePanel"
+                            visible: win.tool === "shape"
+                            z: 10 // over the views laid after it
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            width: shapeColumn.implicitWidth + 20
+                            height: shapeColumn.implicitHeight + 20
+                            radius: Math.min(6, theme.radius)
+                            color: win.panel
+                            border.color: win.line
+                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                            ColumnLayout {
+                                id: shapeColumn
+                                x: 10
+                                y: 10
+                                spacing: 6
+                                Label { text: qsTr("Shape"); font.pixelSize: 11; color: win.muted }
+                                Flow {
+                                    Layout.preferredWidth: 338
+                                    spacing: 4
+                                    Repeater {
+                                        model: [
+                                            { kind: "rect", label: qsTr("Rectangle") },
+                                            { kind: "ellipse", label: qsTr("Ellipse") },
+                                            { kind: "line", label: qsTr("Line") },
+                                            { kind: "arrow", label: qsTr("Arrow") },
+                                            { kind: "box", label: qsTr("Box") },
+                                            { kind: "drape", label: qsTr("Drape") },
+                                            { kind: "stand", label: qsTr("Stand") },
+                                            { kind: "note", label: qsTr("Note") },
+                                            { kind: "dimension", label: qsTr("Dimension") }
+                                        ]
+                                        Button {
+                                            required property var modelData
+                                            readonly property bool on: win.drawShape === modelData.kind
+                                            objectName: "shape_" + modelData.kind
+                                            text: modelData.label
+                                            highlighted: on
+                                            flat: !on
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            implicitHeight: 32
+                                            implicitWidth: 110
+                                            topInset: 0
+                                            bottomInset: 0
+                                            Material.roundedScale: theme.radius
+                                            Material.foreground: on ? theme.accentForeground : theme.foreground
+                                            onClicked: { win.drawShape = modelData.kind; planArea.pipeStarted = false; planView.pipePreview = false }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Drawing: a plain pipe, or truss laid a section at a time.
+                        Rectangle {
+                            id: drawPanel
+                            objectName: "drawPanel"
+                            visible: win.tool === "pipe"
+                            z: 10 // over the views laid after it
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            width: 300
+                            height: drawColumn.implicitHeight + 20
+                            radius: Math.min(6, theme.radius)
+                            color: win.panel
+                            border.color: win.line
+                            // Clicks here stay here.
+                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                            ColumnLayout {
+                                id: drawColumn
+                                x: 10
+                                y: 10
+                                width: parent.width - 20
+                                spacing: 6
+                                Label { text: qsTr("Structure"); font.pixelSize: 11; color: win.muted }
+                                ComboBox {
+                                    id: drawTrussCombo
+                                    objectName: "drawTrussCombo"
+                                    Layout.fillWidth: true
+                                    implicitHeight: 40
+                                    topInset: 0
+                                    bottomInset: 0
+                                    focusPolicy: Qt.NoFocus
+                                    Material.roundedScale: theme.radius
+                                    font.pixelSize: 12
+                                    readonly property var models: [{ id: "", label: qsTr("Pipe ø 48"), detail: "" }].concat(plan.trussModels())
+                                    model: models.map(m => m.detail ? m.label + "  ·  " + m.detail : m.label)
+                                    currentIndex: models.findIndex(m => m.id === win.drawTruss)
+                                    displayText: currentIndex < 0 ? "" : models[currentIndex].label
+                                    onActivated: (i) => {
+                                        win.drawTruss = models[i].id
+                                        win.drawWays = 0
+                                        const lengths = plan.trussLengths(win.drawTruss).map(l => l.length)
+                                        // The same length when the series has it, else 3 m, else its longest.
+                                        if (lengths.indexOf(win.drawLength) < 0)
+                                            win.drawLength = lengths.indexOf(3000) >= 0 ? 3000 : (lengths.length ? lengths[lengths.length - 1] : 0)
+                                        planArea.pipeStarted = false
+                                        if (!win.assembling) { planView.pipePreview = false; planView.pipeTruss = "" }
+                                    }
+                                }
+                                Label {
+                                    visible: win.drawTruss !== ""
+                                    text: qsTr("Section")
+                                    font.pixelSize: 11
+                                    color: win.muted
+                                }
+                                Flow {
+                                    visible: win.drawTruss !== ""
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Repeater {
+                                        model: plan.trussLengths(win.drawTruss)
+                                        Button {
+                                            required property var modelData
+                                            readonly property bool on: Math.abs(modelData.length - win.drawLength) < 1
+                                            objectName: "section" + Math.round(modelData.length)
+                                            // "0,742 m", "2,5 m", "3 m"
+                                            text: Number(modelData.length / 1000).toLocaleString(Qt.locale(), "f", 3).replace(/0+$/, "").replace(/[.,]$/, "") + " m"
+                                            highlighted: on
+                                            flat: !on
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            implicitHeight: 32
+                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                            topInset: 0
+                                            bottomInset: 0
+                                            Material.roundedScale: theme.radius
+                                            Material.foreground: on ? theme.accentForeground : theme.foreground
+                                            onClicked: { win.drawLength = modelData.length; win.drawWays = 0 }
+                                        }
+                                    }
+                                }
+                                Label {
+                                    visible: win.drawTruss !== "" && cornerRepeater.count > 0
+                                    text: qsTr("Corner")
+                                    font.pixelSize: 11
+                                    color: win.muted
+                                }
+                                Flow {
+                                    visible: win.drawTruss !== "" && cornerRepeater.count > 0
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Repeater {
+                                        id: cornerRepeater
+                                        model: plan.trussCorners(win.drawTruss)
+                                        Button {
+                                            required property var modelData
+                                            readonly property bool on: win.drawWays === modelData.ways && Math.abs(win.drawCorner - modelData.angle) < 0.5
+                                            objectName: "corner" + modelData.angle + "x" + modelData.ways
+                                            text: modelData.label
+                                            highlighted: on
+                                            flat: !on
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            implicitHeight: 32
+                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                            topInset: 0
+                                            bottomInset: 0
+                                            Material.roundedScale: theme.radius
+                                            Material.foreground: on ? theme.accentForeground : theme.foreground
+                                            onClicked: { win.drawCorner = modelData.angle; win.drawWays = modelData.ways }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ElevationPane {
                             id: frontPane
                             objectName: "frontPane"
                             visible: planPage.quad
                             view: "front"
-                            title: qsTr("Front, from the audience")
                             x: topPane.width + 1
                             width: planPage.width - x
                             height: topPane.height
@@ -908,7 +1062,6 @@ ApplicationWindow {
                             objectName: "sidePane"
                             visible: planPage.quad
                             view: "side"
-                            title: qsTr("Side, from stage left")
                             y: topPane.height + 1
                             width: topPane.width
                             height: planPage.height - y
@@ -1124,6 +1277,8 @@ ApplicationWindow {
                             visible: !win.sheetOverview
                             clip: true
                             plan: backend.plan
+                            onPageChanged: win.sheetMoving = false
+                            onVisibleChanged: if (!visible) win.sheetMoving = false
                             // Wheel to zoom, drag to move around, double click to see it whole.
                             WheelHandler {
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -1150,6 +1305,8 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 property bool labelDragging: false
                                 property bool blockDragging: false
+                                property bool blockResizing: false
+                                property bool drawingMoving: false
                                 // A report column taken by its heading, and where it would go.
                                 property string columnKey: ""
                                 property int columnSlot: -1
@@ -1161,9 +1318,14 @@ ApplicationWindow {
                                 property bool turning: false
                                 property point last
                                 property point pressPlan
+                                property bool onPlan: false // the label dragged is a note's or a dimension's
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                 cursorShape: turning ? Qt.ClosedHandCursor : sheetView.kind === "3d" ? Qt.OpenHandCursor
+                                           : blockResizing || (sheetView.drawing && containsMouse && plan.revision >= 0
+                                                               && sheetView.blockEdgeAt(mouseX, mouseY)) ? Qt.SizeHorCursor
                                            : labelDragging || blockDragging || columnKey !== "" ? Qt.ClosedHandCursor
+                                           : drawingMoving || (win.sheetMoving && sheetView.drawing && containsMouse && plan.revision >= 0
+                                                               && sheetView.drawingAt(mouseX, mouseY)) ? Qt.SizeAllCursor
                                            : (sheetView.kind === "report" && containsMouse && plan.revision >= 0
                                               && sheetView.reportColumnAt(mouseX, mouseY) !== "") ? Qt.OpenHandCursor
                                            : (sheetView.drawing && containsMouse && plan.revision >= 0 && sheetView.blockAt(mouseX, mouseY))
@@ -1211,10 +1373,23 @@ ApplicationWindow {
                                         frameBand = Qt.rect(mouse.x, mouse.y, 0, 0)
                                         return
                                     }
+                                    // The title block's inner edge: dragged to make it smaller or bigger.
+                                    if (sheetView.drawing && mouse.button === Qt.LeftButton && sheetView.blockEdgeAt(mouse.x, mouse.y)) {
+                                        plan.beginBlockMove()
+                                        blockResizing = true
+                                        return
+                                    }
                                     // The title block on the plan: dragged where it is out of the way.
                                     if (sheetView.drawing && mouse.button === Qt.LeftButton && sheetView.blockAt(mouse.x, mouse.y)) {
                                         plan.beginBlockMove()
                                         blockDragging = true
+                                        return
+                                    }
+                                    // Moving the drawing: dragged inside its frame.
+                                    if (win.sheetMoving && sheetView.drawing && mouse.button === Qt.LeftButton
+                                            && sheetView.drawingAt(mouse.x, mouse.y)) {
+                                        plan.beginSheetMove()
+                                        drawingMoving = true
                                         return
                                     }
                                     const label = sheetView.labelAt(mouse.x, mouse.y)
@@ -1226,8 +1401,11 @@ ApplicationWindow {
                                     }
                                     if (label.uuid !== undefined) {
                                         if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
-                                        pressPlan = sheetView.toPaper(mouse.x, mouse.y)
-                                        plan.beginLabelMove(label.uuid, label.part, true, sheetView.kind)
+                                        // A note or a dimension is where it is on the plan, so it moves in the plan's mm.
+                                        onPlan = label.part === "note" || label.part === "dimension"
+                                        pressPlan = onPlan ? sheetView.toPlan(mouse.x, mouse.y) : sheetView.toPaper(mouse.x, mouse.y)
+                                        if (onPlan) plan.beginLabelMove(label.uuid, label.part)
+                                        else plan.beginLabelMove(label.uuid, label.part, true, sheetView.kind)
                                         labelDragging = true
                                     }
                                 }
@@ -1251,13 +1429,22 @@ ApplicationWindow {
                                             columnSlot = sheetView.reportSlotAt(mouse.x)
                                         return
                                     }
+                                    if (blockResizing) {
+                                        sheetView.resizeBlockTo(mouse.x)
+                                        return
+                                    }
+                                    if (drawingMoving) {
+                                        sheetView.moveDrawingBy(mouse.x - last.x, mouse.y - last.y)
+                                        last = Qt.point(mouse.x, mouse.y)
+                                        return
+                                    }
                                     if (blockDragging) {
                                         sheetView.moveBlockBy(mouse.x - last.x, mouse.y - last.y)
                                         last = Qt.point(mouse.x, mouse.y)
                                         return
                                     }
                                     if (labelDragging) {
-                                        const p = sheetView.toPaper(mouse.x, mouse.y)
+                                        const p = onPlan ? sheetView.toPlan(mouse.x, mouse.y) : sheetView.toPaper(mouse.x, mouse.y)
                                         plan.moveLabelBy(p.x - pressPlan.x, p.y - pressPlan.y)
                                         return
                                     }
@@ -1284,9 +1471,15 @@ ApplicationWindow {
                                     }
                                     if (labelDragging) plan.endLabelMove()
                                     if (turning) plan.endSketchMove()
-                                    if (blockDragging) {
+                                    if (blockDragging || blockResizing) {
                                         plan.endBlockMove()
                                         blockDragging = false
+                                        blockResizing = false
+                                        return
+                                    }
+                                    if (drawingMoving) {
+                                        plan.endSheetMove()
+                                        drawingMoving = false
                                         return
                                     }
                                     // A click (not a drag) on the plan's page: the fixture or pipe under it, or nothing.
@@ -1302,7 +1495,14 @@ ApplicationWindow {
                                     turning = false
                                     picked = false
                                 }
-                                onDoubleClicked: if (sheetView.kind !== "3d") sheetView.reset()
+                                onDoubleClicked: (mouse) => {
+                                    // On the title block's edge: back to its usual size.
+                                    if (sheetView.drawing && sheetView.blockEdgeAt(mouse.x, mouse.y)) plan.setBlockSize(1, sheetView.kind)
+                                    // In the drawing's frame: moving the drawing in it, on or off.
+                                    else if (sheetView.drawing && sheetView.drawingAt(mouse.x, mouse.y) && !sheetView.blockAt(mouse.x, mouse.y))
+                                        win.sheetMoving = !win.sheetMoving
+                                    else if (sheetView.kind !== "3d") sheetView.reset()
+                                }
                             }
                             // The report column being moved, and where it would go.
                             Rectangle {
@@ -1735,6 +1935,7 @@ ApplicationWindow {
                                 Material.foreground: on ? theme.accentForeground : theme.foreground
                                 ToolTip.visible: hovered
                                 ToolTip.text: qsTr("The drawing takes the whole sheet, a smaller title block over it: drag it where it is out of the way. Each view has its own")
+                                              + "\n" + qsTr("Drag the title block's inner edge to make it smaller or bigger; double-click it for its usual size")
                                 ToolTip.delay: 600
                                 onClicked: plan.setBlockOnPlan(!on, sheetView.kind)
                             }
@@ -1776,7 +1977,7 @@ ApplicationWindow {
                             }
                             Button {
                                 objectName: "wholePlan"
-                                visible: sheetView.drawing && plan.revision >= 0 && plan.hasSheetArea(sheetView.kind)
+                                visible: sheetView.drawing && plan.revision >= 0 && (plan.hasSheetArea(sheetView.kind) || plan.hasSheetOffset(sheetView.kind))
                                 text: sheetView.kind === "top" ? qsTr("Whole plan") : qsTr("Whole view")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
@@ -1862,6 +2063,8 @@ ApplicationWindow {
                                   : sheetView.kind === "3d"
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
                                   : zoomArea.checked ? qsTr("Drag a box round the part of this view to print · Esc to stop")
+                                  : win.sheetMoving && sheetView.drawing ? qsTr("Drag to move the drawing in its frame · double click or Esc to stop")
+                                  : sheetView.drawing ? qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole")
                                   : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole")
                         }
                     }
@@ -1986,6 +2189,44 @@ ApplicationWindow {
                 font.pixelSize: 12
                 text: qsTr("In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.")
             }
+        }
+    }
+
+    // At the start, with no plan given and nothing to recover: the last plan, offered again.
+    Timer {
+        id: offerLast
+        running: true
+        interval: 700
+        onTriggered: {
+            const file = backend.lastFile()
+            if (file !== "" && plan.filePath === "" && !plan.dirty && win.recoverable === null
+                    && plan.fixtureCount === 0 && plan.pipeCount === 0 && plan.tapeCount === 0) {
+                lastDialog.file = file
+                lastDialog.open()
+            }
+        }
+    }
+    Dialog {
+        id: lastDialog
+        objectName: "lastDialog"
+        property string file
+        readonly property string name: file.replace(/^.*\//, "").replace(/\.rigplan$/, "")
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: qsTr("Open %1?").arg(name)
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
+        footer: DialogButtonBox {
+            LayoutMirroring.enabled: win.rightToLeft
+            Button { text: qsTr("&Open"); DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole; Material.roundedScale: theme.radius }
+            Button { text: qsTr("&New Plan"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; Material.roundedScale: theme.radius }
+        }
+        onAccepted: backend.openPath(file)
+        Label {
+            width: 380
+            wrapMode: Text.Wrap
+            color: win.muted
+            text: qsTr("The plan you last worked on: %1").arg(lastDialog.file.replace(/^\/(home|Users)\/[^\/]+/, "~"))
         }
     }
 
@@ -2115,12 +2356,13 @@ ApplicationWindow {
                     { keys: "P", action: qsTr("Draw a pipe") },
                     { keys: "P", action: qsTr("With a truss picked below the plan: lay it a section a click, snapping onto its ends; R turns the section, Esc stops") },
                     { keys: "M", action: qsTr("Lay a measuring tape") },
+                    { keys: "Shift+M", action: qsTr("Magnet on or off") },
                     { keys: "S", action: qsTr("Draw shapes: rectangles, ellipses, lines, arrows, boxes and drapes") },
                     { keys: "Shift+D", action: qsTr("Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view") },
                     { keys: "X · Y · Z", action: qsTr("Line the selection up across, up and down stage, or in height") },
                     { keys: "Ctrl+G", action: qsTr("Group the selection; Ctrl+Shift+G takes it apart") },
                     { keys: "C", action: qsTr("In 3D: from above in perspective, from the front, from the side, three quarters, in turn") },
-                    { keys: "4", action: qsTr("Four views: the plan, front, side and 3D; in the front and side views, drag to move across and up") },
+                    { keys: "4", action: qsTr("All four views: the top, front, side and 3D; in an elevation, drag to move across and up") },
                     { keys: "R", action: qsTr("Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle") },
                     { keys: "Alt+click", action: qsTr("Pick one thing out of its group") },
                     { keys: qsTr("Drag a label"), action: qsTr("Move a pipe's name, a fixture's ID or its patch off its place") },
@@ -2140,7 +2382,7 @@ ApplicationWindow {
                     { keys: "A", action: qsTr("Patch fixtures") },
                     { keys: "U", action: qsTr("Unpatch") },
                     { keys: "L", action: qsTr("Show or hide addresses") },
-                    { keys: "Tab", action: qsTr("Plan, 3D, preview or patch list") },
+                    { keys: "Tab", action: qsTr("Plot, 3D, preview or patch list") },
                     { keys: "3", action: qsTr("The rig in 3D") },
                     { keys: "B", action: qsTr("Show or hide the beams in 3D") },
                     { keys: "F", action: qsTr("Fit the plan in the window") },

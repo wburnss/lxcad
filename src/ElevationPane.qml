@@ -2,18 +2,28 @@ import QtQuick
 import QtQuick.Controls
 import Rigplan
 
-// The rig seen from the front (the audience's side) or from the side (stage
-// left, the audience's right): click to pick, drag to move across and up, a band to pick several,
-// R or Alt with the wheel to turn in this view's plane, right drag to pan.
+// The rig seen square on: from the front (the audience's side), the back,
+// or either side. Click to pick, drag to move across and up, a band to pick
+// several, R or Alt with the wheel to turn in this view's plane, right drag
+// to pan. With the Draw tool, shapes are drawn in it: boxes and drapes go
+// into the room, the other shapes, notes and dimensions belong to the view.
 Item {
     id: pane
     property string view: "front"
-    property string title
+    property string title: ({ front: qsTr("Front, from the audience"), back: qsTr("Back, from upstage"),
+                              side: qsTr("Side right, from the audience's right"),
+                              sideLeft: qsTr("Side left, from the audience's left") })[view] || ""
     // Turning by hand, as the plan does with R held.
     property bool turned: false
     property real turnTotal: 0
     property real turnApplied: 0
     readonly property alias elevation: elevationView
+    // Drawing a shape or a pipe: its first click is down.
+    readonly property bool drawing: win.tool === "shape" || win.tool === "pipe"
+    readonly property bool piping: win.tool === "pipe"
+    property bool started: false
+    property point from
+    readonly property bool cornerShape: !piping && ["rect", "ellipse", "box", "drape", "note"].indexOf(win.drawShape) >= 0
     clip: true
 
     function resetTurn() {
@@ -21,10 +31,90 @@ Item {
         turnTotal = 0
         turnApplied = 0
     }
+    function cancelDraw() {
+        started = false
+        elevationView.pipePreview = false
+        elevationView.snapShown = false
+    }
+    function cancelSpread() { cancelDraw() }
+    onDrawingChanged: cancelDraw()
+    onViewChanged: { cancelDraw(); area.touched = false; fitLater.restart() }
+    Connections {
+        target: win
+        function onDrawShapeChanged() { pane.cancelDraw() }
+        function onDrawTrussChanged() { pane.cancelDraw() }
+    }
+    Connections {
+        target: backend
+        function onMagnetChanged() { elevationView.snapShown = false }
+    }
+
+    // Where a click puts a shape's point: on what is near with the magnet, else
+    // on a 5 cm grid, a line kept level or upright from its first point; Shift frees it.
+    function held(x, y, free) {
+        if (free || !backend.magnet) return null
+        const p = elevationView.toPlan(x, y)
+        const s = plan.objectSnapInView(pane.view, p.x, p.y, 12 * 1000 / elevationView.pxPerMeter)
+        return s.x === undefined ? null : Qt.point(s.x, s.y)
+    }
+    function drawPoint(x, y, free) {
+        const h = held(x, y, free)
+        if (h !== null) return h
+        let p = elevationView.toPlan(x, y)
+        if (free) return p
+        p = elevationView.snapped(p.x, p.y, 50)
+        if (started && !cornerShape) {
+            if (Math.abs(p.x - from.x) > Math.abs(p.y - from.y)) p.y = from.y
+            else p.x = from.x
+        }
+        return p
+    }
+    function showSnap(x, y, free) {
+        const s = pane.drawing && area.containsMouse ? held(x, y, free) : null
+        elevationView.snapShown = s !== null
+        if (s !== null) elevationView.snapMark = s
+    }
+    function click(x, y, free) {
+        const p = drawPoint(x, y, free)
+        if (!piping && win.drawShape === "stand") {
+            plan.addShapeInView(pane.view, "stand", p.x, p.y, p.x, p.y)
+            return
+        }
+        if (!started) {
+            from = p
+            started = true
+            elevationView.pipeFrom = p
+            elevationView.pipeTo = p
+            elevationView.pipePreview = true
+            return
+        }
+        if (piping) {
+            // A pipe, then back to picking, as on the plan.
+            if (Math.hypot(p.x - from.x, p.y - from.y) > 100)
+                plan.addPipeInView(pane.view, from.x, from.y, p.x, p.y, win.drawTruss)
+            cancelDraw()
+            win.tool = "select"
+            return
+        }
+        if (win.drawShape === "note") {
+            // A second click on the first writes it there, with no arrow.
+            const near = Math.hypot(p.x - from.x, p.y - from.y) <= 100
+            plan.addShapeInView(pane.view, "note", from.x, from.y, near ? from.x : p.x, near ? from.y : p.y)
+            cancelDraw()
+            win.tool = "select"
+            inspector.editText()
+            return
+        }
+        if (Math.hypot(p.x - from.x, p.y - from.y) > 100)
+            plan.addShapeInView(pane.view, win.drawShape, from.x, from.y, p.x, p.y)
+        // Shapes come one after another until Esc.
+        started = false
+        elevationView.pipePreview = false
+    }
 
     PlanView {
         id: elevationView
-        objectName: pane.view + "View"
+        objectName: (pane.objectName === "soloPane" ? "solo" : pane.view) + "View"
         anchors.fill: parent
         view: pane.view
         plan: backend.plan
@@ -33,6 +123,8 @@ Item {
         muted: win.muted
         accent: theme.accent
         conflict: win.danger
+        // A box or a drape is drawn across and up, as a rectangle.
+        pipeShape: pane.piping ? "line" : win.drawShape === "box" || win.drawShape === "drape" ? "rect" : win.drawShape
         onWidthChanged: fitLater.restart()
         onHeightChanged: fitLater.restart()
     }
@@ -45,20 +137,25 @@ Item {
 
     MouseArea {
         id: area
-        objectName: pane.view + "Area"
+        objectName: (pane.objectName === "soloPane" ? "solo" : pane.view) + "Area"
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         preventStealing: true
+        cursorShape: pane.drawing ? Qt.CrossCursor : Qt.ArrowCursor
         property bool dragging: false
         property bool banding: false
         property bool panning: false
+        property bool labelDragging: false
         property bool moved: false
         // Zoomed or panned by hand: it is no longer fitted on its own.
         property bool touched: false
         property point pressAt
         property point pressPlan
-        onContainsMouseChanged: if (containsMouse) win.activeView = pane.view
+        onContainsMouseChanged: {
+            if (containsMouse) win.activeView = pane.view
+            else elevationView.snapShown = false
+        }
 
         onPressed: (mouse) => {
             win.leaveFields() // the arrows and keys go to the plan again, not a field
@@ -70,8 +167,20 @@ Item {
                 panning = true
                 return
             }
+            if (pane.drawing) {
+                pane.click(mouse.x, mouse.y, (mouse.modifiers & Qt.ShiftModifier) !== 0)
+                return
+            }
             const additive = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
             const alone = (mouse.modifiers & Qt.AltModifier) !== 0
+            // A note's text or a dimension's distance is dragged on its own.
+            const label = elevationView.labelAt(mouse.x, mouse.y)
+            if (!additive && (label.part === "note" || label.part === "dimension")) {
+                if (plan.selection.indexOf(label.uuid) < 0) plan.select(label.uuid, false, true)
+                plan.beginLabelMove(label.uuid, label.part)
+                labelDragging = true
+                return
+            }
             const hit = plan.itemInView(pane.view, pressPlan.x, pressPlan.y, 8 * 1000 / elevationView.pxPerMeter)
             if (hit !== "") {
                 if (additive) plan.select(hit, true, alone)
@@ -89,16 +198,24 @@ Item {
                 touched = true
                 return
             }
+            const free = (mouse.modifiers & Qt.ShiftModifier) !== 0
+            if (pane.drawing) {
+                pane.showSnap(mouse.x, mouse.y, free)
+                if (pane.started) elevationView.pipeTo = pane.drawPoint(mouse.x, mouse.y, free)
+                return
+            }
             if (!(mouse.buttons & Qt.LeftButton)) return
             if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
-            if (dragging) {
+            const p = elevationView.toPlan(mouse.x, mouse.y)
+            // 5 cm steps; Shift moves freely.
+            const d = elevationView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, free ? 0 : 50)
+            if (labelDragging) {
+                moved = true
+                plan.moveLabelBy(d.x, d.y)
+            } else if (dragging) {
                 if (!moved) plan.beginMove()
                 moved = true
-                const p = elevationView.toPlan(mouse.x, mouse.y)
-                // 5 cm steps; Shift moves freely.
-                const d = elevationView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, (mouse.modifiers & Qt.ShiftModifier) ? 0 : 50)
-                if (pane.view === "front") plan.moveSelection3d(d.x, 0, d.y)
-                else plan.moveSelection3d(0, d.x, d.y)
+                plan.moveSelectionInView(pane.view, d.x, d.y)
             } else if (banding) {
                 moved = true
                 elevationView.band = Qt.rect(pressAt.x, pressAt.y, mouse.x - pressAt.x, mouse.y - pressAt.y)
@@ -106,6 +223,7 @@ Item {
         }
         onReleased: (mouse) => {
             if (dragging && moved) plan.endMove()
+            if (labelDragging) plan.endLabelMove()
             if (banding && moved) {
                 const p = elevationView.toPlan(mouse.x, mouse.y)
                 plan.selectInView(pane.view, pressPlan.x, pressPlan.y, p.x, p.y, (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0)
@@ -114,6 +232,7 @@ Item {
             dragging = false
             banding = false
             panning = false
+            labelDragging = false
         }
         onWheel: (wheel) => {
             if ((backend.turning || (wheel.modifiers & Qt.AltModifier)) && plan.selection.length > 0) {
@@ -131,6 +250,12 @@ Item {
             touched = true
         }
         onDoubleClicked: (mouse) => {
+            if (pane.drawing) return
+            // A note: its words, in the inspector.
+            if (plan.selectionInfo.shape === "note") {
+                inspector.editText()
+                return
+            }
             if (plan.itemInView(pane.view, pressPlan.x, pressPlan.y, 8 * 1000 / elevationView.pxPerMeter) === "") {
                 touched = false
                 elevationView.fit()
@@ -156,5 +281,32 @@ Item {
         text: (pane.turnApplied > 0 ? "+" : "") + pane.turnApplied + "°"
         font.pixelSize: 13
         color: theme.accent
+    }
+    // What a click does while drawing.
+    Rectangle {
+        visible: pane.drawing && area.containsMouse
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 8
+        width: hint.implicitWidth + 24
+        height: hint.implicitHeight + 12
+        radius: Math.min(6, theme.radius)
+        color: theme.accent
+        Label {
+            id: hint
+            anchors.centerIn: parent
+            color: theme.accentForeground
+            font.pixelSize: 12
+            text: pane.piping ? (pane.started ? qsTr("Click where the pipe ends · level or upright, Shift for any slope · Esc to stop")
+                                              : qsTr("Click where the pipe starts, at its height · Esc to stop"))
+                  : win.drawShape === "stand" ? qsTr("Click where the stand goes, at the height of its top · Esc to stop")
+                  : !pane.started ? (win.drawShape === "note" ? qsTr("Click what the note points at · click there again for no arrow · Esc to stop")
+                                     : qsTr("Click where the shape starts · Esc to stop"))
+                  : win.drawShape === "box" ? qsTr("Click the opposite corner: its width and height; it is a metre deep · Esc to cancel")
+                  : win.drawShape === "drape" ? qsTr("Click the opposite corner: its width, from its top to its hem · Esc to cancel")
+                  : win.drawShape === "note" ? qsTr("Click where the text goes · Esc to cancel")
+                  : pane.cornerShape ? qsTr("Click the opposite corner · Shift off the grid · Esc to cancel")
+                  : qsTr("Click where it ends · Shift for any angle · Esc to cancel")
+        }
     }
 }

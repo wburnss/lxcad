@@ -261,7 +261,9 @@ Item {
                 id: fixtureNode
                 required property int index
                 readonly property var f: plan.fixtureAt(index, plan.revision)
-                readonly property var scene: backend.library.count >= 0 ? backend.library.scene3d(f.type) : ({})
+                // Only when its type changes: anything else about it leaves its parts loaded.
+                readonly property string type: f.type || ""
+                readonly property var scene: backend.library.count >= 0 ? backend.library.scene3d(type) : ({})
                 readonly property bool colored: (f.color || "") !== ""
                 readonly property color body: f.selected ? theme.accent : f.conflict ? win.danger : colored ? f.color : "#3a3a3f"
                 // Its models take the color on their own surfaces when it is selected, in

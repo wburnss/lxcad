@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="ToolTab.qml">ToolTab.qml</file>
+        <file alias="MagnetIcon.qml">MagnetIcon.qml</file>
         <file alias="LibraryPane.qml">LibraryPane.qml</file>
         <file alias="Inspector.qml">Inspector.qml</file>
         <file alias="InspectorField.qml">InspectorField.qml</file>

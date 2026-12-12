@@ -32,7 +32,7 @@ constexpr double kInsetScale = 0.72;
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut, const QString &view) const {
     // Beside the title block, or the whole sheet when the block is on it.
     const bool onPlan = m_blockPlaces.contains(view);
-    const double sidebar = onPlan ? 0 : sidebarMm(m_paper) * dpmm + 6 * dpmm;
+    const double sidebar = onPlan ? 0 : sidebarMm(m_paper) * blockSize(view) * dpmm + 6 * dpmm;
     const QRectF drawing(page.left(), page.top(), page.width() - sidebar, page.height());
     // The largest standard scale the whole plan fits at, or the part of it
     // chosen; an elevation all of it, from the floor up.
@@ -63,6 +63,8 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
     // above the rig, not under the floor.
     if (!top && !m_sheetAreas.contains(view))
         center.setY(extent.top() + drawing.height() / 2 / (dpmm / scale));
+    // Moved in its frame by hand: what was in the middle goes that way.
+    center -= m_sheetOffsets.value(view);
     return PlanRenderer::transform(drawing, center, 1000.0 / scale * dpmm);
 }
 
@@ -73,13 +75,13 @@ QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut, const 
     if (!m_blockPlaces.contains(view)) {
         if (roomOut)
             *roomOut = page.height();
-        return QRectF(drawing.right() + 6 * dpmm, page.top(), sidebarMm(m_paper) * dpmm, page.height());
+        return QRectF(drawing.right() + 6 * dpmm, page.top(), sidebarMm(m_paper) * blockSize(view) * dpmm, page.height());
     }
     // As tall as what is in it, where it was put in the room left.
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
-    const double w = insetMm(m_paper) * dpmm, room = drawing.height() - 4 * dpmm;
-    const double h = std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale, scale, false, nullptr, view));
+    const double w = insetMm(m_paper) * blockSize(view) * dpmm, room = drawing.height() - 4 * dpmm;
+    const double h = std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale * blockSize(view), scale, false, nullptr, view));
     if (roomOut)
         *roomOut = room;
     const double x = drawing.left() + 2 * dpmm + blockPlace(view).x() * std::max(0.0, drawing.width() - w - 4 * dpmm);
@@ -114,7 +116,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     double room = 0;
     const QRectF block = sheetBlock(page, dpmm, &room, view);
     const bool onPlan = m_blockPlaces.contains(view);
-    const double k = onPlan ? kInsetScale : 1;
+    const double k = (onPlan ? kInsetScale : 1) * blockSize(view);
     if (onPlan) {
         // Over the plan: on white, so the plan under it doesn't show through.
         painter.setPen(Qt::NoPen);

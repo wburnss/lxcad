@@ -123,6 +123,14 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
 }
 
 void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
+    if (shape.isNote()) {
+        paintNote(painter, t, shape, ink, style);
+        return;
+    }
+    if (shape.isDimension()) {
+        paintDimension(painter, t, shape, ink, style);
+        return;
+    }
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     QPen pen(ink, style.lineWidth * 1.5);
@@ -372,6 +380,136 @@ void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const Tru
 }
 
 
+// A filled arrowhead with its point at `tip`, coming along `dir` (a unit vector).
+static void arrowHead(QPainter &painter, const QPointF &tip, const QPointF &dir, double size, const QColor &ink) {
+    const QPointF normal(-dir.y(), dir.x());
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ink);
+    painter.drawPolygon(QPolygonF{tip, tip - dir * size + normal * size * 0.35, tip - dir * size - normal * size * 0.35});
+    painter.restore();
+}
+
+QRectF paintNote(QPainter &painter, const QTransform &t, const Tape &note, const QColor &ink, const PlanStyle &style) {
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    QFont font = painter.font();
+    const double px = style.labelPx * 1.2 * note.textSize;
+    font.setPixelSize(std::max(1, int(std::round(px))));
+    painter.setFont(font);
+    const QString text = note.text.isEmpty() ? QStringLiteral("…") : note.text;
+    const QPointF at = t.map(note.a);
+    QRectF box = QFontMetricsF(font).boundingRect(QRectF(0, 0, 1e5, 1e5), Qt::AlignLeft, text);
+    box.moveCenter(at);
+    const QRectF frame = box.adjusted(-px * 0.35, -px * 0.2, px * 0.35, px * 0.2);
+    // The arrow leaves its frame on the side facing what it points at.
+    const QPointF tip = t.map(note.b);
+    if (QLineF(at, tip).length() > 2 && !frame.contains(tip)) {
+        const QPointF d = tip - at;
+        const double sx = d.x() != 0 ? frame.width() / 2 / std::abs(d.x()) : 1e9;
+        const double sy = d.y() != 0 ? frame.height() / 2 / std::abs(d.y()) : 1e9;
+        const QPointF from = at + d * std::min(sx, sy);
+        painter.setPen(QPen(ink, style.lineWidth * 1.2));
+        painter.drawLine(from, tip);
+        const double len = QLineF(from, tip).length();
+        if (len > 1)
+            arrowHead(painter, tip, (tip - from) / len, std::min(len, px * 0.9), ink);
+    }
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(style.background);
+    painter.drawRect(frame);
+    painter.setPen(ink);
+    painter.drawText(box, Qt::AlignLeft, text);
+    painter.restore();
+    return frame;
+}
+
+void paintMagnet(QPainter &painter, const QPointF &at, double size, const QColor &body, const QColor &poles) {
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    const double r = size * 0.3, w = size * 0.26;
+    const double top = at.y() - size / 2, bottom = top + size * 0.94, cy = top + w / 2 + r;
+    QPainterPath path(QPointF(at.x() - r, bottom));
+    path.lineTo(at.x() - r, cy);
+    path.arcTo(QRectF(at.x() - r, cy - r, 2 * r, 2 * r), 180, -180);
+    path.lineTo(at.x() + r, bottom);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(body, w, Qt::SolidLine, Qt::FlatCap));
+    painter.drawPath(path);
+    painter.setPen(QPen(poles, w * 0.55, Qt::SolidLine, Qt::FlatCap));
+    for (const double x : {at.x() - r, at.x() + r})
+        painter.drawLine(QPointF(x, bottom - size * 0.2), QPointF(x, bottom - 1));
+    painter.restore();
+}
+
+QString dimensionText(const Tape &dimension) {
+    const QString distance = QLocale().toString(dimension.length() / 1000.0, 'f', 2) + QStringLiteral(" m");
+    return dimension.text.isEmpty() ? distance : dimension.text + QLatin1Char(' ') + distance;
+}
+
+QRectF paintDimension(QPainter &painter, const QTransform &t, const Tape &dimension, const QColor &ink, const PlanStyle &style) {
+    const QPointF a = t.map(dimension.a), b = t.map(dimension.b);
+    const QLineF onPlan = dimension.dimensionLine();
+    const QPointF da = t.map(onPlan.p1()), db = t.map(onPlan.p2());
+    const double len = QLineF(da, db).length();
+    if (len < 2)
+        return {};
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QPen pen(ink, style.lineWidth);
+    painter.setPen(pen);
+    const QPointF dir = (db - da) / len;
+    // The extension lines, from just off the points measured to just past the line.
+    const QPointF out = da - a;
+    const double reach = std::hypot(out.x(), out.y());
+    if (reach > 4) {
+        const QPointF e = out / reach;
+        const double gap = std::min(reach / 3, style.labelPx * 0.25), past = style.labelPx * 0.35;
+        painter.drawLine(a + e * gap, da + e * past);
+        painter.drawLine(b + e * gap, db + e * past);
+    }
+    // The line, an arrow at each end; outside them when it is too short for both.
+    const double px = style.labelPx * dimension.textSize;
+    const double head = px * 0.7;
+    if (len > head * 2.6) {
+        painter.drawLine(da, db);
+        arrowHead(painter, da, -dir, head, ink);
+        arrowHead(painter, db, dir, head, ink);
+    } else {
+        painter.drawLine(da - dir * head * 2, db + dir * head * 2);
+        arrowHead(painter, da, dir, head, ink);
+        arrowHead(painter, db, -dir, head, ink);
+    }
+    // The distance along it, on its outer side, never upside down.
+    QFont font = painter.font();
+    font.setPixelSize(std::max(1, int(std::round(px))));
+    painter.setFont(font);
+    const QString text = dimensionText(dimension);
+    const QFontMetricsF metrics(font);
+    const double w = metrics.horizontalAdvance(text), h = metrics.height();
+    double angle = qRadiansToDegrees(std::atan2(dir.y(), dir.x()));
+    if (angle > 90.01 || angle < -89.99)
+        angle += 180;
+    const QPointF mid = (da + db) / 2;
+    // Which way is "above" the text once turned upright, and whether that is the outer side.
+    const QPointF up(std::sin(qDegreesToRadians(angle)), -std::cos(qDegreesToRadians(angle)));
+    const double outer = reach > 4 && (out.x() * up.x() + out.y() * up.y()) < 0 ? -1 : 1;
+    const QPointF centre = mid + up * outer * (h / 2 + px * 0.15);
+    painter.translate(centre);
+    painter.rotate(angle);
+    const QRectF local(-w / 2 - 2, -h / 2, w + 4, h);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(style.background);
+    painter.drawRect(local);
+    painter.setPen(ink);
+    painter.drawText(local, Qt::AlignCenter, text);
+    const QRectF box = painter.transform().mapRect(local);
+    painter.restore();
+    // In the painter's own coordinates, where the labels are kept.
+    return painter.transform().inverted().mapRect(box);
+}
+
+
 namespace {
 
 double niceStep(double pxPerMeter) {
@@ -542,7 +680,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 
     // Shapes lie under everything else: the stage, risers, set pieces, drapes.
     for (const Tape &shape : plan.tapes()) {
-        if (shape.isTape() || !plan.isVisible(shape))
+        if (shape.isTape() || shape.isAnnotation() || !shape.onPlan() || !plan.isVisible(shape))
             continue;
         const bool selected = style.showSelection && plan.isSelected(shape.uuid);
         const QColor color(plan.colorOf(shape));
@@ -698,7 +836,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
 
     // Measuring tapes, between the pipes and the fixtures.
     for (const Tape &tape : plan.tapes()) {
-        if (!tape.isTape() || !plan.isVisible(tape))
+        if (!tape.isTape() || !tape.onPlan() || !plan.isVisible(tape))
             continue;
         const bool selected = style.showSelection && plan.isSelected(tape.uuid);
         const QColor color(plan.colorOf(tape));
@@ -783,6 +921,17 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             record(f.uuid, "patch", box);
         }
     }
+
+    // Notes and dimensions, over everything.
+    for (const Tape &note : plan.tapes()) {
+        if (!note.isAnnotation() || !note.onPlan() || !plan.isVisible(note))
+            continue;
+        const bool selected = style.showSelection && plan.isSelected(note.uuid);
+        const QColor color(plan.colorOf(note));
+        const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
+        const QRectF box = note.isNote() ? paintNote(painter, t, note, ink, style) : paintDimension(painter, t, note, ink, style);
+        record(note.uuid, note.isNote() ? "note" : "dimension", box);
+    }
     painter.restore();
 }
 
@@ -846,8 +995,13 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         painter.drawText(QRectF(viewport.left() + 4, at.y() - style.labelPx, 60, style.labelPx * 2), Qt::AlignLeft | Qt::AlignVCenter,
                          locale.toString(z / 1000.0, 'f', step < 1000 ? 1 : 0) + QStringLiteral(" m"));
     }
-    painter.drawText(QRectF(viewport.left() + 4, floorLeft.y() + 2, 120, style.labelPx * 1.6), Qt::AlignLeft | Qt::AlignTop,
-                     view == QLatin1String("side") ? Plan::tr("← Audience") : Plan::tr("Floor"));
+    // Where the audience is, from the side; else the floor.
+    if (view == QLatin1String("sideLeft"))
+        painter.drawText(QRectF(viewport.right() - 124, floorLeft.y() + 2, 120, style.labelPx * 1.6), Qt::AlignRight | Qt::AlignTop,
+                         Plan::tr("Audience →"));
+    else
+        painter.drawText(QRectF(viewport.left() + 4, floorLeft.y() + 2, 120, style.labelPx * 1.6), Qt::AlignLeft | Qt::AlignTop,
+                         view == QLatin1String("side") ? Plan::tr("← Audience") : Plan::tr("Floor"));
 
     const double lw = style.lineWidth;
     if (rig) {
@@ -942,6 +1096,21 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                              Qt::AlignLeft | Qt::AlignBottom, item.label);
         }
     }
+    // What was drawn in this view: its shapes, then its notes and dimensions over everything.
+    for (const bool annotations : {false, true})
+        for (const Tape &shape : plan.tapes()) {
+            if (shape.view != view || shape.isAnnotation() != annotations || !plan.isVisible(shape))
+                continue;
+            const bool selected = style.showSelection && plan.isSelected(shape.uuid);
+            const QColor color(plan.colorOf(shape));
+            const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
+            if (shape.isNote())
+                record(shape.uuid, "note", paintNote(painter, t, shape, ink, style));
+            else if (shape.isDimension())
+                record(shape.uuid, "dimension", paintDimension(painter, t, shape, ink, style));
+            else
+                paintShape(painter, t, shape, ink, style);
+        }
     painter.restore();
 }
 

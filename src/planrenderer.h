@@ -52,6 +52,15 @@ void paintTruss(QPainter &painter, const QTransform &t, const Pipe &p, const Tru
 // A shape drawn on the plan (not a measuring tape): its outline in `ink`; a
 // box with its top height in the middle, a drape as a wavy line.
 void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style);
+// A note: its text in a clear frame, an arrow to what it points at. Its frame, in the painter's coordinates.
+QRectF paintNote(QPainter &painter, const QTransform &t, const Tape &note, const QColor &ink, const PlanStyle &style);
+// A dimension: extension lines, the line with its arrows, its distance in metres. Where the distance is.
+QRectF paintDimension(QPainter &painter, const QTransform &t, const Tape &dimension, const QColor &ink, const PlanStyle &style);
+// A horseshoe magnet `size` pixels high centred on `at`, its poles in `poles`:
+// where something drawn or moved holds on something else.
+void paintMagnet(QPainter &painter, const QPointF &at, double size, const QColor &body, const QColor &poles);
+// What a dimension reads: its words, then the distance.
+QString dimensionText(const Tape &dimension);
 
 // Plan millimetres to device pixels, with `pxPerMeter` and the plan point
 // `center` in the middle of `viewport`. Y goes up the plan (upstage) and

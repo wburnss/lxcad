@@ -1,10 +1,12 @@
 #pragma once
 
 #include <QJsonObject>
+#include <memory>
 #include <QLineF>
 #include <QMap>
 #include <QObject>
 #include <QPointF>
+#include <QImage>
 #include <QPolygonF>
 #include <QQuaternion>
 #include <QVector3D>
@@ -103,14 +105,16 @@ struct Pipe {
 // it. Or, with a `kind`, a plain shape drawn on the plan (the stage edge, a
 // set piece, a note's arrow): a line or an arrow from `a` to `b`, or a
 // rectangle or an ellipse with `a` and `b` at opposite corners, turned
-// `rotation` degrees about its middle.
+// `rotation` degrees about its middle. A note is text written at `a`, with
+// an arrow to `b` unless they are the same point. A dimension marks the
+// distance from `a` to `b`, drawn `offset` aside of them.
 struct Tape {
     QString uuid;
     QPointF a, b;
     QString layer;
     bool centered = false; // reads from 0 in its middle, out to both ends
     QString group;
-    QString kind;          // empty for a tape; "line", "arrow", "rect", "ellipse", "box", "drape"
+    QString kind;          // empty for a tape; "line", "arrow", "rect", "ellipse", "box", "drape", "note", "dimension"
     double rotation = 0;   // rect, ellipse and box, degrees counter-clockwise
     bool filled = false;   // rect and ellipse: a tint of its color inside
     // A box is a rectangle with a volume: a riser, a podium, a set piece. A
@@ -119,21 +123,35 @@ struct Tape {
     double tall = 1000;    // how high it stands from there, mm
     bool heightHidden = false; // a box: its height left off the plan
     bool stage = false;        // a box: a stage or deck, what is put on the floor over it stands on its top
+    QString text;              // a note's text; a dimension's words before its distance
+    // Drawn in an elevation ("front", "back", "side", "sideLeft"): it belongs
+    // to that view, `a` and `b` across it and up (u, v), mm. Empty: on the plan.
+    QString view;
+    bool onPlan() const { return view.isEmpty(); }
+    double textSize = 1;       // a note's or a dimension's text, times the labels' size
+    double offset = 0;         // a dimension: its line, this far to the left of a→b, mm
 
     bool isDrape() const { return kind == QLatin1String("drape"); }
     bool hasVolume() const { return isBox() || isDrape(); }
 
     bool isTape() const { return kind.isEmpty(); }
+    bool isNote() const { return kind == QLatin1String("note"); }
+    bool isDimension() const { return kind == QLatin1String("dimension"); }
+    // Drawn over everything else, as text is.
+    bool isAnnotation() const { return isNote() || isDimension(); }
+    // A dimension's own line, `offset` aside of a→b.
+    QLineF dimensionLine() const;
     bool isBox() const { return kind == QLatin1String("box"); }
     bool isArea() const { return kind == QLatin1String("rect") || kind == QLatin1String("ellipse") || isBox(); }
     static bool knownKind(const QString &k) {
         return k == QLatin1String("line") || k == QLatin1String("arrow") || k == QLatin1String("rect")
-               || k == QLatin1String("ellipse") || k == QLatin1String("box") || k == QLatin1String("drape");
+               || k == QLatin1String("ellipse") || k == QLatin1String("box") || k == QLatin1String("drape")
+               || k == QLatin1String("note") || k == QLatin1String("dimension");
     }
     // A rect's or an ellipse's width and height, before it is turned.
     QSizeF size() const;
     // Its middle: of its outline for an area, else halfway along it.
-    QPointF middle() const { return isArea() ? outline().boundingRect().center() : (a + b) / 2; }
+    QPointF middle() const { return isArea() ? outline().boundingRect().center() : isNote() ? a : (a + b) / 2; }
     // Sets them, about its middle.
     void setSize(double width, double height);
     // Its outline as drawn: two points for a line, four corners, or the ellipse as a polygon.
@@ -341,10 +359,36 @@ public:
     const Pipe *pipe(const QString &uuid) const;
     // Everything drawn, in millimetres; a default stage when the plan is empty.
     Q_INVOKABLE QRectF extent() const;
-    // The front ("front") or side ("side") elevation: what is in it, far to
+    // The ways the rig is looked at: "top" from above; the elevations "front"
+    // from the audience, "back" from upstage, "side" from the audience's right
+    // (stage left, +X) and "sideLeft" from its left. A view's `right` and `up`
+    // are its u and v on screen, `toward` points at the viewer.
+    struct ViewAxes {
+        QVector3D right, up, toward;
+    };
+    static ViewAxes viewAxes(const QString &view);
+    static bool isElevation(const QString &view);
+    // A point of the room in that view: (u, v), mm.
+    static QPointF project(const QString &view, const QVector3D &p);
+    // An elevation: what is in it, far to
     // near; what is at (u, v); a band's worth; and how far it all spreads.
     QList<ElevationItem> elevation(const QString &view) const;
     Q_INVOKABLE QString itemInView(const QString &view, double u, double v, double tolerance) const;
+    // Drawn in an elevation, from (u1, v1) to (u2, v2): a box or a drape is
+    // put in the room (across and up as drawn, 1 m deep, on the view's middle
+    // line); a stand where clicked; any other shape belongs to the view.
+    Q_INVOKABLE QString addShapeInView(const QString &view, const QString &kind, double u1, double v1, double u2, double v2);
+    // Moves the selection across and up in an elevation (by beginMove's start), or nudges it.
+    // A pipe drawn in an elevation, from (u1, v1) to (u2, v2): across and up as
+    // drawn (sloping, or upright as a tower), on the view's middle line; of
+    // `truss` when given.
+    Q_INVOKABLE QString addPipeInView(const QString &view, double u1, double v1, double u2, double v2,
+                                      const QString &truss = QString());
+    Q_INVOKABLE void moveSelectionInView(const QString &view, double du, double dv);
+    Q_INVOKABLE void nudgeSelectionInView(const QString &view, double du, double dv);
+    // What an elevation's drawing holds on near (u, v): a corner of something
+    // in it, else its outline, else the floor. { x, y } (u, v), or empty.
+    Q_INVOKABLE QVariantMap objectSnapInView(const QString &view, double u, double v, double tolerance) const;
     Q_INVOKABLE void selectInView(const QString &view, double u1, double v1, double u2, double v2, bool additive = false);
     Q_INVOKABLE QRectF extentInView(const QString &view) const;
     // A pipe's outline as `view` ("top", "front" or "side") shows it, a
@@ -398,6 +442,15 @@ public:
     // Where a section of `length` goes with the pointer at (x, y): on the end
     // of a truss of the same series when it is that close, else centred on the
     // pointer at `angle`. { x1, y1, x2, y2, angle, pipe, end } (pipe empty when free).
+    // The point of something on the plan nearest (x, y), within `tolerance`:
+    // a fixture, a pipe's or a truss's ends, legs and middle, a shape's corners
+    // and ends; else the nearest point along a pipe. { x, y }, or empty.
+    // `skipSelected`: not on what is selected (what a spread puts down).
+    Q_INVOKABLE QVariantMap objectSnap(double x, double y, double tolerance, bool skipSelected = false) const;
+    // While moving the selection by (dx, dy): that move changed so the nearest
+    // point of what moves lands on a point of what stays, within `tolerance`.
+    // { dx, dy, and x, y where they meet when they do }.
+    Q_INVOKABLE QVariantMap moveSnap(double dx, double dy, double tolerance) const;
     Q_INVOKABLE QVariantMap trussSnap(double x, double y, const QString &id, double length, double angle,
                                       double tolerance) const;
     // Lays a section there: onto the end of `pipe` when given, else as a new truss.
@@ -601,6 +654,8 @@ public:
     // In perspective from its camera; or, `view` "front" or "side", square on
     // as an elevation, `t` mapping that view's (u, v) to the page.
     // `sketch` is which of the 3D views.
+    // On the screen, kept once drawn as an image: a page panned, or a label
+    // dragged over it, shows it again at once.
     void paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, const QString &view = QStringLiteral("3d"),
                        const QTransform &t = QTransform(), int sketch = 0) const;
     // A page of the sheet with one 3D view on it, a small title in its corner.
@@ -627,6 +682,14 @@ public:
     Q_INVOKABLE void beginBlockMove();
     void moveBlock(const QPointF &place, const QString &view = QStringLiteral("top"));
     Q_INVOKABLE void endBlockMove();
+    // How big the title block of that view is, 1 its usual size, from
+    // kMinBlockSize to kMaxBlockSize: its width and its text together. Beside
+    // the drawing, a smaller one leaves the drawing more of the sheet.
+    static constexpr double kMinBlockSize = 0.5, kMaxBlockSize = 1.5;
+    Q_INVOKABLE double blockSize(const QString &view = QStringLiteral("top")) const { return m_blockSizes.value(view, 1.0); }
+    Q_INVOKABLE void setBlockSize(double size, const QString &view = QStringLiteral("top"));
+    // Resizing it by hand, between beginBlockMove and endBlockMove.
+    void resizeBlock(double size, const QString &view = QStringLiteral("top"));
     // The title block's frame on the sheet's `page`.
     // `room` gets the height it may take.
     QRectF sheetBlock(const QRectF &page, double dpmm, double *room = nullptr, const QString &view = QStringLiteral("top")) const;
@@ -634,6 +697,15 @@ public:
     Q_INVOKABLE bool freeScale(const QString &view = QStringLiteral("top")) const { return m_freeScales.contains(view); }
     Q_INVOKABLE void setFreeScale(bool on, const QString &view = QStringLiteral("top"));
     Q_INVOKABLE bool hasSheetArea(const QString &view = QStringLiteral("top")) const { return m_sheetAreas.contains(view); }
+    // How far the view has been moved in its frame by hand, in the view's mm
+    // (on the plan x and y, on an elevation across and up); undone by a new
+    // area or the whole view again.
+    QPointF sheetOffset(const QString &view = QStringLiteral("top")) const { return m_sheetOffsets.value(view); }
+    Q_INVOKABLE bool hasSheetOffset(const QString &view = QStringLiteral("top")) const { return m_sheetOffsets.contains(view); }
+    // Moving it by hand: one undo step from begin to end.
+    Q_INVOKABLE void beginSheetMove() { beginBlockMove(); }
+    void moveSheetBy(const QPointF &by, const QString &view = QStringLiteral("top"));
+    Q_INVOKABLE void endSheetMove() { endBlockMove(); }
     // Moves the whole plan so (x, y) becomes its 0: the middle of the stage, say.
     Q_INVOKABLE void setOrigin(double x, double y);
     // Where it looks from now, for moving it on the preview: {eye, look, middle}
@@ -690,6 +762,8 @@ public:
 
 signals:
     void changed();
+    // A preview's 3D camera moved, nothing else: only the pages showing it are drawn again.
+    void sketchCameraMoved();
     void filePathChanged();
     void selectionChanged();
     void selectionInfoChanged();
@@ -744,6 +818,21 @@ private:
     void settle();
     // The state when a drag began, to move by the total offset.
     QHash<QString, QPair<QPointF, QPointF>> m_moveStart;
+    // While moveSelectionInView moves: its view and how far across and up, for the shapes drawn in it.
+    QString m_moveView;
+    QPointF m_moveViewDelta;
+    // The 3D drawings last drawn, by what they were drawn from (Plan::paintSketch3d).
+    mutable QList<QPair<QByteArray, QImage>> m_sketchCache;
+    // What the drawings are made of, in the room: built once for where things
+    // are, whatever the camera (sketch3d.cpp).
+    struct SketchScene;
+    mutable QList<QPair<QByteArray, std::shared_ptr<const SketchScene>>> m_sketchScenes;
+    // Where things are and what they are, as a key: not their labels, the page or the cameras.
+    QByteArray sketchGeometryKey() const;
+    // Drawn with `painter`; or, `target` given, painted into it in bands at
+    // once, `scale` device pixels a unit of `area`.
+    void drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, const QString &view, const QTransform &t,
+                      int sketch, QImage *target = nullptr, double scale = 1) const;
     bool m_moving = false;
     QHash<QString, double> m_moveZ;
     // Where the 3D drawing on the sheet looks from: degrees round from the
@@ -758,6 +847,8 @@ private:
                                 QStringLiteral("patch"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
     QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report"), QStringLiteral("positions")};
     QHash<QString, QPointF> m_blockPlaces;
+    QHash<QString, double> m_blockSizes; // only those not 1
+    QHash<QString, QPointF> m_sheetOffsets;
     // Writes the title block from `at`, `width` wide and at most `room` high,
     // `k` times the usual size; draws it only when `draw`. Its height.
     double titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,

@@ -28,17 +28,27 @@ Rectangle {
         if (!isNaN(n)) plan.setSelected(key, Math.round(n * 1000))
     }
     function asText(v) { return v === undefined || v === null ? "" : String(v) }
+    // Into the selected note's text, all of it picked to be typed over.
+    function editText() {
+        Qt.callLater(() => {
+            if (!noteText.visible) return
+            noteText.forceActiveFocus()
+            noteText.selectAll()
+        })
+    }
 
     // Where something is: X across, Y upstage, Z up (its own meaning of up: a
     // fixture's height, a pipe's trim, a box's base, a drape's hem).
     component Position: RowLayout {
         property string zKey: ""
         property string zLabel: qsTr("Z height")
+        property string xLabel: qsTr("X across")
+        property string yLabel: qsTr("Y upstage")
         Layout.fillWidth: true
         spacing: 8
         InspectorField {
             Layout.fillWidth: true
-            label: qsTr("X across")
+            label: parent.xLabel
             suffix: "m"
             numeric: true
             value: inspector.meters(inspector.info.x)
@@ -46,7 +56,7 @@ Rectangle {
         }
         InspectorField {
             Layout.fillWidth: true
-            label: qsTr("Y upstage")
+            label: parent.yLabel
             suffix: "m"
             numeric: true
             value: inspector.meters(inspector.info.y)
@@ -593,12 +603,80 @@ Rectangle {
                 readonly property string shape: inspector.info.shape || ""
                 readonly property bool area: ["rect", "ellipse", "box"].indexOf(shape) >= 0
                 readonly property bool volume: shape === "box" || shape === "drape"
+                readonly property bool note: shape === "note"
+                readonly property bool dimension: shape === "dimension"
                 Label {
                     text: inspector.info.tapes > 1 ? qsTr("%Ln shapes", "", inspector.info.tapes)
                           : ({ rect: qsTr("Rectangle"), ellipse: qsTr("Ellipse"), line: qsTr("Line"), arrow: qsTr("Arrow"),
-                               box: qsTr("Box"), drape: qsTr("Drape") })[parent.shape] || qsTr("Shape")
+                               box: qsTr("Box"), drape: qsTr("Drape"), note: qsTr("Note"),
+                               dimension: qsTr("Dimension") })[parent.shape] || qsTr("Shape")
                     font.bold: true
                     font.pixelSize: 14
+                }
+                // A note's words, over several lines; they are kept when the field is left.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.note
+                    spacing: 2
+                    Label { text: qsTr("Text"); font.pixelSize: 11; color: win.muted }
+                    TextArea {
+                        id: noteText
+                        objectName: "noteText"
+                        Layout.fillWidth: true
+                        text: inspector.asText(inspector.info.text)
+                        wrapMode: TextEdit.Wrap
+                        font.pixelSize: 13
+                        Material.roundedScale: theme.radius
+                        Material.containerStyle: Material.Outlined
+                        onEditingFinished: if (text !== inspector.asText(inspector.info.text)) plan.setSelected("text", text)
+                        Keys.onEscapePressed: { text = inspector.asText(inspector.info.text); win.leaveFields() }
+                        // Ctrl+Enter keeps it and goes back to the plan; Enter starts a new line.
+                        Keys.onReturnPressed: (event) => {
+                            if (event.modifiers & Qt.ControlModifier) { editingFinished(); win.leaveFields() }
+                            else event.accepted = false
+                        }
+                    }
+                }
+                InspectorField {
+                    objectName: "dimensionText"
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.dimension
+                    label: qsTr("Words before the distance")
+                    value: inspector.asText(inspector.info.text)
+                    onCommitted: (t) => plan.setSelected("text", t)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && (parent.note || parent.dimension)
+                    spacing: 8
+                    InspectorField {
+                        objectName: "noteSize"
+                        Layout.fillWidth: true
+                        label: qsTr("Text size")
+                        suffix: "%"
+                        numeric: true
+                        value: inspector.info.textSize === undefined ? "" : Math.round(inspector.info.textSize * 100).toString()
+                        onCommitted: (t) => {
+                            const n = inspector.parseNumber(t)
+                            if (!isNaN(n) && n > 0) plan.setSelected("textSize", n / 100)
+                        }
+                    }
+                    CheckBox {
+                        visible: parent.parent.note
+                        text: qsTr("Arrow")
+                        checked: inspector.info.arrow === true
+                        onToggled: plan.setSelected("arrow", checked)
+                    }
+                    InspectorField {
+                        objectName: "dimensionOffset"
+                        Layout.fillWidth: true
+                        visible: parent.parent.dimension
+                        label: qsTr("Offset")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.offset)
+                        onCommitted: (t) => inspector.setMeters("offset", t)
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -636,11 +714,11 @@ Rectangle {
                 }
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: inspector.info.tapes === 1 && !parent.area
+                    visible: inspector.info.tapes === 1 && !parent.area && !parent.note
                     spacing: 8
                     InspectorField {
                         Layout.fillWidth: true
-                        label: qsTr("Length")
+                        label: parent.parent.dimension ? qsTr("Distance") : qsTr("Length")
                         suffix: "m"
                         numeric: true
                         value: inspector.meters(inspector.info.length)
@@ -663,6 +741,9 @@ Rectangle {
                     visible: inspector.info.tapes === 1
                     zKey: parent.volume ? "base" : ""
                     zLabel: parent.shape === "drape" ? qsTr("Z hem") : qsTr("Z base")
+                    // Drawn in an elevation: across it and up.
+                    xLabel: inspector.info.view ? qsTr("Across") : qsTr("X across")
+                    yLabel: inspector.info.view ? qsTr("Height") : qsTr("Y upstage")
                 }
                 // A box stands on its base; a drape hangs from its top to its hem.
                 RowLayout {
@@ -729,7 +810,9 @@ Rectangle {
                     wrapMode: Text.Wrap
                     font.pixelSize: 12
                     color: win.muted
-                    text: qsTr("Drag it to move it; R and Shift+R turn it about its middle. It takes its layer's color and prints with it.")
+                    text: parent.note ? qsTr("Drag its text to move the text alone, its arrow to move it whole. Double-click it to change its words.")
+                          : parent.dimension ? qsTr("Drag its distance to pull it aside; drag its line to move it whole.")
+                          : qsTr("Drag it to move it; R and Shift+R turn it about its middle. It takes its layer's color and prints with it.")
                 }
             }
 

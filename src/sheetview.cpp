@@ -1,5 +1,8 @@
 #include "sheetview.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <QImage>
 #include <QPainter>
 #include <QQuaternion>
@@ -28,6 +31,11 @@ void SheetView::setPlan(Plan *plan) {
         connect(m_plan, &Plan::changed, this, [this] {
             countPages();
             update();
+        });
+    if (m_plan)
+        connect(m_plan, &Plan::sketchCameraMoved, this, [this] {
+            if (kind() == QLatin1String("3d"))
+                update();
         });
     countPages();
     emit planChanged();
@@ -195,6 +203,58 @@ void SheetView::moveBlockBy(double dx, double dy) {
     m_plan->moveBlock(QPointF(roomX > 0 ? (block.left() + dx - drawing.left() - 2 * dpmm) / roomX : place.x(),
                               roomY > 0 ? (block.top() + dy - drawing.top() - 2 * dpmm) / roomY : place.y()),
                       kind());
+}
+
+namespace {
+// The block's edge that resizes it: its left one, or its right one when it
+// sits on the left of the drawing.
+bool resizesOnTheLeft(const Plan &plan, const QString &view) {
+    return !plan.blockOnPlan(view) || plan.blockPlace(view).x() >= 0.5;
+}
+} // namespace
+
+bool SheetView::blockEdgeAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!drawing() || page.isEmpty())
+        return false;
+    const QRectF block = m_plan->sheetBlock(page, dpmm, nullptr, kind());
+    const double edge = resizesOnTheLeft(*m_plan, kind()) ? block.left() : block.right();
+    // A few pixels either side of it, or more when the sheet is large on screen.
+    const double reach = std::max(5.0, 1.5 * dpmm);
+    return std::abs(x - edge) <= reach && y >= block.top() && y <= block.bottom();
+}
+
+void SheetView::resizeBlockTo(double x) {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!drawing() || page.isEmpty())
+        return;
+    const QString view = kind();
+    const QRectF block = m_plan->sheetBlock(page, dpmm, nullptr, view);
+    const double width = resizesOnTheLeft(*m_plan, view) ? block.right() - x : x - block.left();
+    if (block.width() <= 0)
+        return;
+    m_plan->resizeBlock(m_plan->blockSize(view) * width / block.width(), view);
+}
+
+bool SheetView::drawingAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!drawing() || page.isEmpty())
+        return false;
+    QRectF frame;
+    m_plan->sheetTransform(page, dpmm, nullptr, &frame, kind());
+    return frame.contains(QPointF(x, y));
+}
+
+void SheetView::moveDrawingBy(double dx, double dy) {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!drawing() || page.isEmpty())
+        return;
+    const QTransform back = m_plan->sheetTransform(page, dpmm, nullptr, nullptr, kind()).inverted();
+    m_plan->moveSheetBy(back.map(QPointF(dx, dy)) - back.map(QPointF(0, 0)), kind());
 }
 
 QString SheetView::reportColumnAt(double x, double y) const {

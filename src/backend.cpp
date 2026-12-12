@@ -52,6 +52,11 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
             for (const QJsonValue &v : QJsonDocument::fromJson(file.readAll()).array())
                 m_recent.append(v.toString());
     }
+    {
+        QFile file(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QStringLiteral("settings.json")));
+        if (file.open(QIODevice::ReadOnly))
+            m_magnet = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("magnet")).toBool(true);
+    }
     // A plan saved or opened goes to the top of the recent files.
     connect(m_plan, &Plan::filePathChanged, this, [this] {
         if (!m_plan->filePath().isEmpty() && QFileInfo::exists(m_plan->filePath()))
@@ -85,6 +90,13 @@ namespace {
 constexpr int kRecentLimit = 10;
 }
 
+QString Backend::lastFile() const {
+    for (const QString &path : m_recent)
+        if (QFileInfo(path).isFile())
+            return path;
+    return {};
+}
+
 void Backend::remember(const QString &path) {
     const QString absolute = QFileInfo(path).absoluteFilePath();
     if (!m_recent.isEmpty() && m_recent.first() == absolute)
@@ -99,6 +111,23 @@ void Backend::remember(const QString &path) {
 void Backend::forgetRecentFiles() {
     m_recent.clear();
     writeRecent();
+}
+
+void Backend::setMagnet(bool on) {
+    if (on == m_magnet)
+        return;
+    m_magnet = on;
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(folder);
+    QSaveFile file(QDir(folder).filePath(QStringLiteral("settings.json")));
+    QFile old(file.fileName());
+    QJsonObject settings = old.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(old.readAll()).object() : QJsonObject();
+    settings.insert(QStringLiteral("magnet"), on);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(settings).toJson());
+        file.commit();
+    }
+    emit magnetChanged();
 }
 
 void Backend::writeRecent() {

@@ -454,6 +454,73 @@ private slots:
         QVERIFY(!copy.blockOnPlan("side"));
     }
 
+    void drawingMovesInItsFrame() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        const QRectF page(0, 0, 400, 277);
+        int scale = 0;
+        const QTransform before = f.plan.sheetTransform(page, 1, &scale);
+        const QPointF at = before.map(QPointF(0, 3000));
+        // Moved 2 m along x: drawn further along, at the same scale; one undo step.
+        f.plan.beginSheetMove();
+        f.plan.moveSheetBy(QPointF(1000, 0));
+        f.plan.moveSheetBy(QPointF(1000, 0));
+        f.plan.endSheetMove();
+        int moved = 0;
+        const QPointF now = f.plan.sheetTransform(page, 1, &moved).map(QPointF(0, 3000));
+        QCOMPARE(moved, scale);
+        QVERIFY(qAbs(QLineF(at, now).length() - 2000.0 / scale) < 0.01);
+        QVERIFY(f.plan.hasSheetOffset() && !f.plan.hasSheetOffset("front"));
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.sheetOffset(), QPointF(2000, 0));
+        f.plan.undo();
+        QVERIFY(!f.plan.hasSheetOffset());
+        f.plan.redo();
+        // The whole plan again: in the middle.
+        f.plan.setSheetArea(0, 0, 0, 0);
+        QVERIFY(!f.plan.hasSheetOffset());
+        QCOMPARE(f.plan.sheetTransform(page, 1).map(QPointF(0, 3000)), at);
+    }
+
+    void titleBlockShrinks() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
+        const QRectF page(0, 0, 400, 277);
+        // Beside the drawing: narrower, and the drawing wider for it.
+        QRectF before, after;
+        f.plan.sheetTransform(page, 1, nullptr, &before);
+        const double wide = f.plan.sheetBlock(page, 1).width();
+        f.plan.beginBlockMove();
+        f.plan.resizeBlock(0.6);
+        f.plan.resizeBlock(0.7);
+        f.plan.endBlockMove();
+        QCOMPARE(f.plan.blockSize(), 0.7);
+        f.plan.sheetTransform(page, 1, nullptr, &after);
+        QVERIFY(qAbs(f.plan.sheetBlock(page, 1).width() - 0.7 * wide) < 0.01);
+        QVERIFY(after.width() > before.width() + 20);
+        // Only that view's; kept within its bounds, near 1 snapped to it.
+        QCOMPARE(f.plan.blockSize("front"), 1.0);
+        f.plan.setBlockSize(0.1, "front");
+        QCOMPARE(f.plan.blockSize("front"), Plan::kMinBlockSize);
+        f.plan.setBlockSize(1.02, "front");
+        QCOMPARE(f.plan.blockSize("front"), 1.0);
+        // On the plan, smaller and still in its corner.
+        f.plan.setBlockOnPlan(true);
+        const QRectF block = f.plan.sheetBlock(page, 1);
+        QVERIFY(block.right() > page.right() - 5 && block.width() < 0.7 * 60);
+        // Through a save, and one undo step back.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.blockSize(), 0.7);
+        for (int i = 0; i < 3; ++i) // the plan's place and the front's two sizes
+            f.plan.undo();
+        QCOMPARE(f.plan.blockSize(), 0.7);
+        f.plan.undo();
+        QCOMPARE(f.plan.blockSize(), 1.0);
+    }
+
     void mitredCornersAreClosed() {
         const TrussModel *truss = TrussModel::find("asd-sz290"); // square
         QVERIFY(truss);
@@ -1215,6 +1282,171 @@ private slots:
         QCOMPARE(again.tapeCount(), 3);
         Q_UNUSED(pipe);
         Q_UNUSED(drape);
+    }
+
+    void notesAndDimensionsAreWrittenOnThePlan() {
+        Fixture_ f;
+        // A note points at its first click and is written at its second.
+        const QString note = f.plan.addShape("note", 1000, 1000, 3000, 2000);
+        QCOMPARE(f.plan.selectionInfo().value("shape").toString(), QString("note"));
+        QCOMPARE(f.plan.selectionInfo().value("arrow").toBool(), true);
+        QCOMPARE(f.plan.selectionInfo().value("x").toInt(), 3000);
+        f.plan.setSelected("text", "Smoke machine\nDMX 2.001");
+        f.plan.setSelected("textSize", 1.5);
+        const QString dim = f.plan.addShape("dimension", 0, 0, 6000, 0);
+        QCOMPARE(f.plan.selectionInfo().value("length").toInt(), 6000);
+        f.plan.setSelected("offset", -800);
+        f.plan.setSelected("text", "Opening");
+        // Picked on its own line, drawn aside of the points measured.
+        QCOMPARE(f.plan.itemAt(3000, -800, 50), dim);
+        QVERIFY(f.plan.itemAt(3000, 0, 50).isEmpty());
+
+        // Drawn on top, their text where it can be grabbed.
+        QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&scratch);
+        const QTransform t = PlanRenderer::transform(QRectF(0, 0, 800, 600), QPointF(), 60);
+        QList<PlanRenderer::LabelBox> labels;
+        PlanRenderer::paint(painter, f.plan, t, QRectF(0, 0, 800, 600), PlanStyle(), &labels);
+        QRectF noteBox, dimBox;
+        for (const auto &l : labels) {
+            if (l.uuid == note && l.part == "note") noteBox = l.rect;
+            if (l.uuid == dim && l.part == "dimension") dimBox = l.rect;
+        }
+        QVERIFY(noteBox.contains(t.map(QPointF(3000, 2000))));
+        QVERIFY(noteBox.height() > 30); // two lines, half as big again
+        // The distance sits on the outer side of its line: below it, downstage.
+        QVERIFY(dimBox.center().y() > t.map(QPointF(3000, -800)).y());
+        QVERIFY(std::abs(dimBox.center().x() - t.map(QPointF(3000, 0)).x()) < 1);
+        QCOMPARE(PlanRenderer::dimensionText(f.plan.tapes()[1]), QString("Opening ") + QLocale().toString(6.0, 'f', 2) + " m");
+
+        // Dragging the note's text leaves its arrow pointing where it did.
+        f.plan.beginLabelMove(note, "note");
+        f.plan.moveLabelBy(500, 500);
+        f.plan.endLabelMove();
+        QCOMPARE(f.plan.tapes()[0].a, QPointF(3500, 2500));
+        QCOMPARE(f.plan.tapes()[0].b, QPointF(1000, 1000));
+        // Dragging the distance pulls the line aside.
+        f.plan.beginLabelMove(dim, "dimension");
+        f.plan.moveLabelBy(200, -400);
+        f.plan.endLabelMove();
+        QCOMPARE(f.plan.tapes()[1].offset, -1200.0);
+        f.plan.undo();
+        QCOMPARE(f.plan.tapes()[1].offset, -800.0);
+        // No arrow: the note is just its text.
+        f.plan.select(note);
+        f.plan.setSelected("arrow", false);
+        QCOMPARE(f.plan.tapes()[0].b, f.plan.tapes()[0].a);
+
+        // Its text bigger, as a note's.
+        f.plan.select(dim);
+        f.plan.setSelected("textSize", 2);
+        QCOMPARE(f.plan.selectionInfo().value("textSize").toDouble(), 2.0);
+        f.plan.scaleLabel(dim, "dimension", 0.8);
+        QCOMPARE(f.plan.tapes()[1].textSize, 1.6);
+
+        // Ends held on what is near: a pipe's end, a fixture, else along a pipe.
+        f.plan.addPipe(-3000, 5000, 3000, 5000, 6000);
+        QCOMPARE(f.plan.objectSnap(-2950, 5080, 200).value("x").toDouble(), -3000.0);
+        QCOMPARE(f.plan.objectSnap(-2950, 5080, 200).value("y").toDouble(), 5000.0);
+        QCOMPARE(f.plan.objectSnap(1500, 5120, 200).value("x").toDouble(), 1500.0);
+        QCOMPARE(f.plan.objectSnap(1500, 5120, 200).value("y").toDouble(), 5000.0);
+        QCOMPARE(f.plan.objectSnap(5950, 30, 200).value("x").toDouble(), 6000.0); // the other dimension's end
+        QVERIFY(f.plan.objectSnap(9000, 9000, 200).isEmpty());
+        // Moved, a thing holds on another: the dimension's end onto the pipe's end.
+        f.plan.select(dim);
+        f.plan.beginMove();
+        const QVariantMap held = f.plan.moveSnap(-3050, 4900, 200);
+        QCOMPARE(held.value("dx").toDouble(), -3000.0);
+        QCOMPARE(held.value("dy").toDouble(), 5000.0); // its start, the point it measures from
+        f.plan.moveSelectionBy(held.value("dx").toDouble(), held.value("dy").toDouble());
+        f.plan.endMove();
+        QVERIFY(f.plan.moveSnap(10, 10, 200).value("x").isNull()); // not moving: as given
+        f.plan.undo();
+
+        // Saved and read back; nothing of them goes into an MVR scene.
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.tapes()[0].text, QString("Smoke machine\nDMX 2.001"));
+        QCOMPARE(again.tapes()[0].textSize, 1.5);
+        QCOMPARE(again.tapes()[1].kind, QString("dimension"));
+        QCOMPARE(again.tapes()[1].offset, -800.0);
+        QCOMPARE(again.tapes()[1].text, QString("Opening"));
+        QCOMPARE(again.tapes()[1].textSize, 1.6);
+    }
+
+    void shapesAreDrawnInEveryView() {
+        Fixture_ f;
+        // Every elevation is square on: across and up, the viewer on its side.
+        const QVector3D p(1000, 2000, 3000);
+        QCOMPARE(Plan::project("front", p), QPointF(1000, 3000));
+        QCOMPARE(Plan::project("back", p), QPointF(-1000, 3000));
+        QCOMPARE(Plan::project("side", p), QPointF(2000, 3000));
+        QCOMPARE(Plan::project("sideLeft", p), QPointF(-2000, 3000));
+        QCOMPARE(Plan::project("top", p), QPointF(1000, 2000));
+        f.plan.addPipe(-3000, 4000, 3000, 4000, 6000);
+        QVERIFY(!f.plan.itemInView("back", 0, 6000, 100).isEmpty());
+        QVERIFY(!f.plan.itemInView("sideLeft", -4000, 6000, 100).isEmpty());
+
+        // A box drawn from the back: across as drawn (mirrored), a metre deep, up as drawn.
+        f.plan.addShapeInView("back", "box", 1000, 0, 3000, 600);
+        const Tape box = f.plan.tapes().last();
+        QVERIFY(box.onPlan());
+        QCOMPARE(box.base, 0.0);
+        QCOMPARE(box.tall, 600.0);
+        QCOMPARE(box.outline().boundingRect().normalized(), QRectF(-3000, -500, 2000, 1000));
+        // A drape from the side, top to hem.
+        f.plan.addShapeInView("side", "drape", -2000, 7000, 2000, 1000);
+        QCOMPARE(f.plan.tapes().last().a, QPointF(0, -2000));
+        QCOMPARE(f.plan.tapes().last().base, 1000.0);
+        QCOMPARE(f.plan.tapes().last().tall, 6000.0);
+        // A stand where clicked, as high as the click.
+        const QString stand = f.plan.addShapeInView("front", "stand", 2500, 1800, 2500, 1800);
+        QVERIFY(f.plan.pipe(stand));
+        QCOMPARE(f.plan.pipe(stand)->a, QPointF(2500, 0));
+
+        // A pipe drawn from the side: across and up as drawn, a tower when upright.
+        const QString lx = f.plan.addPipeInView("side", -2000, 5000, 2000, 5000);
+        QCOMPARE(f.plan.pipe(lx)->a, QPointF(0, -2000));
+        QCOMPARE(f.plan.pipe(lx)->b, QPointF(0, 2000));
+        QCOMPARE(f.plan.pipe(lx)->height, 5000.0);
+        const QString tower = f.plan.addPipeInView("front", -5000, 0, -5000, 4000, "asd-sz290");
+        QCOMPARE(f.plan.pipe(tower)->rise, 4000.0);
+        QCOMPARE(f.plan.pipe(tower)->truss, QString("asd-sz290"));
+        f.plan.undo();
+        f.plan.undo();
+
+        // A dimension of the trim, from the floor to the pipe: it belongs to the front.
+        const QVariantMap floor = f.plan.objectSnapInView("front", 1000, 80, 100);
+        QCOMPARE(floor.value("y").toDouble(), 0.0);
+        const QVariantMap pipe = f.plan.objectSnapInView("front", 1000, 5950, 100);
+        QVERIFY(std::abs(pipe.value("y").toDouble() - 6000) < 60);
+        const QString dim = f.plan.addShapeInView("front", "dimension", 1000, 0, 1000, 6000);
+        QCOMPARE(f.plan.selectionInfo().value("view").toString(), QString("front"));
+        QCOMPARE(f.plan.selectionInfo().value("length").toInt(), 6000);
+        QCOMPARE(f.plan.itemInView("front", 1000, 3000, 50), dim);
+        QVERIFY(f.plan.itemInView("side", 1000, 3000, 50) != dim);
+        QVERIFY(f.plan.itemAt(1000, 3000, 50) != dim);
+        // Moved in its view, not on the plan.
+        f.plan.nudgeSelectionInView("front", 500, 0);
+        QCOMPARE(f.plan.tapes().last().a, QPointF(1500, 0));
+        f.plan.nudgeSelection(1000, 1000);
+        QCOMPARE(f.plan.tapes().last().a, QPointF(1500, 0));
+        // A note drawn in a view, saved and read back with it.
+        f.plan.addShapeInView("sideLeft", "note", 0, 6000, 1500, 7500);
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.tapes().last().view, QString("sideLeft"));
+        QCOMPARE(again.tapes().last().a, QPointF(1500, 7500));
+        QCOMPARE(again.tapes()[again.tapes().size() - 2].view, QString("front"));
+        // Its text is where it can be grabbed in its view.
+        QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&scratch);
+        const QTransform t = PlanRenderer::transform(QRectF(0, 0, 800, 600), QPointF(0, 4000), 60);
+        QList<PlanRenderer::LabelBox> labels;
+        PlanRenderer::paintElevation(painter, f.plan, t, QRectF(0, 0, 800, 600), PlanStyle(), "sideLeft", {}, &labels);
+        QVERIFY(std::any_of(labels.cbegin(), labels.cend(), [&](const auto &l) {
+            return l.part == "note" && l.rect.contains(t.map(QPointF(1500, 7500)));
+        }));
     }
 
     void fixturesRiseAndShowTheirConnectors() {
@@ -2735,6 +2967,10 @@ private slots:
         // And it is still there for the next start.
         Backend next(new FakePicker, new Library(dir.path() + "/library"));
         QCOMPARE(next.recentFiles(), QStringList({dir.path() + "/a.rigplan"}));
+        // Offered at the start: the last one still there.
+        QCOMPARE(next.lastFile(), dir.path() + "/a.rigplan");
+        QFile::remove(dir.path() + "/a.rigplan");
+        QVERIFY(next.lastFile().isEmpty());
         backend.forgetRecentFiles();
     }
 
@@ -3243,6 +3479,38 @@ private slots:
             QCOMPARE(backend.plan()->reportColumns(), moved);
             backend.plan()->undo();
             QCOMPARE(backend.plan()->reportColumns(), was);
+            // On the plan's page: a double click in the drawing, then a drag, moves the drawing in its
+            // frame; the title block's inner edge dragged makes it smaller.
+            sheet->show("top");
+            QTest::qWait(100);
+            const QPointF inside(sheet->width() * 0.3, sheet->height() * 0.5);
+            QVERIFY(sheet->drawingAt(inside.x(), inside.y()));
+            const QPoint in = sheet->mapToScene(inside).toPoint();
+            QTest::mouseDClick(window, Qt::LeftButton, {}, in);
+            QTRY_VERIFY(window->property("sheetMoving").toBool());
+            QTest::mousePress(window, Qt::LeftButton, {}, in);
+            QTest::mouseMove(window, in + QPoint(10, 0));
+            QTest::mouseMove(window, in + QPoint(40, 0));
+            QTest::mouseRelease(window, Qt::LeftButton, {}, in + QPoint(40, 0));
+            QVERIFY(backend.plan()->hasSheetOffset());
+            QVERIFY(backend.plan()->sheetOffset().x() > 0); // the drawing went right
+            QTest::keyClick(window, Qt::Key_Escape);
+            QVERIFY(!window->property("sheetMoving").toBool());
+            backend.plan()->undo();
+            QVERIFY(!backend.plan()->hasSheetOffset());
+            {
+                double x = 0;
+                for (; x < sheet->width() && !sheet->blockEdgeAt(x, sheet->height() * 0.5); x += 1) {}
+                QVERIFY(x < sheet->width());
+                const QPoint edge = sheet->mapToScene(QPointF(x, sheet->height() * 0.5)).toPoint();
+                QTest::mousePress(window, Qt::LeftButton, {}, edge);
+                QTest::mouseMove(window, edge + QPoint(10, 0));
+                QTest::mouseMove(window, edge + QPoint(40, 0));
+                QTest::mouseRelease(window, Qt::LeftButton, {}, edge + QPoint(40, 0));
+                QVERIFY(backend.plan()->blockSize() < 0.95);
+                backend.plan()->undo();
+                QCOMPARE(backend.plan()->blockSize(), 1.0);
+            }
             // On the 3D page: another view, shown; taken away again.
             sheet->show("3d");
             auto *add = item(window->contentItem(), "sketchAdd");
@@ -3477,6 +3745,9 @@ private slots:
             if (count < 2)
                 QVERIFY(!plan->addFixture(plan->fixtures().first().type, plan->fixtures().first().mode, 0, -6000).isEmpty());
             {
+                // The clicks where they are, not held on the pipe's middle by the magnet.
+                QTest::keyClick(window, Qt::Key_M, Qt::ShiftModifier);
+                QVERIFY(!backend.magnet());
                 plan->select(plan->fixtures()[0].uuid);
                 plan->select(plan->fixtures()[1].uuid, true);
                 QTest::keyClick(window, Qt::Key_D, Qt::ShiftModifier);
@@ -3495,6 +3766,7 @@ private slots:
                 std::sort(xs.begin(), xs.end());
                 // (Over a pipe they hang on it: its line, to the micron.)
                 QVERIFY(std::abs(xs[0] - left.x()) < 1e-3 && std::abs(xs[1] - left.x() - 4000) < 1e-3);
+                backend.setMagnet(true);
                 plan->undo();
                 if (count < 2)
                     plan->undo();
