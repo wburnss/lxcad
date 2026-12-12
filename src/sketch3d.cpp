@@ -89,11 +89,12 @@ void Plan::sketchBounds(QVector3D *lo, QVector3D *hi, QList<QVector3D> *points) 
     lo->setZ(std::min(lo->z(), 0.0f));
 }
 
-void Plan::sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward) const {
+void Plan::sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward, int sketch) const {
     // Taken from the 3D view or moved on the preview, unless it looks straight up or down.
-    if (!m_sketchLook.isNull() && std::abs(m_sketchLook.z()) < 0.995f) {
-        *eye = m_sketchEye;
-        *forward = m_sketchLook;
+    const SketchView v = m_sketchViews.value(sketch);
+    if (!v.look.isNull() && std::abs(v.look.z()) < 0.995f) {
+        *eye = v.eye;
+        *forward = v.look;
         return;
     }
     // From the house, a little to its right and above, far enough back for it all to show.
@@ -123,10 +124,10 @@ void Plan::sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward) co
     *forward = f;
 }
 
-QVariantMap Plan::sketchCamera() const {
+QVariantMap Plan::sketchCamera(int sketch) const {
     const QSizeF paper = paperSize() - QSizeF(20, 20);
     QVector3D eye, forward;
-    sketchCameraFor(paper.width() / paper.height(), &eye, &forward);
+    sketchCameraFor(paper.width() / paper.height(), &eye, &forward, sketch);
     QVector3D lo, hi;
     sketchBounds(&lo, &hi);
     return {{QStringLiteral("eye"), eye}, {QStringLiteral("look"), forward}, {QStringLiteral("middle"), (lo + hi) / 2}};
@@ -136,11 +137,10 @@ void Plan::beginSketchMove() {
     checkpoint();
 }
 
-void Plan::moveSketchCamera(const QVector3D &eye, const QVector3D &look) {
-    if (look.length() < 1e-6f)
+void Plan::moveSketchCamera(const QVector3D &eye, const QVector3D &look, int sketch) {
+    if (look.length() < 1e-6f || sketch < 0 || sketch >= m_sketchViews.size())
         return;
-    m_sketchEye = eye;
-    m_sketchLook = look.normalized();
+    m_sketchViews[sketch] = {eye, look.normalized()};
     ++m_revision;
     emit changed();
 }
@@ -153,7 +153,7 @@ void Plan::endSketchMove() {
     commit();
 }
 
-void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, const QString &view, const QTransform &t) const {
+void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, const QString &view, const QTransform &t, int sketch) const {
     const bool ortho = view == QLatin1String("front") || view == QLatin1String("side");
     QList<Prim> prims;
     QList<QVector3D> all; // for the framing
@@ -471,7 +471,7 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, con
         forward = view == QLatin1String("front") ? QVector3D(0, 1, 0) : QVector3D(-1, 0, 0);
         eye = (lo + hi) / 2 - forward * 1e7f;
     } else {
-        sketchCameraFor(area.width() / std::max(1.0, area.height()), &eye, &forward);
+        sketchCameraFor(area.width() / std::max(1.0, area.height()), &eye, &forward, sketch);
     }
     const QVector3D right = QVector3D::crossProduct(forward, QVector3D(0, 0, 1)).normalized();
     const QVector3D upward = QVector3D::crossProduct(right, forward);
@@ -609,12 +609,12 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, con
     painter.restore();
 }
 
-void Plan::paintSketchPage(QPainter &painter, const QRectF &page, double dpmm) const {
+void Plan::paintSketchPage(QPainter &painter, const QRectF &page, double dpmm, int sketch) const {
     painter.save();
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(page);
-    paintSketch3d(painter, page, dpmm);
+    paintSketch3d(painter, page, dpmm, QStringLiteral("3d"), QTransform(), sketch);
     // The title in the bottom right corner.
     QFont font = painter.font();
     font.setPixelSize(int(5 * dpmm));
@@ -628,6 +628,6 @@ void Plan::paintSketchPage(QPainter &painter, const QRectF &page, double dpmm) c
     painter.setFont(font);
     painter.setPen(Qt::darkGray);
     painter.drawText(corner.adjusted(0, 0, 0, -6.5 * dpmm), Qt::AlignRight | Qt::AlignBottom,
-                     tr("3D view") + (m_venue.isEmpty() ? QString() : QStringLiteral(" · ") + m_venue));
+                     (m_sketchViews.size() > 1 ? tr("3D view %1").arg(sketch + 1) : tr("3D view")) + (m_venue.isEmpty() ? QString() : QStringLiteral(" · ") + m_venue));
     painter.restore();
 }

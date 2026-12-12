@@ -199,6 +199,16 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 10
 
+                // Picked with the pipes of one position (a group): its name.
+                InspectorField {
+                    objectName: "mixedPositionField"
+                    Layout.fillWidth: true
+                    visible: inspector.info.kind === "mixed" && inspector.info.position !== undefined
+                    label: qsTr("Position")
+                    value: inspector.asText(inspector.info.position)
+                    onCommitted: (t) => plan.setSelected("position", t)
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
@@ -733,6 +743,15 @@ Rectangle {
                     font.bold: true
                     font.pixelSize: 14
                 }
+                // Several pipes of one position (a group, a truss): its name.
+                InspectorField {
+                    objectName: "positionField"
+                    Layout.fillWidth: true
+                    visible: inspector.info.pipes > 1 && inspector.info.position !== undefined
+                    label: qsTr("Position")
+                    value: inspector.asText(inspector.info.position)
+                    onCommitted: (t) => plan.setSelected("position", t)
+                }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
@@ -802,9 +821,34 @@ Rectangle {
                     spacing: 10
                     InspectorField {
                         Layout.fillWidth: true
-                        label: qsTr("Name")
+                        label: inspector.info.structureSize > 1 && inspector.info.ownName !== true ? qsTr("Position") : qsTr("Name")
                         value: inspector.asText(inspector.info.name)
                         onCommitted: (t) => plan.setSelected("name", t)
+                    }
+                    // Part of a structure (truss pieces that meet, or grouped): one
+                    // position, one name; or this piece named on its own.
+                    Label {
+                        Layout.fillWidth: true
+                        visible: inspector.info.structureSize > 1 && inspector.info.ownName !== true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                        color: win.muted
+                        text: qsTr("One position with the %Ln other pieces of its structure: renaming it renames them all", "",
+                                   (inspector.info.structureSize || 1) - 1)
+                    }
+                    CheckBox {
+                        objectName: "ownName"
+                        visible: inspector.info.ownName === true || inspector.info.structureSize > 1
+                        text: inspector.info.ownName === true && inspector.info.structureName
+                              ? qsTr("Named on its own, apart from %1").arg(inspector.info.structureName)
+                              : qsTr("Name this piece on its own")
+                        font.pixelSize: 12
+                        focusPolicy: Qt.NoFocus
+                        checked: inspector.info.ownName === true
+                        onToggled: {
+                            plan.setSelected("ownName", checked)
+                            checked = Qt.binding(() => inspector.info.ownName === true)
+                        }
                     }
                     Label {
                         visible: inspector.info.stand === true

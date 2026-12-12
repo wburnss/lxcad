@@ -541,5 +541,25 @@ Item {
                 backend.say(qsTr("The PDF's 3D page now looks from this view"))
             }
         }
+        Button {
+            objectName: "sketchAddCamera"
+            text: qsTr("Add to the PDF")
+            flat: true
+            focusPolicy: Qt.NoFocus
+            font.pixelSize: 12
+            implicitHeight: 32
+            topInset: 0
+            bottomInset: 0
+            Style.Material.roundedScale: theme.radius
+            Style.Material.foreground: theme.foreground
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Another 3D page in the PDF, looking from here")
+            ToolTip.delay: 600
+            onClicked: {
+                const at = camera.scenePosition, f = camera.forward
+                plan.addSketchView(Qt.vector3d(at.x * 10, -at.z * 10, at.y * 10), Qt.vector3d(f.x, -f.z, f.y))
+                backend.say(qsTr("The PDF has a 3D page more, from this view"))
+            }
+        }
     }
 }

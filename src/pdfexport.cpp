@@ -223,6 +223,38 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
 namespace {
 // The report's rows, in paper millimetres.
 constexpr double kReportTop = 24, kReportRow = 5.2, kReportBottom = 8;
+// A type that runs onto the next page starts on this one when this many of its lines fit.
+constexpr int kReportRunOn = 4;
+
+int reportRows(double pageHeightMm) {
+    return std::max(1, int((pageHeightMm - kReportTop - kReportBottom) / kReportRow));
+}
+
+struct ReportColumn { QString key; QString title; double share; Qt::Alignment align; };
+
+// The columns chosen, in their order, their shares made to fill the width.
+QList<ReportColumn> reportColumnsOf(const QStringList &keys) {
+    const QList<ReportColumn> every = {
+        {QStringLiteral("id"), Plan::tr("ID"), 0.06, Qt::AlignRight}, {QStringLiteral("type"), Plan::tr("Type"), 0.31, Qt::AlignLeft},
+        {QStringLiteral("mode"), Plan::tr("Mode"), 0.22, Qt::AlignLeft}, {QStringLiteral("channels"), Plan::tr("Ch."), 0.06, Qt::AlignRight},
+        {QStringLiteral("patch"), Plan::tr("Patch"), 0.08, Qt::AlignRight}, {QStringLiteral("x"), Plan::tr("X"), 0.09, Qt::AlignRight},
+        {QStringLiteral("y"), Plan::tr("Y"), 0.09, Qt::AlignRight}, {QStringLiteral("z"), Plan::tr("Z"), 0.09, Qt::AlignRight},
+        {QStringLiteral("layer"), Plan::tr("Layer"), 0.14, Qt::AlignLeft}, {QStringLiteral("pipe"), Plan::tr("Pipe"), 0.14, Qt::AlignLeft},
+        {QStringLiteral("gel"), Plan::tr("Gel"), 0.08, Qt::AlignLeft}, {QStringLiteral("purpose"), Plan::tr("Purpose"), 0.16, Qt::AlignLeft},
+        {QStringLiteral("power"), Plan::tr("Power"), 0.08, Qt::AlignRight}, {QStringLiteral("weight"), Plan::tr("Weight"), 0.08, Qt::AlignRight},
+    };
+    QList<ReportColumn> columns;
+    double total = 0;
+    for (const QString &key : keys)
+        for (const ReportColumn &c : every)
+            if (c.key == key) {
+                columns.append(c);
+                total += c.share;
+            }
+    for (ReportColumn &c : columns)
+        c.share /= total;
+    return columns;
+}
 } // namespace
 
 QList<const Fixture *> Plan::reportFixtures() const {
@@ -239,21 +271,75 @@ QList<const Fixture *> Plan::reportFixtures() const {
             return a->pipe < b->pipe;
         return a->pos.x() < b->pos.x();
     });
+    // Then each type together, where its first one comes.
+    QHash<QString, int> first;
+    for (int i = 0; i < out.size(); ++i)
+        first.insert(out[i]->type, std::min(first.value(out[i]->type, i), i));
+    std::stable_sort(out.begin(), out.end(),
+                     [&](const Fixture *a, const Fixture *b) { return first.value(a->type) < first.value(b->type); });
     return out;
 }
 
+QList<QList<int>> Plan::layoutBlocks(const QList<int> &sizes, int rows) {
+    QList<QList<int>> pages;
+    if (sizes.isEmpty())
+        return pages;
+    rows = std::max(1, rows);
+    pages.append(QList<int>());
+    int next = 0;
+    for (const int n : sizes) {
+        const int used = int(pages.last().size());
+        const int room = rows - used - (used > 0 ? 1 : 0);
+        // On a new page when it doesn't fit here but would there, or when too
+        // little of one that takes more than a page would be here.
+        if (used > 0 && n > room && (n <= rows || room < kReportRunOn))
+            pages.append(QList<int>());
+        else if (used > 0)
+            pages.last().append(-1);
+        for (int i = 0; i < n; ++i) {
+            if (pages.last().size() >= rows)
+                pages.append(QList<int>());
+            pages.last().append(next++);
+        }
+    }
+    return pages;
+}
+
+QList<QList<int>> Plan::reportLayout(double pageHeightMm) const {
+    const QList<const Fixture *> fixtures = reportFixtures();
+    QList<int> sizes;
+    for (int i = 0; i < fixtures.size(); ++i)
+        if (i == 0 || fixtures[i]->type != fixtures[i - 1]->type)
+            sizes.append(1);
+        else
+            ++sizes.last();
+    return layoutBlocks(sizes, reportRows(pageHeightMm));
+}
+
 int Plan::reportPageCount() const {
-    const QSizeF paper = paperSize();
-    const int rows = std::max(1, int((paper.height() - 20 - kReportTop - kReportBottom) / kReportRow));
-    const int n = int(reportFixtures().size());
-    return n == 0 ? 0 : (n + rows - 1) / rows;
+    return int(reportLayout(paperSize().height() - 20).size());
+}
+
+QList<Plan::ReportColumnEdge> Plan::reportColumnEdges(double width) const {
+    QList<ReportColumnEdge> out;
+    double x = 0;
+    for (const ReportColumn &c : reportColumnsOf(m_reportColumns)) {
+        out.append({c.key, x, x + c.share * width});
+        x += c.share * width;
+    }
+    return out;
+}
+
+QPair<double, double> Plan::reportHeading(double top, double dpmm) {
+    return {top + (kReportTop - kReportRow) * dpmm, top + kReportTop * dpmm};
 }
 
 void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const {
     painter.save();
     const QList<const Fixture *> fixtures = reportFixtures();
-    const int rows = std::max(1, int((page.height() / dpmm - kReportTop - kReportBottom) / kReportRow));
-    const int pages = std::max(1, int((fixtures.size() + rows - 1) / rows));
+    const QList<QList<int>> layout = reportLayout(page.height() / dpmm);
+    const int pages = std::max(1, int(layout.size()));
+    const QList<int> lines = layout.value(index);
 
     auto font = [&](double sizeMm, bool bold) {
         QFont f = painter.font();
@@ -277,29 +363,9 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
                      tr("%Ln fixtures", "", int(fixtures.size())) + QStringLiteral(" · ")
                          + QLocale().toString(QDate::currentDate(), QLocale::ShortFormat));
 
-    // The columns, as shares of the width.
-    // Those chosen, their shares made to fill the width.
-    struct Column { QString key; QString title; double share; Qt::Alignment align; };
-    const QList<Column> every = {
-        {QStringLiteral("id"), tr("ID"), 0.06, Qt::AlignRight}, {QStringLiteral("type"), tr("Type"), 0.31, Qt::AlignLeft},
-        {QStringLiteral("mode"), tr("Mode"), 0.22, Qt::AlignLeft}, {QStringLiteral("channels"), tr("Ch."), 0.06, Qt::AlignRight},
-        {QStringLiteral("patch"), tr("Patch"), 0.08, Qt::AlignRight}, {QStringLiteral("x"), tr("X"), 0.09, Qt::AlignRight},
-        {QStringLiteral("y"), tr("Y"), 0.09, Qt::AlignRight}, {QStringLiteral("z"), tr("Z"), 0.09, Qt::AlignRight},
-        {QStringLiteral("layer"), tr("Layer"), 0.14, Qt::AlignLeft}, {QStringLiteral("pipe"), tr("Pipe"), 0.14, Qt::AlignLeft},
-        {QStringLiteral("gel"), tr("Gel"), 0.08, Qt::AlignLeft}, {QStringLiteral("purpose"), tr("Purpose"), 0.16, Qt::AlignLeft},
-        {QStringLiteral("power"), tr("Power"), 0.08, Qt::AlignRight}, {QStringLiteral("weight"), tr("Weight"), 0.08, Qt::AlignRight},
-    };
-    QList<Column> columns;
-    double total = 0;
-    for (const Column &c : every)
-        if (m_reportColumns.contains(c.key)) {
-            columns.append(c);
-            total += c.share;
-        }
-    for (Column &c : columns)
-        c.share /= total;
+    const QList<ReportColumn> columns = reportColumnsOf(m_reportColumns);
     const double pad = 1.2 * dpmm;
-    double top = page.top() + kReportTop * dpmm - kReportRow * dpmm;
+    double top = reportHeading(page.top(), dpmm).first;
     const double row = kReportRow * dpmm;
     auto cells = [&](const QStringList &texts, double y, const QFont &f, const QColor &color) {
         painter.setFont(f);
@@ -314,7 +380,7 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
         }
     };
     QStringList titles;
-    for (const Column &c : columns)
+    for (const ReportColumn &c : columns)
         titles.append(c.title);
     cells(titles, top, font(3, true), Qt::black);
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
@@ -324,11 +390,17 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
     const QLocale locale;
     // Never "-0.00".
     const auto metres = [&](double mm) { return locale.toString(std::abs(mm) < 5 ? 0.0 : mm / 1000.0, 'f', 2); };
-    for (int i = index * rows; i < std::min(int(fixtures.size()), (index + 1) * rows); ++i) {
-        const Fixture &f = *fixtures[i];
-        const int line = i - index * rows;
+    const QHash<QString, int> heads = structureHeads();
+    // Shaded every other line of a type, its first one plain.
+    int stripe = 0;
+    for (int line = 0; line < lines.size(); ++line) {
+        if (lines[line] < 0) {
+            stripe = 0;
+            continue;
+        }
+        const Fixture &f = *fixtures[lines[line]];
         const double y = top + line * row;
-        if (line % 2 == 1) {
+        if (stripe++ % 2 == 1) {
             painter.setPen(Qt::NoPen);
             painter.setBrush(QColor(244, 244, 244));
             painter.drawRect(QRectF(page.left(), y, page.width(), row));
@@ -359,10 +431,8 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
                 return l ? l->name : QString();
             }
             if (key == QLatin1String("pipe")) {
-                for (const Pipe &p : m_pipes)
-                    if (p.uuid == f.pipe)
-                        return p.name;
-                return QString();
+                const auto it = heads.constFind(f.pipe);
+                return it != heads.cend() ? m_pipes[*it].name : QString();
             }
             if (key == QLatin1String("gel"))
                 return f.gel;
@@ -375,7 +445,7 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
             return QString();
         };
         QStringList texts;
-        for (const Column &c : columns)
+        for (const ReportColumn &c : columns)
             texts.append(text(c.key));
         cells(texts, y, font(2.9, false), Qt::black);
         // The ID in bold, colored as on the plan.
@@ -387,10 +457,172 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
         }
     }
     painter.setPen(QPen(Qt::black, 0.2 * dpmm));
-    const int shown = std::max(0, std::min(int(fixtures.size()) - index * rows, rows));
+    const int shown = int(lines.size());
     painter.drawLine(QPointF(page.left(), top + shown * row), QPointF(page.right(), top + shown * row));
     painter.setFont(font(2.6, false));
     painter.setPen(Qt::gray);
+    painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
+                     QStringLiteral("Rig Plan"));
+    painter.restore();
+}
+
+namespace {
+QString kilos(double kg) {
+    return QStringLiteral("%1 kg").arg(QLocale().toString(kg, 'f', 1));
+}
+} // namespace
+
+QList<QList<Plan::PositionLine>> Plan::positionBlocks() const {
+    QList<QList<PositionLine>> blocks;
+    const QList<Position> all = positions();
+    double flownFixtures = 0, flownStructure = 0;
+    bool flownUnknown = false;
+    // Totals left short by something without a weight are starred.
+    const auto total = [](double kg, bool unknown) {
+        return unknown && kg <= 0 ? QStringLiteral("?") : kilos(kg) + (unknown ? QStringLiteral(" *") : QString());
+    };
+    for (const Position &p : all) {
+        QList<PositionLine> lines;
+        const bool fixturesUnknown = std::any_of(p.fixtures.cbegin(), p.fixtures.cend(), [](const PositionItem &i) { return i.each < 0; });
+        const bool structureUnknown = std::any_of(p.structure.cbegin(), p.structure.cend(), [](const PositionItem &i) { return i.each < 0; });
+        lines.append({PositionLine::Heading,
+                      {p.trim.isEmpty() ? p.name : p.name + QStringLiteral("  ·  ") + p.trim, QString(), QString(),
+                       p.fixtures.isEmpty() ? QString() : total(p.fixtureWeight, fixturesUnknown),
+                       p.structure.isEmpty() ? QString() : total(p.structureWeight, structureUnknown),
+                       total(p.fixtureWeight + p.structureWeight, p.unknown)}});
+        for (const PositionItem &i : p.fixtures)
+            lines.append({PositionLine::Item,
+                          {i.label, QString::number(i.count), i.each < 0 ? QStringLiteral("?") : kilos(i.each),
+                           i.each < 0 ? QStringLiteral("?") : kilos(i.each * i.count), QString(), QString()}});
+        for (const PositionItem &i : p.structure)
+            lines.append({PositionLine::Item,
+                          {i.label, QString::number(i.count), i.each < 0 ? QStringLiteral("?") : kilos(i.each), QString(),
+                           i.each < 0 ? QStringLiteral("?") : kilos(i.each * i.count), QString()}});
+        blocks.append(lines);
+        if (!p.floor) {
+            flownFixtures += p.fixtureWeight;
+            flownStructure += p.structureWeight;
+            flownUnknown = flownUnknown || p.unknown;
+        }
+    }
+    if (all.isEmpty())
+        return blocks;
+    // What hangs, and with the floor.
+    QList<PositionLine> totals;
+    double fixtures = 0, structure = 0;
+    bool unknown = false;
+    for (const Position &p : all) {
+        fixtures += p.fixtureWeight;
+        structure += p.structureWeight;
+        unknown = unknown || p.unknown;
+    }
+    totals.append({PositionLine::Total,
+                   {tr("Flown"), QString(), QString(), total(flownFixtures, flownUnknown), total(flownStructure, flownUnknown),
+                    total(flownFixtures + flownStructure, flownUnknown)}});
+    if (all.last().floor)
+        totals.append({PositionLine::Total,
+                       {tr("With the floor"), QString(), QString(), total(fixtures, unknown), total(structure, unknown),
+                        total(fixtures + structure, unknown)}});
+    blocks.append(totals);
+    return blocks;
+}
+
+int Plan::positionReportPageCount() const {
+    QList<int> sizes;
+    for (const QList<PositionLine> &b : positionBlocks())
+        sizes.append(int(b.size()));
+    return int(layoutBlocks(sizes, reportRows(paperSize().height() - 20)).size());
+}
+
+void Plan::paintPositionReport(QPainter &painter, const QRectF &page, double dpmm, int index) const {
+    painter.save();
+    const QList<QList<PositionLine>> blocks = positionBlocks();
+    QList<PositionLine> flat;
+    QList<int> sizes;
+    for (const QList<PositionLine> &b : blocks) {
+        flat.append(b);
+        sizes.append(int(b.size()));
+    }
+    const QList<QList<int>> layout = layoutBlocks(sizes, reportRows(page.height() / dpmm));
+    const int pages = std::max(1, int(layout.size()));
+    const QList<int> lines = layout.value(index);
+    bool unknown = false;
+    for (const PositionLine &l : std::as_const(flat))
+        unknown = unknown || l.texts.join(QString()).contains(QLatin1Char('?'));
+
+    auto font = [&](double sizeMm, bool bold) {
+        QFont f = painter.font();
+        f.setPixelSize(int(sizeMm * dpmm));
+        f.setBold(bold);
+        return f;
+    };
+    // The heading: the plan's title, what this is, the page.
+    painter.setPen(Qt::black);
+    painter.setFont(font(6, true));
+    painter.drawText(QRectF(page.left(), page.top(), page.width(), 9 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
+                     m_title.isEmpty() ? displayName() : m_title);
+    painter.setFont(font(4.2, false));
+    painter.drawText(QRectF(page.left(), page.top() + 9 * dpmm, page.width(), 6 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
+                     tr("Weight by position") + (m_venue.isEmpty() ? QString() : QStringLiteral(" · ") + m_venue));
+    painter.setFont(font(3, false));
+    painter.setPen(Qt::darkGray);
+    painter.drawText(QRectF(page.left(), page.top(), page.width(), 9 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
+                     tr("Page %1 of %2").arg(index + 1).arg(pages));
+    painter.drawText(QRectF(page.left(), page.top() + 9 * dpmm, page.width(), 6 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
+                     QLocale().toString(QDate::currentDate(), QLocale::ShortFormat));
+
+    const QList<ReportColumn> columns = {
+        {QString(), tr("Position"), 0.42, Qt::AlignLeft}, {QString(), tr("Qty"), 0.07, Qt::AlignRight},
+        {QString(), tr("Each"), 0.11, Qt::AlignRight},    {QString(), tr("Fixtures"), 0.13, Qt::AlignRight},
+        {QString(), tr("Structure"), 0.13, Qt::AlignRight}, {QString(), tr("Total"), 0.14, Qt::AlignRight},
+    };
+    const double pad = 1.2 * dpmm;
+    const double row = kReportRow * dpmm;
+    double top = reportHeading(page.top(), dpmm).first;
+    auto cells = [&](const QStringList &texts, double y, const QFont &f, double indent) {
+        painter.setFont(f);
+        painter.setPen(Qt::black);
+        double x = page.left();
+        for (int i = 0; i < columns.size(); ++i) {
+            const double w = columns[i].share * page.width();
+            const QRectF r(x + pad + (i == 0 ? indent : 0), y, w - 2 * pad - (i == 0 ? indent : 0), row);
+            painter.drawText(r, columns[i].align | Qt::AlignVCenter, QFontMetricsF(f).elidedText(texts.value(i), Qt::ElideRight, r.width()));
+            x += w;
+        }
+    };
+    QStringList titles;
+    for (const ReportColumn &c : columns)
+        titles.append(c.title);
+    cells(titles, top, font(3, true), 0);
+    painter.setPen(QPen(Qt::black, 0.3 * dpmm));
+    painter.drawLine(QPointF(page.left(), top + row), QPointF(page.right(), top + row));
+    top += row;
+
+    for (int line = 0; line < lines.size(); ++line) {
+        if (lines[line] < 0)
+            continue;
+        const PositionLine &l = flat[lines[line]];
+        const double y = top + line * row;
+        if (l.kind == PositionLine::Heading) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(236, 236, 236));
+            painter.drawRect(QRectF(page.left(), y, page.width(), row));
+            cells(l.texts, y, font(3, true), 0);
+        } else if (l.kind == PositionLine::Total) {
+            painter.setPen(QPen(Qt::black, 0.2 * dpmm));
+            painter.drawLine(QPointF(page.left(), y), QPointF(page.right(), y));
+            cells(l.texts, y, font(3.1, true), 0);
+        } else {
+            cells(l.texts, y, font(2.9, false), 4 * dpmm);
+        }
+    }
+    painter.setPen(QPen(Qt::black, 0.2 * dpmm));
+    painter.drawLine(QPointF(page.left(), top + lines.size() * row), QPointF(page.right(), top + lines.size() * row));
+    painter.setFont(font(2.6, false));
+    painter.setPen(Qt::gray);
+    if (unknown)
+        painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width() * 0.8, 5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
+                         tr("? no weight in its GDTF file or the truss catalogue · * a total without it"));
     painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
                      QStringLiteral("Rig Plan"));
     painter.restore();
@@ -414,11 +646,11 @@ bool Plan::exportPdf(const QString &path) {
         const QRectF page(0, 0, pdf.width(), pdf.height());
         // The pages chosen, in order, the report on as many as it takes.
         const QStringList pages = sheetPageList();
-        int report = 0;
+        QHash<QString, int> report; // each kind's pages so far
         for (int i = 0; i < pages.size(); ++i) {
             if (i > 0)
                 pdf.newPage();
-            paintSheetPage(painter, page, dpmm, pages[i], pages[i] == QLatin1String("report") ? report++ : 0);
+            paintSheetPage(painter, page, dpmm, pages[i], report[pages[i]]++);
         }
     }
     buffer.close();

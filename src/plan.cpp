@@ -1,5 +1,7 @@
 #include "plan.h"
 
+#include <QRegularExpression>
+
 #include <limits>
 
 #include <QClipboard>
@@ -89,6 +91,8 @@ QJsonObject pipeToJson(const Pipe &p) {
         o.insert(QStringLiteral("group"), p.group);
     if (p.labelHidden)
         o.insert(QStringLiteral("labelHidden"), true);
+    if (p.ownName)
+        o.insert(QStringLiteral("ownName"), true);
     putPoint(o, "labelOffset", p.labelOffset);
     putPoint(o, "sheetLabelOffset", p.sheetLabelOffset);
     putOffsets(o, p.viewOffsets);
@@ -217,6 +221,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.layer = o.value(QStringLiteral("layer")).toString();
     p.group = o.value(QStringLiteral("group")).toString();
     p.labelHidden = o.value(QStringLiteral("labelHidden")).toBool();
+    p.ownName = o.value(QStringLiteral("ownName")).toBool();
     p.labelOffset = getPoint(o, "labelOffset");
     p.sheetLabelOffset = getPoint(o, "sheetLabelOffset");
     p.viewOffsets = getOffsets(o);
@@ -537,13 +542,17 @@ QJsonValue blockJson(const QHash<QString, QPointF> &places, const QString &view)
     return QJsonArray{p.x(), p.y()};
 }
 
+QJsonValue sketchJson(const Plan::SketchView &v) {
+    return v.look.isNull() ? QJsonValue() : QJsonValue(QJsonArray{v.eye.x(), v.eye.y(), v.eye.z(), v.look.x(), v.look.y(), v.look.z()});
+}
+
 QJsonValue rectJson(const QRectF &r) {
     return QJsonArray{r.x(), r.y(), r.width(), r.height()};
 }
 
 const QStringList &sheetKinds() {
     static const QStringList kinds{QStringLiteral("top"), QStringLiteral("front"), QStringLiteral("side"), QStringLiteral("3d"),
-                                   QStringLiteral("report")};
+                                   QStringLiteral("report"), QStringLiteral("positions")};
     return kinds;
 }
 } // namespace
@@ -588,47 +597,144 @@ void Plan::setReportColumn(const QString &key, bool on) {
     if (!reportKeys().contains(key) || m_reportColumns.contains(key) == on || (!on && m_reportColumns.size() == 1))
         return;
     checkpoint();
-    QStringList columns;
-    for (const QString &k : reportKeys())
-        if (k == key ? on : m_reportColumns.contains(k))
-            columns.append(k);
-    m_reportColumns = columns;
+    if (!on) {
+        m_reportColumns.removeAll(key);
+    } else {
+        // After the nearest one before it in the list of them all that is shown.
+        int at = 0;
+        const qsizetype own = reportKeys().indexOf(key);
+        for (qsizetype i = own - 1; i >= 0; --i)
+            if (const qsizetype j = m_reportColumns.indexOf(reportKeys()[i]); j >= 0) {
+                at = int(j) + 1;
+                break;
+            }
+        m_reportColumns.insert(at, key);
+    }
+    commit();
+}
+
+void Plan::moveReportColumn(const QString &key, int slot) {
+    const int from = int(m_reportColumns.indexOf(key));
+    slot = std::clamp(slot, 0, int(m_reportColumns.size()));
+    const int to = slot > from ? slot - 1 : slot;
+    if (from < 0 || to == from)
+        return;
+    checkpoint();
+    m_reportColumns.move(from, to);
     commit();
 }
 
 void Plan::setSheetPage(const QString &kind, bool on) {
-    if (!sheetKinds().contains(kind) || m_sheetPages.contains(kind) == on || (!on && m_sheetPages.size() == 1))
+    if (!sheetKinds().contains(kind) || m_sheetPages.contains(kind) == on)
+        return;
+    // The last kind stays: a PDF has a page.
+    if (!on && m_sheetPages.size() == m_sheetPages.count(kind))
         return;
     checkpoint();
-    QStringList pages;
-    for (const QString &k : sheetKinds())
-        if (k == kind ? on : m_sheetPages.contains(k))
-            pages.append(k);
-    m_sheetPages = pages;
+    if (on)
+        insertSheetKind(kind);
+    else
+        m_sheetPages.removeAll(kind);
     commit();
+}
+
+void Plan::insertSheetKind(const QString &kind) {
+    // After the nearest one before it, in the order of them all, that is there.
+    int at = 0;
+    for (qsizetype i = sheetKinds().indexOf(kind) - 1; i >= 0; --i)
+        if (const qsizetype j = m_sheetPages.lastIndexOf(sheetKinds()[i]); j >= 0) {
+            at = int(j) + 1;
+            break;
+        }
+    m_sheetPages.insert(at, kind);
+    fitSketchPages();
+}
+
+void Plan::fitSketchPages() {
+    // Each "3d" is one 3D view, in their order: one for each, those missing
+    // after the last, when the 3D views are in at all. Any other kind once.
+    const int views = int(m_sketchViews.size());
+    int seen = 0, last = -1;
+    QStringList pages;
+    for (const QString &k : std::as_const(m_sheetPages)) {
+        const bool sketch = k == QLatin1String("3d");
+        if (!sheetKinds().contains(k) || (sketch ? seen >= views : pages.contains(k)))
+            continue;
+        pages.append(k);
+        if (sketch) {
+            ++seen;
+            last = int(pages.size()) - 1;
+        }
+    }
+    for (; seen > 0 && seen < views; ++seen)
+        pages.insert(++last, QStringLiteral("3d"));
+    m_sheetPages = pages;
+}
+
+QList<int> Plan::sheetPageUnits() const {
+    QList<int> out;
+    for (int u = 0; u < m_sheetPages.size(); ++u) {
+        const QString &kind = m_sheetPages[u];
+        const int n = kind == QLatin1String("report") ? reportPageCount()
+                      : kind == QLatin1String("positions") ? positionReportPageCount() : 1;
+        for (int i = 0; i < n; ++i)
+            out.append(u);
+    }
+    return out;
 }
 
 QStringList Plan::sheetPageList() const {
     QStringList out;
-    for (const QString &kind : m_sheetPages) {
-        if (kind == QLatin1String("report")) {
-            for (int i = 0, n = reportPageCount(); i < n; ++i)
-                out.append(kind);
-        } else {
-            out.append(kind);
-        }
-    }
+    for (const int u : sheetPageUnits())
+        out.append(m_sheetPages[u]);
     // Only the report, and no fixture in it: the plan, so there is a page.
     if (out.isEmpty())
         out.append(QStringLiteral("top"));
     return out;
 }
 
+void Plan::moveSheetPage(int from, int onto) {
+    const QList<int> units = sheetPageUnits();
+    if (from < 0 || from >= units.size() || units.isEmpty())
+        return;
+    // It takes the place of the page it is dropped on (a report's, the whole
+    // report's): after it going on, before it going back; past the last, last.
+    const int u = units[from];
+    const int target = units[std::clamp(onto, 0, int(units.size()) - 1)];
+    if (target == u)
+        return;
+    const int slot = target > u ? target + 1 : target;
+    checkpoint();
+    const bool sketch = m_sheetPages[u] == QLatin1String("3d");
+    const int was = int(m_sheetPages.mid(0, u).count(QStringLiteral("3d")));
+    const int at = slot > u ? slot - 1 : slot;
+    m_sheetPages.move(u, at);
+    // The 3D views go in the order of their pages.
+    if (sketch)
+        m_sketchViews.move(was, int(m_sheetPages.mid(0, at).count(QStringLiteral("3d"))));
+    commit();
+}
+
+void Plan::removeSheetPage(int page) {
+    const QList<int> units = sheetPageUnits();
+    if (page < 0 || page >= units.size() || m_sheetPages.size() <= 1)
+        return;
+    checkpoint();
+    const int u = units[page];
+    // A 3D view goes with its page, the last one staying for when they are back.
+    if (m_sheetPages[u] == QLatin1String("3d") && m_sketchViews.size() > 1)
+        m_sketchViews.removeAt(m_sheetPages.mid(0, u).count(QStringLiteral("3d")));
+    m_sheetPages.removeAt(u);
+    commit();
+}
+
 void Plan::paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int report) const {
     if (kind == QLatin1String("3d"))
-        paintSketchPage(painter, page, dpmm);
+        paintSketchPage(painter, page, dpmm, report);
     else if (kind == QLatin1String("report"))
         paintReport(painter, page, dpmm, report);
+    else if (kind == QLatin1String("positions"))
+        paintPositionReport(painter, page, dpmm, report);
     else
         paintSheet(painter, page, dpmm, nullptr, kind);
 }
@@ -651,13 +757,43 @@ void Plan::endBlockMove() {
     commit();
 }
 
-void Plan::setSketchCamera(const QVector3D &eye, const QVector3D &look) {
+void Plan::setSketchCamera(const QVector3D &eye, const QVector3D &look, int sketch) {
     const QVector3D l = look.length() > 1e-6f ? look.normalized() : QVector3D();
-    if (eye == m_sketchEye && l == m_sketchLook)
+    if (sketch < 0 || sketch >= m_sketchViews.size())
+        return;
+    const SketchView v{l.isNull() ? QVector3D() : eye, l};
+    if (v.eye == m_sketchViews[sketch].eye && v.look == m_sketchViews[sketch].look)
         return;
     checkpoint();
-    m_sketchEye = l.isNull() ? QVector3D() : eye;
-    m_sketchLook = l;
+    m_sketchViews[sketch] = v;
+    commit();
+}
+
+int Plan::addSketchView(const QVector3D &eye, const QVector3D &look) {
+    checkpoint();
+    const QVector3D l = look.length() > 1e-6f ? look.normalized() : QVector3D();
+    m_sketchViews.append({l.isNull() ? QVector3D() : eye, l});
+    // Its page after the other 3D ones; the 3D views in the PDF again if they were not.
+    if (m_sheetPages.contains(QStringLiteral("3d")))
+        fitSketchPages();
+    else
+        insertSheetKind(QStringLiteral("3d"));
+    commit();
+    return int(m_sketchViews.size()) - 1;
+}
+
+void Plan::removeSketchView(int sketch) {
+    if (m_sketchViews.size() <= 1 || sketch < 0 || sketch >= m_sketchViews.size())
+        return;
+    checkpoint();
+    m_sketchViews.removeAt(sketch);
+    // Its page with it.
+    int seen = 0;
+    for (int i = 0; i < m_sheetPages.size(); ++i)
+        if (m_sheetPages[i] == QLatin1String("3d") && seen++ == sketch) {
+            m_sheetPages.removeAt(i);
+            break;
+        }
     commit();
 }
 
@@ -711,8 +847,9 @@ void Plan::setOrigin(double x, double y) {
         it.value().translate(it.key() == QLatin1String("top") ? d
                              : it.key() == QLatin1String("front") ? QPointF(d.x(), 0)
                                                                   : QPointF(d.y(), 0));
-    if (!m_sketchLook.isNull())
-        m_sketchEye += QVector3D(float(d.x()), float(d.y()), 0);
+    for (SketchView &v : m_sketchViews)
+        if (!v.look.isNull())
+            v.eye += QVector3D(float(d.x()), float(d.y()), 0);
     commit();
 }
 
@@ -2183,6 +2320,65 @@ void Plan::applyTurn(double degrees, const QString &view) {
     }
 }
 
+QVariantMap Plan::readPatch(const QString &text, int universe) {
+    const QString t = text.trimmed();
+    if (t.isEmpty() || t == QLatin1String("0") || t == QLatin1String("-") || t == QStringLiteral("—"))
+        return {{QStringLiteral("universe"), std::max(1, universe)}, {QStringLiteral("address"), 0}};
+    static const QRegularExpression split(QStringLiteral("^(\\d+)\\s*[./:]\\s*(\\d+)$"));
+    static const QRegularExpression whole(QStringLiteral("^\\d+$"));
+    int u = 0, a = 0;
+    if (const QRegularExpressionMatch m = split.match(t); m.hasMatch()) {
+        u = m.captured(1).toInt();
+        a = m.captured(2).toInt();
+    } else if (whole.match(t).hasMatch()) {
+        const int n = t.toInt();
+        if (n <= 512) {
+            u = std::max(1, universe);
+            a = n;
+        } else {
+            u = (n - 1) / 512 + 1;
+            a = (n - 1) % 512 + 1;
+        }
+    }
+    if (u < 1 || u > 63999 || a < 1 || a > 512)
+        return {};
+    return {{QStringLiteral("universe"), u}, {QStringLiteral("address"), a}};
+}
+
+bool Plan::setFixtureValue(const QString &uuid, const QString &key, const QString &text) {
+    Fixture *f = fixture(uuid);
+    if (!f)
+        return false;
+    checkpoint();
+    const QByteArray before = m_undo.last();
+    bool ok = true;
+    if (key == QLatin1String("patch")) {
+        const QVariantMap p = readPatch(text, f->universe);
+        ok = !p.isEmpty();
+        if (ok) {
+            f->universe = p.value(QStringLiteral("universe")).toInt();
+            f->address = p.value(QStringLiteral("address")).toInt();
+        }
+    } else if (key == QLatin1String("fixtureId") || key == QLatin1String("unit")) {
+        const int n = text.trimmed().isEmpty() ? 0 : text.trimmed().toInt(&ok);
+        ok = ok && n >= 0;
+        if (ok)
+            (key == QLatin1String("unit") ? f->unit : f->fixtureId) = n;
+    } else if (key == QLatin1String("name")) {
+        f->name = text.trimmed();
+    } else if (key == QLatin1String("gel")) {
+        f->gel = text.trimmed();
+    } else {
+        ok = false;
+    }
+    if (!ok || QJsonDocument(toJson()).toJson(QJsonDocument::Compact) == before) {
+        m_undo.removeLast();
+        return ok;
+    }
+    commit();
+    return true;
+}
+
 void Plan::setSelected(const QString &key, const QVariant &value) {
     if (m_selection.isEmpty())
         return;
@@ -2292,11 +2488,27 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             }
         }
     }
+    // A pipe of a structure renames the structure (its head), unless named on its own.
+    // "position" renames the pipes' positions only, whatever else is picked with them.
+    const bool renaming = key == QLatin1String("name") || key == QLatin1String("position");
+    const QHash<QString, int> heads = renaming || key == QLatin1String("ownName") ? structureHeads() : QHash<QString, int>();
     for (Pipe &p : m_pipes) {
         if (!m_selection.contains(p.uuid))
             continue;
-        if (key == QLatin1String("name")) {
-            p.name = value.toString();
+        if (renaming || (key == QLatin1String("ownName") && value.toBool() && !p.ownName)) {
+            // Every piece of the structure keeps its name, so whichever names it next has it.
+            const int head = heads.value(p.uuid, int(&p - m_pipes.data()));
+            const QString name = renaming ? value.toString() : m_pipes[head].name;
+            if (p.ownName)
+                p.name = name;
+            else
+                for (Pipe &other : m_pipes)
+                    if (!other.ownName && heads.value(other.uuid) == head)
+                        other.name = name;
+            if (key == QLatin1String("ownName"))
+                p.ownName = true;
+        } else if (key == QLatin1String("ownName")) {
+            p.ownName = value.toBool();
         } else if (key == QLatin1String("labelHidden")) {
             p.labelHidden = value.toBool();
         } else if (key == QLatin1String("roll") && !p.isCorner()) {
@@ -3066,6 +3278,29 @@ QList<Fixture *> Plan::clickedFixtures() {
     return list.size() > 1 ? list : QList<Fixture *>();
 }
 
+void Plan::selectFixturesIn(double x1, double y1, double x2, double y2, bool additive) {
+    const QRectF r = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
+    QStringList inside;
+    for (const Fixture &f : m_fixtures)
+        if (isVisible(f) && r.contains(f.pos))
+            inside.append(f.uuid);
+    selectFixtures(inside, additive);
+}
+
+void Plan::selectFixtures(const QStringList &uuids, bool additive) {
+    QStringList next = additive ? m_selection : QStringList();
+    for (const QString &uuid : uuids)
+        if (!next.contains(uuid) && std::any_of(m_fixtures.cbegin(), m_fixtures.cend(), [&](const Fixture &f) { return f.uuid == uuid; }))
+            next.append(uuid);
+    if (next == m_selection)
+        return;
+    m_selection = next;
+    emit selectionChanged();
+    updateSelectionInfo();
+    ++m_revision;
+    emit changed();
+}
+
 void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
     const QRectF r = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
     QStringList next = additive ? m_selection : QStringList();
@@ -3196,6 +3431,14 @@ void Plan::updateSelectionInfo() {
         if (std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return p->labelHidden == hidden; }))
             info.insert(QStringLiteral("labelHidden"), hidden);
     }
+    // The position the pipes picked are, when they are all one (a group, a truss).
+    if (!pipes.isEmpty()) {
+        const QHash<QString, int> heads = structureHeads();
+        const auto nameOf = [&](const Pipe *p) { return m_pipes[heads.value(p->uuid)].name; };
+        const QString first = nameOf(pipes.first());
+        if (std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return nameOf(p) == first; }))
+            info.insert(QStringLiteral("position"), first);
+    }
     // The structure, when the pipes share one.
     if (!pipes.isEmpty()) {
         const QString truss = pipes.first()->truss;
@@ -3267,7 +3510,7 @@ void Plan::updateSelectionInfo() {
             info.insert(QStringLiteral("x"), qRound(f->pos.x()));
             info.insert(QStringLiteral("y"), qRound(f->pos.y()));
             const Pipe *p = pipe(f->pipe);
-            info.insert(QStringLiteral("pipeName"), p ? p->name : QString());
+            info.insert(QStringLiteral("pipeName"), p ? positionName(*p) : QString());
             info.insert(QStringLiteral("onStand"), p && p->isStand());
         }
         const QString type = info.value(QStringLiteral("type")).toString();
@@ -3281,7 +3524,27 @@ void Plan::updateSelectionInfo() {
     }
     if (pipes.size() == 1 && fixtures.isEmpty()) {
         const Pipe *p = pipes.first();
-        info.insert(QStringLiteral("name"), p->name);
+        info.insert(QStringLiteral("name"), positionName(*p));
+        // Part of a structure, named with it or on its own.
+        info.insert(QStringLiteral("ownName"), p->ownName);
+        {
+            const QHash<QString, int> heads = structureHeads();
+            int members = 0;
+            for (const Pipe &other : m_pipes)
+                members += other.uuid != p->uuid && !other.ownName && heads.value(other.uuid) == heads.value(p->uuid);
+            // Named on its own: the structure it would go back to.
+            if (p->ownName) {
+                const QHash<QString, int> joined = structureHeads(p->uuid);
+                members = 0;
+                for (const Pipe &other : m_pipes)
+                    members += other.uuid != p->uuid && !other.ownName && joined.value(other.uuid) == joined.value(p->uuid);
+                const int head = joined.value(p->uuid);
+                info.insert(QStringLiteral("structureName"), members > 0 && m_pipes[head].uuid != p->uuid ? m_pipes[head].name : QString());
+            } else {
+                info.insert(QStringLiteral("structureName"), positionName(*p));
+            }
+            info.insert(QStringLiteral("structureSize"), members + 1);
+        }
         info.insert(QStringLiteral("corner"), p->isCorner());
         info.insert(QStringLiteral("height"), qRound(p->height));
         info.insert(QStringLiteral("roll"), qRound(p->roll));
@@ -3445,8 +3708,14 @@ QJsonObject Plan::toJson() const {
              return l;
          }())},
         {QStringLiteral("reportColumns"), QJsonArray::fromStringList(m_reportColumns)},
-        {QStringLiteral("sketchCamera"), m_sketchLook.isNull() ? QJsonValue() : QJsonValue(QJsonArray{
-             m_sketchEye.x(), m_sketchEye.y(), m_sketchEye.z(), m_sketchLook.x(), m_sketchLook.y(), m_sketchLook.z()})},
+        // The first 3D view, then the others (null: from the house).
+        {QStringLiteral("sketchCamera"), sketchJson(m_sketchViews.first())},
+        {QStringLiteral("sketchViews"), m_sketchViews.size() < 2 ? QJsonValue() : [this] {
+             QJsonArray more;
+             for (qsizetype i = 1; i < m_sketchViews.size(); ++i)
+                 more.append(sketchJson(m_sketchViews[i]));
+             return QJsonValue(more);
+         }()},
         {QStringLiteral("sheetArea"), !m_sheetAreas.contains(QStringLiteral("top")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("top")))},
         {QStringLiteral("sheetAreaFront"), !m_sheetAreas.contains(QStringLiteral("front")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("front")))},
         {QStringLiteral("sheetAreaSide"), !m_sheetAreas.contains(QStringLiteral("side")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("side")))},
@@ -3460,6 +3729,31 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("fixtures"), fixtures},
         {QStringLiteral("tapes"), tapes},
     };
+}
+
+int Plan::replaceSelectedType(const QString &type, const QString &mode) {
+    const GdtfType *t = m_library ? m_library->type(type) : nullptr;
+    if (!t)
+        return 0;
+    const QString newMode = t->modeIndex(mode) >= 0 ? mode : (t->modes.isEmpty() ? QString() : t->modes.first().name);
+    const QString newName = t->shortName.isEmpty() ? t->name : t->shortName;
+    QList<Fixture *> picked;
+    for (Fixture *f : selectedFixtures())
+        if (f->type != t->fileName || f->mode != newMode)
+            picked.append(f);
+    if (picked.isEmpty())
+        return 0;
+    checkpoint();
+    for (Fixture *f : std::as_const(picked)) {
+        const GdtfType *was = m_library->type(f->type);
+        const bool ownName = !f->name.isEmpty() && (!was || (f->name != was->shortName && f->name != was->name));
+        f->type = t->fileName;
+        f->mode = newMode;
+        if (!ownName)
+            f->name = newName;
+    }
+    commit();
+    return int(picked.size());
 }
 
 int Plan::relinkTypes() {
@@ -3487,9 +3781,15 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_venue = json.value(QStringLiteral("venue")).toString();
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     {
-        const QJsonArray c = json.value(QStringLiteral("sketchCamera")).toArray();
-        m_sketchEye = c.size() == 6 ? QVector3D(float(c[0].toDouble()), float(c[1].toDouble()), float(c[2].toDouble())) : QVector3D();
-        m_sketchLook = c.size() == 6 ? QVector3D(float(c[3].toDouble()), float(c[4].toDouble()), float(c[5].toDouble())) : QVector3D();
+        const auto view = [](const QJsonValue &value) {
+            const QJsonArray c = value.toArray();
+            return c.size() == 6 ? SketchView{QVector3D(float(c[0].toDouble()), float(c[1].toDouble()), float(c[2].toDouble())),
+                                              QVector3D(float(c[3].toDouble()), float(c[4].toDouble()), float(c[5].toDouble()))}
+                                 : SketchView{};
+        };
+        m_sketchViews = {view(json.value(QStringLiteral("sketchCamera")))};
+        for (const QJsonValue &v : json.value(QStringLiteral("sketchViews")).toArray())
+            m_sketchViews.append(view(v));
         m_legendOrder.clear();
         for (const QJsonValue &k : json.value(QStringLiteral("legendOrder")).toArray())
             m_legendOrder.append(k.toString());
@@ -3504,13 +3804,15 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
             if (r.isValid())
                 m_sheetAreas.insert(QLatin1String(view), r);
         }
-        // The pages kept, in their order; the plan, 3D and report when none are.
-        QStringList pages;
-        const QJsonArray kept = json.value(QStringLiteral("sheetPages")).toArray();
-        for (const QString &kind : sheetKinds())
-            if (kept.contains(QJsonValue(kind)))
-                pages.append(kind);
-        m_sheetPages = pages.isEmpty() ? QStringList{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")} : pages;
+        // The pages kept, in their order (a "3d" for each 3D view); the plan, 3D and report when none are.
+        m_sheetPages.clear();
+        for (const QJsonValue &v : json.value(QStringLiteral("sheetPages")).toArray())
+            m_sheetPages.append(v.toString());
+        fitSketchPages();
+        if (m_sheetPages.isEmpty()) {
+            m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
+            fitSketchPages();
+        }
         // The labels shown, and the report's columns; as they always were when not saved.
         if (json.contains(QStringLiteral("sheetLabels"))) {
             m_sheetLabels.clear();
@@ -3521,9 +3823,9 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         }
         QStringList columns;
         const QJsonArray wanted = json.value(QStringLiteral("reportColumns")).toArray();
-        for (const QString &k : reportKeys())
-            if (wanted.contains(QJsonValue(k)))
-                columns.append(k);
+        for (const QJsonValue &v : wanted)
+            if (reportKeys().contains(v.toString()) && !columns.contains(v.toString()))
+                columns.append(v.toString());
         m_reportColumns = columns.isEmpty() ? defaultReportColumns() : columns;
         m_blockPlaces.clear();
         for (const auto &[key, view] : {std::pair{"blockOnPlan", "top"}, {"blockOnFront", "front"}, {"blockOnSide", "side"}}) {
@@ -3579,7 +3881,8 @@ void Plan::clear() {
     m_title.clear();
     m_venue.clear();
     m_paper = QStringLiteral("A3");
-    m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
+    m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report"), QStringLiteral("positions")};
+    fitSketchPages();
     m_sheetLabels = defaultSheetLabels();
     m_reportColumns = defaultReportColumns();
     m_blockPlaces.clear();
@@ -3780,13 +4083,15 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
     auto depthOf = [side](const QVector3D &p) { return side ? -double(p.x()) : double(p.y()); };
     QList<ElevationItem> out;
 
+    const QHash<QString, int> heads = structureHeads();
     for (const Pipe &p : m_pipes) {
         if (!isVisible(p) || p.trueLength() <= 0)
             continue;
         ElevationItem item;
         item.uuid = p.uuid;
         item.kind = QStringLiteral("pipe");
-        item.label = p.labelHidden ? QString() : p.name;
+        // A structure named once, by its head.
+        item.label = p.labelHidden || heads.value(p.uuid, -1) != int(&p - m_pipes.data()) ? QString() : p.name;
         item.idOffset = p.viewOffsets.value(view + QStringLiteral(":name"));
         item.idSize = p.sheetLabelSize;
         item.color = colorOf(p);

@@ -534,7 +534,8 @@ private slots:
         Fixture_ f;
         f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
         f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
-        QCOMPARE(f.plan.sheetPages(), QStringList({"top", "3d", "report"}));
+        QCOMPARE(f.plan.sheetPages(), QStringList({"top", "3d", "report", "positions"}));
+        f.plan.setSheetPage("positions", false);
         // Added in their own order, whatever order they are ticked in.
         f.plan.setSheetPage("side", true);
         f.plan.setSheetPage("front", true);
@@ -1049,7 +1050,7 @@ private slots:
         QVERIFY(f.plan.exportPdf(f.dir.path() + "/truss.pdf"));
         const QString mvr = f.dir.path() + "/truss.mvr";
         QVERIFY(f.plan.exportMvr(mvr));
-        QVERIFY(Zip::list(mvr).contains("asd-sz290_8500mm.glb"));
+        QVERIFY(!Zip::list(mvr).filter(QRegularExpression("^asd-sz290_8500mm_[0-9a-f]{8}\\.glb$")).isEmpty());
         Plan back(&f.library);
         QVERIFY(back.importMvr(mvr));
         QCOMPARE(back.pipes().size(), 1);
@@ -1830,6 +1831,366 @@ private slots:
         f.plan.paintReport(report, QRectF(0, 0, 800, 560), 800 / 277.0, 0);
     }
 
+    void theReportKeepsEachTypeTogether() {
+        Fixture_ f;
+        for (const char *name : {"Acme@Other@1.gdtf", "Acme@Third@1.gdtf"})
+            f.library.loadNow(writeGdtf(f.library.folder(), name));
+        // Probe 1 and 12, Third 2 to 10, Other 11 and 13.
+        const auto add = [&](const QString &type, int id) {
+            f.plan.select(f.plan.addFixture(type, "Basic", id * 500, 0));
+            f.plan.setSelected("fixtureId", id);
+        };
+        for (int id = 1; id <= 13; ++id)
+            add(id == 1 || id == 12 ? "Acme@Probe@1.gdtf" : id <= 10 ? "Acme@Third@1.gdtf" : "Acme@Other@1.gdtf", id);
+        QList<int> ids;
+        for (const Fixture *x : f.plan.reportFixtures())
+            ids.append(x->fixtureId);
+        QCOMPARE(ids, QList<int>({1, 12, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13}));
+        const auto lines = [](int n) { return 24 + 8 + 5.2 * n + 0.1; }; // a page with room for n lines
+        // Plenty of room: one page, a blank line between types.
+        QCOMPARE(f.plan.reportLayout(lines(30)),
+                 QList<QList<int>>({{0, 1, -1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, 11, 12}}));
+        // Eight: Third, longer than a page, begun after Probe and run on; Other after it.
+        QCOMPARE(f.plan.reportLayout(lines(8)),
+                 QList<QList<int>>({{0, 1, -1, 2, 3, 4, 5, 6}, {7, 8, 9, 10, -1, 11, 12}}));
+        // Five: too little room left for Third, nor for Other, after the others.
+        QCOMPARE(f.plan.reportLayout(lines(5)),
+                 QList<QList<int>>({{0, 1}, {2, 3, 4, 5, 6}, {7, 8, 9, 10}, {11, 12}}));
+        QCOMPARE(f.plan.reportPageCount(), 1);
+        // Columns moved: before the one at a slot, or last.
+        QCOMPARE(f.plan.reportColumns(), QStringList({"id", "type", "mode", "channels", "patch", "x", "y", "z"}));
+        f.plan.moveReportColumn("patch", 1);
+        QCOMPARE(f.plan.reportColumns(), QStringList({"id", "patch", "type", "mode", "channels", "x", "y", "z"}));
+        f.plan.moveReportColumn("id", 8);
+        QCOMPARE(f.plan.reportColumns(), QStringList({"patch", "type", "mode", "channels", "x", "y", "z", "id"}));
+        // One put back goes after the one before it among all of them (type after id, wherever id is).
+        f.plan.setReportColumn("type", false);
+        f.plan.setReportColumn("layer", true);
+        f.plan.setReportColumn("type", true);
+        QCOMPARE(f.plan.reportColumns(), QStringList({"patch", "mode", "channels", "x", "y", "z", "layer", "id", "type"}));
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.reportColumns(), f.plan.reportColumns());
+        f.plan.undo();
+        f.plan.undo();
+        f.plan.undo();
+        f.plan.undo();
+        QCOMPARE(f.plan.reportColumns(), QStringList({"id", "patch", "type", "mode", "channels", "x", "y", "z"}));
+    }
+
+    void structuresAreOnePositionAndWeighed() {
+        Fixture_ f;
+        // Two runs of truss meeting at an end, one apart; two plain pipes grouped; a stand.
+        const QString a = f.plan.addTrussSection(0, 0, 3000, 0, "asd-sz290", {}, {}, 7000);
+        const QString b = f.plan.addTrussSection(3000, 0, 3000, 3000, "asd-sz290", {}, {}, 7000);
+        const QString c = f.plan.addTrussSection(10000, 0, 13000, 0, "asd-sz290", {}, {}, 6000);
+        const QString p1 = f.plan.addPipe(0, 8000, 4000, 8000, 5000);
+        const QString p2 = f.plan.addPipe(5000, 8000, 9000, 8000, 5000);
+        f.plan.select(p1);
+        f.plan.select(p2, true);
+        QVERIFY(f.plan.groupSelection());
+        const QString stand = f.plan.addStand(0, -5000);
+        const auto byUuid = [&](const QString &uuid) { return *f.plan.pipe(uuid); };
+        QCOMPARE(f.plan.positionName(byUuid(b)), byUuid(a).name);
+        QVERIFY(f.plan.positionName(byUuid(c)) != byUuid(a).name);
+        QCOMPARE(f.plan.positionName(byUuid(p2)), byUuid(p1).name);
+        QCOMPARE(f.plan.structureOf(b).size(), 2);
+        // Renamed from any piece, the structure is.
+        f.plan.select(b);
+        f.plan.setSelected("name", "US");
+        QCOMPARE(f.plan.positionName(byUuid(a)), QString("US"));
+        QCOMPARE(f.plan.selectionInfo().value("structureSize").toInt(), 2);
+        // A piece named on its own, from the structure's name; the rest keeps it.
+        f.plan.setSelected("ownName", true);
+        QCOMPARE(f.plan.positionName(byUuid(b)), QString("US"));
+        f.plan.setSelected("name", "SR");
+        QCOMPARE(f.plan.positionName(byUuid(b)), QString("SR"));
+        QCOMPARE(f.plan.positionName(byUuid(a)), QString("US"));
+        QCOMPARE(f.plan.selectionInfo().value("structureName").toString(), QString("US"));
+        // The first run named on its own too: the other keeps the name.
+        f.plan.setSelected("ownName", false);
+        f.plan.select(a);
+        f.plan.setSelected("ownName", true);
+        f.plan.setSelected("name", "DS");
+        QCOMPARE(f.plan.positionName(byUuid(b)), QString("US"));
+        f.plan.setSelected("ownName", false);
+        f.plan.setSelected("name", "US");
+        // Saved and read back.
+        f.plan.select(b);
+        f.plan.setSelected("ownName", true);
+        f.plan.setSelected("name", "SR");
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.positionName(*copy.pipe(b)), QString("SR"));
+        QCOMPARE(copy.positionName(*copy.pipe(a)), QString("US"));
+
+        // A group of pipes picked whole: one position, renamed from all of them,
+        // the fixtures picked with them keeping their names.
+        {
+            Fixture_ g;
+            QStringList group;
+            for (int i = 0; i < 14; ++i)
+                group.append(g.plan.addPipe(i * 1000, 20000, i * 1000 + 800, 20000, 5000));
+            const QString hung = g.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 400, 20000);
+            g.plan.select(group.first());
+            for (const QString &uuid : group.mid(1))
+                g.plan.select(uuid, true);
+            QVERIFY(g.plan.groupSelection());
+            QCOMPARE(g.plan.selectionInfo().value("pipes").toInt(), 14);
+            QVERIFY(g.plan.selectionInfo().contains("position"));
+            g.plan.setSelected("position", "Ladders");
+            for (const QString &uuid : group)
+                QCOMPARE(g.plan.positionName(*g.plan.pipe(uuid)), QString("Ladders"));
+            QCOMPARE(g.plan.selectionInfo().value("position").toString(), QString("Ladders"));
+            g.plan.select(hung, true);
+            QCOMPARE(g.plan.selectionInfo().value("kind").toString(), QString("mixed"));
+            const QString fixtureName = g.plan.fixtures().first().name;
+            g.plan.setSelected("position", "Side ladders");
+            QCOMPARE(g.plan.positionName(*g.plan.pipe(group.last())), QString("Side ladders"));
+            QCOMPARE(g.plan.fixtures().first().name, fixtureName);
+            // Pipes of two positions: no one name to give them.
+            const QString apart = g.plan.addPipe(0, 30000, 4000, 30000, 5000);
+            g.plan.select(apart);
+            g.plan.select(group.first(), true);
+            QVERIFY(!g.plan.selectionInfo().contains("position"));
+        }
+
+        // Fixtures on US, one on the stand, one on the floor.
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 0);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 2000, 0);
+        QCOMPARE(f.plan.fixtures().last().pipe, a);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, -5000);
+        QCOMPARE(f.plan.fixtures().last().pipe, stand);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -20000, -20000);
+        QVERIFY(f.plan.fixtures().last().pipe.isEmpty());
+        const QList<Plan::Position> all = f.plan.positions();
+        QStringList names;
+        for (const Plan::Position &p : all)
+            names.append(p.name);
+        QCOMPARE(names, QStringList({byUuid(c).name, byUuid(p1).name, "SR", "US", "Floor"}));
+        const Plan::Position us = all[3];
+        QCOMPARE(us.trim, QString("+7.00 m"));
+        QCOMPARE(us.fixtures.size(), 1);
+        QCOMPARE(us.fixtures.first().count, 2);
+        QCOMPARE(us.fixtureWeight, 25.0);
+        QVERIFY(us.structureWeight > 0);
+        QVERIFY(!us.unknown);
+        // Plain pipes have no weight to give.
+        QVERIFY(all[1].unknown);
+        QCOMPARE(all[1].structure.first().count, 2);
+        const Plan::Position floor = all.last();
+        QVERIFY(floor.floor && floor.trim.isEmpty());
+        QCOMPARE(floor.fixtures.first().count, 2);
+        QVERIFY(floor.structureWeight > 0); // the stand's base
+        // The report: a block a position and the totals; drawn.
+        const QList<QList<Plan::PositionLine>> blocks = f.plan.positionBlocks();
+        QCOMPARE(blocks.size(), 6);
+        QCOMPARE(blocks[3].first().kind, Plan::PositionLine::Heading);
+        QVERIFY(blocks[3].first().texts.first().startsWith("US"));
+        QCOMPARE(blocks.last().size(), 2);
+        QCOMPARE(f.plan.positionReportPageCount(), 1);
+        QVERIFY(f.plan.sheetPageList().contains("positions"));
+        QImage page(800, 560, QImage::Format_RGB32);
+        page.fill(Qt::white);
+        QPainter painter(&page);
+        f.plan.paintPositionReport(painter, QRectF(0, 0, 800, 560), 800 / 277.0, 0);
+    }
+
+    void theSheetHasSeveralViewsIn3d() {
+        Fixture_ f;
+        f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        QCOMPARE(f.plan.sketchViewCount(), 1);
+        QCOMPARE(f.plan.sheetPageList().count("3d"), 1);
+        // A second from the side, a third from the house: a page each.
+        QCOMPARE(f.plan.addSketchView(QVector3D(20000, 0, 3000), QVector3D(-1, 0, 0)), 1);
+        QCOMPARE(f.plan.addSketchView({}, {}), 2);
+        QCOMPARE(f.plan.sheetPageList().count("3d"), 3);
+        QVERIFY(f.plan.hasSketchCamera(1) && !f.plan.hasSketchCamera(2) && !f.plan.hasSketchCamera(0));
+        QCOMPARE(f.plan.sketchCamera(1).value("eye").value<QVector3D>(), QVector3D(20000, 0, 3000));
+        // Each moved on its own.
+        f.plan.moveSketchCamera(QVector3D(0, -20000, 3000), QVector3D(0, 1, 0), 2);
+        QCOMPARE(f.plan.sketchCamera(1).value("eye").value<QVector3D>(), QVector3D(20000, 0, 3000));
+        QCOMPARE(f.plan.sketchCamera(2).value("eye").value<QVector3D>(), QVector3D(0, -20000, 3000));
+        // Saved and read back; an older file has the one.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.sketchViewCount(), 3);
+        QCOMPARE(copy.sketchCamera(1).value("look").value<QVector3D>(), QVector3D(-1, 0, 0));
+        QVERIFY(!copy.hasSketchCamera(0));
+        QJsonObject old = f.plan.toJson();
+        old.remove("sketchViews");
+        QVERIFY(copy.fromJson(old));
+        QCOMPARE(copy.sketchViewCount(), 1);
+        // The origin moved, they move with the rig.
+        f.plan.setOrigin(1000, 0);
+        QCOMPARE(f.plan.sketchCamera(1).value("eye").value<QVector3D>(), QVector3D(19000, 0, 3000));
+        // Taken away, the first one stays; undone, it is back.
+        f.plan.removeSketchView(1);
+        QCOMPARE(f.plan.sketchViewCount(), 2);
+        QCOMPARE(f.plan.sketchCamera(1).value("eye").value<QVector3D>(), QVector3D(-1000, -20000, 3000));
+        f.plan.removeSketchView(1);
+        f.plan.removeSketchView(0);
+        QCOMPARE(f.plan.sketchViewCount(), 1);
+        f.plan.undo();
+        QCOMPARE(f.plan.sketchViewCount(), 2);
+        // The PDF has a page for each.
+        QTemporaryDir dir;
+        QVERIFY(f.plan.exportPdf(dir.path() + "/views.pdf"));
+        QFile pdf(dir.path() + "/views.pdf");
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QCOMPARE(int(pdf.readAll().count("/Type /Page\n")), int(f.plan.sheetPageList().size()));
+        QCOMPARE(f.plan.sheetPageList().count("3d"), 2);
+    }
+
+    void thePatchIsTypedInTheList() {
+        const auto read = [](const QString &t, int u = 1) {
+            const QVariantMap m = Plan::readPatch(t, u);
+            return m.isEmpty() ? QString("bad") : QString("%1.%2").arg(m.value("universe").toInt()).arg(m.value("address").toInt());
+        };
+        QCOMPARE(read("2.101"), QString("2.101"));
+        QCOMPARE(read("2/7"), QString("2.7"));
+        QCOMPARE(read(" 3 : 12 "), QString("3.12"));
+        QCOMPARE(read("101", 4), QString("4.101"));
+        QCOMPARE(read("1025"), QString("3.1"));
+        QCOMPARE(read("512"), QString("1.512"));
+        QCOMPARE(read(""), QString("1.0"));
+        QCOMPARE(read("-", 5), QString("5.0"));
+        QCOMPARE(read("1.513"), QString("bad"));
+        QCOMPARE(read("abc"), QString("bad"));
+        QCOMPARE(read("0.1"), QString("bad"));
+
+        Fixture_ f;
+        const QString uuid = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        QVERIFY(f.plan.setFixtureValue(uuid, "patch", "2.101"));
+        QCOMPARE(f.plan.fixtures().first().universe, 2);
+        QCOMPARE(f.plan.fixtures().first().address, 101);
+        QVERIFY(!f.plan.setFixtureValue(uuid, "patch", "nope"));
+        QCOMPARE(f.plan.fixtures().first().address, 101);
+        QVERIFY(f.plan.setFixtureValue(uuid, "patch", "7"));
+        QCOMPARE(f.plan.fixtures().first().universe, 2);
+        QCOMPARE(f.plan.fixtures().first().address, 7);
+        QVERIFY(f.plan.setFixtureValue(uuid, "fixtureId", "301"));
+        QVERIFY(f.plan.setFixtureValue(uuid, "unit", "4"));
+        QVERIFY(!f.plan.setFixtureValue(uuid, "unit", "x"));
+        QVERIFY(f.plan.setFixtureValue(uuid, "name", " Spot SR "));
+        QVERIFY(f.plan.setFixtureValue(uuid, "gel", "L201"));
+        const Fixture got = f.plan.fixtures().first();
+        QCOMPARE(got.fixtureId, 301);
+        QCOMPARE(got.unit, 4);
+        QCOMPARE(got.name, QString("Spot SR"));
+        QCOMPARE(got.gel, QString("L201"));
+        // Each an undo step; the same value again none.
+        QVERIFY(f.plan.setFixtureValue(uuid, "gel", "L201"));
+        f.plan.undo();
+        QVERIFY(f.plan.fixtures().first().gel.isEmpty());
+        QVERIFY(f.plan.setFixtureValue(uuid, "patch", ""));
+        QCOMPARE(f.plan.fixtures().first().address, 0);
+        QVERIFY(!f.plan.setFixtureValue("no such", "patch", "1.1"));
+
+        // Several picked on the patch list's plan: the fixtures only, not the pipe they hang on.
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000);
+        const QString b = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -1000, 3000);
+        const QString c = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 3000);
+        f.plan.selectFixturesIn(-6000, 2000, 6000, 4000);
+        QCOMPARE(f.plan.selectionInfo().value("kind").toString(), QString("fixture"));
+        QCOMPARE(f.plan.selection(), QStringList({b, c}));
+        f.plan.selectFixturesIn(-100, -100, 100, 100, true);
+        QCOMPARE(f.plan.selection().size(), 3);
+        f.plan.selectFixtures({uuid, "no such"});
+        QCOMPARE(f.plan.selection(), QStringList({uuid}));
+        QCOMPARE(f.plan.patchFrom("2.101").value("universe").toInt(), 2);
+        QCOMPARE(f.plan.patchFrom("1025").value("address").toInt(), 1);
+        QVERIFY(f.plan.patchFrom("").isEmpty());
+        QVERIFY(f.plan.patchFrom("x").isEmpty());
+    }
+
+    void sheetPagesAreOrderedAndTakenOut() {
+        Fixture_ f;
+        f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "3d", "report", "positions"}));
+        // Two more 3D views: their pages after the first.
+        f.plan.addSketchView(QVector3D(20000, 0, 3000), QVector3D(-1, 0, 0));
+        f.plan.addSketchView(QVector3D(0, -20000, 3000), QVector3D(0, 1, 0));
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "3d", "3d", "3d", "report", "positions"}));
+        // The report first; the last 3D view after it, its view last-but-none no more.
+        f.plan.moveSheetPage(4, 0);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"report", "top", "3d", "3d", "3d", "positions"}));
+        f.plan.moveSheetPage(4, 6);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"report", "top", "3d", "3d", "positions", "3d"}));
+        // Still the last of them: the views in the same order.
+        QCOMPARE(f.plan.sketchCamera(1).value("look").value<QVector3D>(), QVector3D(-1, 0, 0));
+        QCOMPARE(f.plan.sketchCamera(2).value("look").value<QVector3D>(), QVector3D(0, 1, 0));
+        // The second 3D page before the first: the views go in their pages' order.
+        f.plan.moveSheetPage(3, 2);
+        QCOMPARE(f.plan.sketchCamera(0).value("look").value<QVector3D>(), QVector3D(-1, 0, 0));
+        QVERIFY(!f.plan.hasSketchCamera(1));
+        // Saved and read back as it is.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.sheetPageList(), f.plan.sheetPageList());
+        QCOMPARE(copy.sketchCamera(0).value("look").value<QVector3D>(), QVector3D(-1, 0, 0));
+        // Taken out: a 3D page with its view; the report whole.
+        f.plan.removeSheetPage(5);
+        QCOMPARE(f.plan.sketchViewCount(), 2);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"report", "top", "3d", "3d", "positions"}));
+        f.plan.removeSheetPage(0);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "3d", "3d", "positions"}));
+        // The 3D ones off and on: back together, where they go.
+        f.plan.setSheetPage("3d", false);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "positions"}));
+        f.plan.setSheetPage("3d", true);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "3d", "3d", "positions"}));
+        // The last page stays.
+        f.plan.setSheetPage("3d", false);
+        f.plan.removeSheetPage(1);
+        f.plan.removeSheetPage(0);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top"}));
+        f.plan.undo();
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "positions"}));
+    }
+
+    void selectedFixturesTakeAnotherType() {
+        Fixture_ f;
+        f.library.loadNow(writeGdtf(f.library.folder(), "Acme@Other@1.gdtf"));
+        f.plan.addPipe(-5000, 0, 5000, 0, 6000);
+        const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", -1000, 0);
+        const QString b = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1000, 0);
+        const QString c = f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 3000, 0);
+        QVERIFY(f.plan.setFixtureValue(a, "fixtureId", "11"));
+        QVERIFY(f.plan.setFixtureValue(a, "patch", "2.1"));
+        QVERIFY(f.plan.setFixtureValue(b, "name", "Spot SR"));
+        f.plan.select(a);
+        f.plan.select(b, true);
+        const auto find = [&](const QString &uuid) {
+            for (const Fixture &x : f.plan.fixtures())
+                if (x.uuid == uuid) return x;
+            return Fixture();
+        };
+        const Fixture before = find(a);
+        QCOMPARE(f.plan.replaceSelectedType("Acme@Other@1.gdtf", "Pixels"), 2);
+        const Fixture after = find(a);
+        QCOMPARE(after.type, QString("Acme@Other@1.gdtf"));
+        QCOMPARE(after.mode, QString("Pixels"));
+        QCOMPARE(after.fixtureId, 11);
+        QCOMPARE(after.universe, 2);
+        QCOMPARE(after.address, 1);
+        QCOMPARE(after.pos, before.pos);
+        QCOMPARE(after.pipe, before.pipe);
+        QCOMPARE(find(b).name, QString("Spot SR"));
+        QCOMPARE(find(c).type, QString("Acme@Probe@1.gdtf"));
+        // Again: nothing to do. A mode it hasn't: its first. Not in the library: nothing.
+        QCOMPARE(f.plan.replaceSelectedType("Acme@Other@1.gdtf", "Pixels"), 0);
+        QCOMPARE(f.plan.replaceSelectedType("Acme@Probe@1.gdtf", "Nope"), 2);
+        QCOMPARE(find(a).mode, QString("Basic"));
+        QCOMPARE(f.plan.replaceSelectedType("Nobody@None@1.gdtf", "Basic"), 0);
+        f.plan.undo();
+        f.plan.undo();
+        QCOMPARE(find(a).type, QString("Acme@Probe@1.gdtf"));
+        QCOMPARE(find(a).mode, QString("Basic"));
+    }
+
     void theSheetDrawsTheRigIn3d() {
         // A glb with one triangle, under a node moved 1 m up.
         QByteArray bin;
@@ -2084,7 +2445,7 @@ private slots:
         const QStringList entries = Zip::list(path);
         QVERIFY(entries.contains("GeneralSceneDescription.xml"));
         QVERIFY(entries.contains("Acme@Probe@1.gdtf"));
-        QVERIFY(entries.contains("pipe_8000mm.glb"));
+        QVERIFY(!entries.filter(QRegularExpression("^pipe_8000mm_[0-9a-f]{8}\\.glb$")).isEmpty());
 
         // Read back with an empty library: the scene carries its own types.
         QTemporaryDir other;
@@ -2114,6 +2475,135 @@ private slots:
         QCOMPARE(byId.value(202).layer, plan.layerList().at(1).uuid);
         QCOMPARE(byId.value(201).layer, plan.layerList().at(0).uuid);
         QVERIFY(plan.dirty()); // an imported scene isn't saved as a plan yet
+    }
+
+    void mvrCarriesStagesDrapesAndBuiltTruss() {
+        Fixture_ f;
+        f.plan.addPipe(-4000, 3000, 4000, 3000, 7000, "LX1");
+        f.plan.setSelected("truss", "asd-sz290");
+        f.plan.select(f.plan.addShape("box", -3000, -1000, 3000, 1000));
+        f.plan.setSelected("stage", true);
+        f.plan.setSelected("tall", 600);
+        f.plan.setSelected("rotation", 30);
+        f.plan.select(f.plan.addShape("drape", -5000, 6000, 5000, 6000));
+        f.plan.setSelected("tall", 7000);
+        f.plan.setSelected("base", 500);
+        const QString path = f.dir.path() + "/shapes.mvr";
+        QVERIFY(f.plan.exportMvr(path));
+        const QStringList entries = Zip::list(path);
+        // Each named for what it is and a mark of its shape: a desk that keeps the models of
+        // a scene it read by their names takes a changed shape as a new one.
+        QVERIFY(!entries.filter(QRegularExpression("^rigplan_box_6000x2000x600_stage_[0-9a-f]{8}\\.glb$")).isEmpty());
+        QVERIFY(!entries.filter(QRegularExpression("^rigplan_drape_10000x7000_[0-9a-f]{8}\\.glb$")).isEmpty());
+        // The truss as built: many more triangles than a box's twelve, inside its outline.
+        const Glb::Mesh truss = Glb::parse(Zip::read(path, entries.filter(QRegularExpression("^asd-sz290_8000mm_")).value(0)));
+        QVERIFY(truss.triangles.size() / 3 > 500);
+        const QString xml = QString::fromUtf8(Zip::read(path, "GeneralSceneDescription.xml"));
+        QCOMPARE(xml.count("<SceneObject "), 2);
+
+        Plan plan(&f.library);
+        QVERIFY(plan.importMvr(path));
+        QCOMPARE(plan.pipeCount(), 1);
+        QVERIFY(qAbs(plan.pipes().first().length() - 8000) < 1);
+        QVERIFY(qAbs(plan.pipes().first().height - 7000) < 1);
+        QCOMPARE(plan.tapes().size(), qsizetype(2));
+        const Tape &stage = plan.tapes().at(0).isBox() ? plan.tapes().at(0) : plan.tapes().at(1);
+        const Tape &drape = plan.tapes().at(0).isBox() ? plan.tapes().at(1) : plan.tapes().at(0);
+        QVERIFY(stage.stage);
+        QCOMPARE(stage.tall, 600.0);
+        QVERIFY(qAbs(stage.rotation - 30) < 0.01);
+        QVERIFY(qAbs(stage.size().width() - 6000) < 1);
+        QVERIFY(qAbs(stage.size().height() - 2000) < 1);
+        QVERIFY(QLineF(stage.middle(), QPointF(0, 0)).length() < 1);
+        QVERIFY(drape.isDrape());
+        QCOMPARE(drape.tall, 7000.0);
+        QCOMPARE(drape.base, 500.0);
+        QVERIFY(qAbs(drape.length() - 10000) < 1);
+        QVERIFY(QLineF(drape.middle(), QPointF(0, 6000)).length() < 1);
+    }
+
+    void threeDsModelsAreDrawnAndGoToScenesAsGltf() {
+        // A base drawn in inches, as some makers do: a box 0.4 x 0.3 x 0.1 m under its origin.
+        QByteArray mesh;
+        const auto u16 = [](QByteArray &b, quint16 v) { b.append(char(v & 0xff)).append(char(v >> 8)); };
+        const auto u32 = [](QByteArray &b, quint32 v) { for (int i = 0; i < 4; ++i) b.append(char((v >> (8 * i)) & 0xff)); };
+        const auto chunk = [&](quint16 id, const QByteArray &body) { QByteArray c; u16(c, id); u32(c, quint32(body.size() + 6)); return c + body; };
+        QByteArray points, faces;
+        const float in = 1 / 0.0254f;
+        u16(points, 8);
+        for (int i = 0; i < 8; ++i) {
+            const float p[3] = {(i & 1 ? 0.2f : -0.2f) * in, (i & 2 ? 0.15f : -0.15f) * in, (i & 4 ? 0.f : -0.1f) * in};
+            points.append(reinterpret_cast<const char *>(p), sizeof p);
+        }
+        const quint16 tris[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
+                                     {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+        u16(faces, 12);
+        for (const auto &t : tris) { u16(faces, t[0]); u16(faces, t[1]); u16(faces, t[2]); u16(faces, 0); }
+        mesh = chunk(0x4D4D, chunk(0x3D3D, chunk(0x4000, QByteArray("box", 4) + chunk(0x4100, chunk(0x4110, points) + chunk(0x4120, faces)))));
+        QByteArray description(kDescription);
+        description.replace(R"(<Model Name="Base" Length="0.4")", R"(<Model Name="Base" File="base" Length="0.4")");
+        Fixture_ f;
+        const QString gdtf = f.library.folder() + "/Acme@Boxy@1.gdtf";
+        QVERIFY(Zip::write(gdtf, {{"description.xml", description}, {"models/3ds/base.3ds", mesh}}));
+        f.library.loadNow(gdtf);
+        // Drawn: the app makes it a glTF model, in metres.
+        const QUrl model = f.library.scene3d("Acme@Boxy@1.gdtf").value("parts").toList().value(0).toMap().value("model").toUrl();
+        QVERIFY(model.isLocalFile());
+        const Glb::Mesh drawn = Glb::load(model.toLocalFile());
+        QCOMPARE(drawn.triangles.size(), qsizetype(36));
+        // In a scene: the .3ds as glTF, fitted, and the .3ds left out.
+        f.plan.addFixture("Acme@Boxy@1.gdtf", "Basic", 0, 0);
+        const QString path = f.dir.path() + "/boxy.mvr";
+        QVERIFY(f.plan.exportMvr(path));
+        const QString inner = f.dir.path() + "/inner.gdtf";
+        QFile out(inner);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(Zip::read(path, "Acme@Boxy@1.gdtf"));
+        out.close();
+        const QStringList entries = Zip::list(inner);
+        QVERIFY(entries.contains("description.xml"));
+        QVERIFY(entries.contains("models/gltf/base.glb"));
+        QVERIFY(!entries.contains("models/3ds/base.3ds"));
+        const Glb::Mesh glb = Glb::parse(Zip::read(inner, "models/gltf/base.glb"));
+        QVector3D lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+        for (const QVector3D &p : glb.points) {
+            lo = QVector3D(std::min(lo.x(), p.x()), std::min(lo.y(), p.y()), std::min(lo.z(), p.z()));
+            hi = QVector3D(std::max(hi.x(), p.x()), std::max(hi.y(), p.y()), std::max(hi.z(), p.z()));
+        }
+        // glTF's Y up: 0.4 long, 0.1 high under its origin, 0.3 wide.
+        QVERIFY(qAbs(hi.x() - lo.x() - 0.4f) < 0.001f);
+        QVERIFY(qAbs(hi.y() - lo.y() - 0.1f) < 0.001f && qAbs(hi.y()) < 0.001f);
+        QVERIFY(qAbs(hi.z() - lo.z() - 0.3f) < 0.001f);
+    }
+
+    void mvrCornersAreWholeAndStandsKeepTheirBase() {
+        Fixture_ f;
+        QVERIFY(!f.plan.addTrussCorner(0, 0, 1000, 0, "stacco-500", 90, 2, 6000).isEmpty());
+        QVERIFY(!f.plan.addStand(-6000, 2000).isEmpty());
+        const auto corner = std::find_if(f.plan.pipes().cbegin(), f.plan.pipes().cend(), [](const Pipe &p) { return p.isCorner(); });
+        const auto stand = std::find_if(f.plan.pipes().cbegin(), f.plan.pipes().cend(), [](const Pipe &p) { return p.isStand(); });
+        QVERIFY(stand != f.plan.pipes().cend());
+        const QString path = f.dir.path() + "/corner.mvr";
+        QVERIFY(f.plan.exportMvr(path));
+        const QString xml = QString::fromUtf8(Zip::read(path, "GeneralSceneDescription.xml"));
+        QVERIFY(corner != f.plan.pipes().cend());
+        {
+            // One mesh, nothing for a reader to place inside the object.
+            const int at = xml.indexOf(corner->uuid);
+            const QString object = xml.mid(at, xml.indexOf("</Truss>", at) - at);
+            QCOMPARE(object.count("<Geometry3D "), 1);
+            QVERIFY(object.contains(QRegularExpression("_corner90x2_hub_[0-9a-f]{8}\\.glb\"/>")));
+        }
+        QVERIFY(std::any_of(Zip::list(path).cbegin(), Zip::list(path).cend(), [](const QString &n) { return n.startsWith("rigplan_base_"); }));
+        Plan plan(&f.library);
+        QVERIFY(plan.importMvr(path));
+        QCOMPARE(plan.pipeCount(), f.plan.pipeCount());
+        const auto back = std::find_if(plan.pipes().cbegin(), plan.pipes().cend(), [](const Pipe &p) { return p.isStand(); });
+        QVERIFY(back != plan.pipes().cend());
+        QCOMPARE(back->base, stand->base);
+        QVERIFY(QLineF(back->a, stand->a).length() < 1);
+        QVERIFY(qAbs(back->height - stand->height) < 1);
+        QVERIFY(qAbs(back->trueLength() - stand->trueLength()) < 1);
     }
 
     void exportsCsvAndPdf() {
@@ -2727,6 +3217,183 @@ private slots:
         QVERIFY(item(window->contentItem(), "sheetView"));
         backend.plan()->setPaper("A4");
         QCOMPARE(backend.plan()->paperSize().width(), 297.0);
+        // On the report, a column's heading dragged before another moves it there.
+        {
+            const QSize size = window->size();
+            window->resize(1600, 1000);
+            window->setProperty("mode", 3);
+            auto *sheet = qobject_cast<SheetView *>(item(window->contentItem(), "sheetView"));
+            QTRY_VERIFY(sheet->isVisible() && sheet->width() > 100 && sheet->height() > 300);
+            sheet->show("report");
+            QCOMPARE(sheet->kind(), QString("report"));
+            // The options above it wrap anew for the report: where its headings are once they have.
+            QTest::qWait(100);
+            const QStringList was = backend.plan()->reportColumns();
+            const QRectF patch = sheet->reportColumnRect("patch"), type = sheet->reportColumnRect("type");
+            QVERIFY(!patch.isEmpty() && !type.isEmpty());
+            QCOMPARE(sheet->reportColumnAt(patch.center().x(), patch.center().y()), QString("patch"));
+            const QPoint from = sheet->mapToScene(patch.center()).toPoint();
+            const QPoint to = sheet->mapToScene(QPointF(type.left() + 2, type.center().y())).toPoint();
+            QTest::mousePress(window, Qt::LeftButton, {}, from);
+            QTest::mouseMove(window, from + QPoint(-10, 0));
+            QTest::mouseMove(window, to);
+            QTest::mouseRelease(window, Qt::LeftButton, {}, to);
+            QStringList moved = was;
+            moved.move(moved.indexOf("patch"), moved.indexOf("type"));
+            QCOMPARE(backend.plan()->reportColumns(), moved);
+            backend.plan()->undo();
+            QCOMPARE(backend.plan()->reportColumns(), was);
+            // On the 3D page: another view, shown; taken away again.
+            sheet->show("3d");
+            auto *add = item(window->contentItem(), "sketchAdd");
+            QTRY_VERIFY(add && add->isVisible());
+            QMetaObject::invokeMethod(add, "clicked");
+            QCOMPARE(backend.plan()->sketchViewCount(), 2);
+            QCOMPARE(sheet->kind(), QString("3d"));
+            QCOMPARE(sheet->reportIndex(), 1);
+            auto *remove = item(window->contentItem(), "sketchRemove");
+            QTRY_VERIFY(remove->isVisible());
+            QMetaObject::invokeMethod(remove, "clicked");
+            QCOMPARE(backend.plan()->sketchViewCount(), 1);
+            QCOMPARE(sheet->reportIndex(), 0);
+            // The pages, small: the first dragged after the second, one taken out, one opened.
+            QMetaObject::invokeMethod(item(window->contentItem(), "sheetOverview"), "clicked");
+            auto *grid = item(window->contentItem(), "pageGrid");
+            QTRY_VERIFY(grid->isVisible() && item(window->contentItem(), "pageTile_1"));
+            QTest::qWait(100);
+            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/pages.png");
+            const QStringList pagesBefore = backend.plan()->sheetPageList();
+            auto *tile0 = item(window->contentItem(), "pageTile_0");
+            auto *tile1 = item(window->contentItem(), "pageTile_1");
+            const QPoint grab = tile0->mapToScene(QPointF(tile0->width() / 2, tile0->height() / 2)).toPoint();
+            // On its left half: it still takes that page's place.
+            const QPoint drop = tile1->mapToScene(QPointF(tile1->width() * 0.3, tile1->height() / 2)).toPoint();
+            // In small steps, as a hand moves it (the grid must not take it to scroll).
+            QTest::mousePress(window, Qt::LeftButton, {}, grab);
+            for (int i = 1; i <= 16; ++i)
+                QTest::mouseMove(window, grab + (drop - grab) * i / 16, 5);
+            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/dragging.png");
+            QTest::mouseRelease(window, Qt::LeftButton, {}, drop);
+            QStringList reordered = pagesBefore;
+            reordered.move(0, 1);
+            QCOMPARE(backend.plan()->sheetPageList(), reordered);
+            QVERIFY(grid->isVisible());
+            QTRY_VERIFY(item(window->contentItem(), "pageRemove_1"));
+            QMetaObject::invokeMethod(item(window->contentItem(), "pageRemove_1"), "clicked");
+            QCOMPARE(backend.plan()->sheetPageList().size(), reordered.size() - 1);
+            backend.plan()->undo();
+            backend.plan()->undo();
+            QCOMPARE(backend.plan()->sheetPageList(), pagesBefore);
+            QTest::qWait(100); // the tiles made again, the ones before gone
+            tile1 = item(window->contentItem(), "pageTile_1");
+            QTRY_VERIFY(tile1);
+            QTest::mouseClick(window, Qt::LeftButton, {}, tile1->mapToScene(QPointF(tile1->width() / 2, tile1->height() / 2)).toPoint());
+            QTRY_VERIFY(!grid->isVisible());
+            QCOMPARE(sheet->page(), 1);
+            window->setProperty("mode", 0);
+            window->resize(size);
+        }
+        // The patch list: a click on a fixture's patch, typed, Enter: patched,
+        // and on to the next row's; the plan beside it.
+        {
+            const QSize size = window->size();
+            window->resize(1600, 1000);
+            window->setProperty("mode", 1);
+            QTRY_VERIFY(item(window->contentItem(), "patchPlanView") && item(window->contentItem(), "patchPlanView")->isVisible());
+            // Once the rows are made again for the new size (the ones before go later).
+            QTest::qWait(200);
+            auto *cell = item(window->contentItem(), "cell_0_patch");
+            QTRY_VERIFY(cell && cell->isVisible() && cell->width() > 0);
+            const QString first = backend.plan()->rows().first().toMap().value("uuid").toString();
+            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/patch.png");
+            {
+                const QPoint at = cell->mapToScene(QPointF(cell->width() / 2, cell->height() / 2)).toPoint();
+                QTest::mouseMove(window, at);
+                QTest::mousePress(window, Qt::LeftButton, {}, at);
+                QTest::qWait(30);
+                QTest::mouseRelease(window, Qt::LeftButton, {}, at);
+            }
+            QTest::qWait(100);
+            QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem()->objectName() == "cellEditor");
+            QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+            for (const char c : QByteArray("9.301"))
+                QTest::keyClick(window, c);
+            QTest::keyClick(window, Qt::Key_Return);
+            const auto patchOf = [&] {
+                for (const Fixture &x : backend.plan()->fixtures())
+                    if (x.uuid == first) return QString("%1.%2").arg(x.universe).arg(x.address);
+                return QString();
+            };
+            QTRY_COMPARE(patchOf(), QString("9.301"));
+            if (backend.plan()->rows().size() > 1)
+                QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem()->objectName() == "cellEditor");
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!window->activeFocusItem() || window->activeFocusItem()->objectName() != "cellEditor");
+            backend.plan()->undo();
+
+            // Two more; a lasso round the whole plan beside it picks the three fixtures.
+            const QPointF hang = backend.plan()->fixtures().first().pos;
+            backend.plan()->addFixture("Acme@Probe@1.gdtf", "Basic", hang.x() + 500, hang.y());
+            backend.plan()->addFixture("Acme@Probe@1.gdtf", "Basic", hang.x() - 500, hang.y());
+            auto *pane = item(window->contentItem(), "patchPlanMouse");
+            QTest::qWait(100);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, pane->mapToScene(QPointF(5, 5)).toPoint());
+            QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, pane->mapToScene(QPointF(5, 5)).toPoint()); // fitted
+            QTest::qWait(100);
+            const QPoint from = pane->mapToScene(QPointF(4, 4)).toPoint();
+            const QPoint to = pane->mapToScene(QPointF(pane->width() - 4, pane->height() - 4)).toPoint();
+            QTest::mousePress(window, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 8; ++i)
+                QTest::mouseMove(window, from + (to - from) * i / 8, 5);
+            QTest::mouseRelease(window, Qt::LeftButton, {}, to);
+            QCOMPARE(backend.plan()->selectionInfo().value("kind").toString(), QString("fixture"));
+            QCOMPARE(backend.plan()->selectionInfo().value("fixtures").toInt(), 3);
+            // Numbered on and patched on from the bar above the list.
+            auto *ids = item(window->contentItem(), "severalIds");
+            QTRY_VERIFY(ids->isVisible());
+            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/several.png");
+            ids->forceActiveFocus();
+            for (const char ch : QByteArray("41"))
+                QTest::keyClick(window, ch);
+            QTest::keyClick(window, Qt::Key_Return);
+            QList<int> numbers;
+            for (const Fixture &x : backend.plan()->fixtures())
+                numbers.append(x.fixtureId);
+            std::sort(numbers.begin(), numbers.end());
+            QCOMPARE(numbers, QList<int>({41, 42, 43}));
+            auto *patchField = item(window->contentItem(), "severalPatch");
+            patchField->forceActiveFocus();
+            for (const char ch : QByteArray("3.1"))
+                QTest::keyClick(window, ch);
+            QTest::keyClick(window, Qt::Key_Return);
+            QStringList patched;
+            for (const Fixture &x : backend.plan()->fixtures())
+                patched.append(QString("%1.%2").arg(x.universe).arg(x.address));
+            patched.sort();
+            QCOMPARE(patched, QStringList({"3.1", "3.4", "3.7"})); // three channels each
+            // Ctrl on a row takes it out; Shift picks a run.
+            QTest::qWait(100);
+            auto *row1 = item(window->contentItem(), "cell_1_type");
+            QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, row1->mapToScene(QPointF(10, 10)).toPoint());
+            QCOMPARE(backend.plan()->selectionInfo().value("fixtures").toInt(), 2);
+            QTest::qWait(100);
+            auto *row0 = item(window->contentItem(), "cell_0_type");
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, row0->mapToScene(QPointF(10, 10)).toPoint());
+            QCOMPARE(backend.plan()->selectionInfo().value("fixtures").toInt(), 1);
+            QTest::qWait(100);
+            auto *row2 = item(window->contentItem(), "cell_2_type");
+            QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, row2->mapToScene(QPointF(10, 10)).toPoint());
+            QCOMPARE(backend.plan()->selectionInfo().value("fixtures").toInt(), 3);
+            for (int i = 0; i < 4; ++i) // the patch, the numbers, the two fixtures
+                backend.plan()->undo();
+            QCOMPARE(backend.plan()->fixtures().size(), 1);
+            window->setProperty("mode", 0);
+            window->resize(size);
+        }
 
         // The GDTF Share window opens on G.
         auto *share = window->findChild<QObject *>("shareDialog");

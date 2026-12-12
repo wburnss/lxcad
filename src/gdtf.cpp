@@ -125,6 +125,11 @@ private:
             if (m_type.beams.size() < kMaxParts)
                 m_type.beams.append({world, g.attribute(QStringLiteral("BeamAngle"), QStringLiteral("25")).toDouble(),
                                      radius > 0 ? radius : 0.05});
+            // A lens with a model of its own (each pixel of a wash's face, say): drawn too.
+            if (model != m_models.constEnd() && !model->file.isEmpty() && model->length > 0 && model->width > 0
+                && m_type.parts.size() < kMaxParts)
+                m_type.parts.append({g.attribute(QStringLiteral("Model")), model->file, QString(), QString(),
+                                     QVector3D(float(model->length), float(model->width), float(model->height)), world, plan});
         } else if (model != m_models.constEnd() && model->length > 0 && model->width > 0) {
             // The model's box is centered on its geometry; seen from above,
             // it covers the extent of its eight corners.
@@ -141,7 +146,7 @@ private:
             }
             m_type.outline.append(QRectF(QPointF(minX, minY), QPointF(maxX, maxY)));
             if (m_type.parts.size() < kMaxParts)
-                m_type.parts.append({g.attribute(QStringLiteral("Model")), model->file, QString(),
+                m_type.parts.append({g.attribute(QStringLiteral("Model")), model->file, QString(), QString(),
                                      QVector3D(float(model->length), float(model->width), float(model->height)), world, plan});
         }
 
@@ -536,10 +541,10 @@ QList<QPainterPath> silhouette(const QString &path, const QList<GdtfPart> &parts
         boxPath.addPolygon(hull(box));
         boxPath.closeSubpath();
         QPainterPath shape;
-        if (!part.gltfEntry.isEmpty()) {
-            const QByteArray data = Zip::read(path, part.gltfEntry);
+        if (!part.gltfEntry.isEmpty() || !part.entry3ds.isEmpty()) {
+            const QByteArray data = Zip::read(path, part.gltfEntry.isEmpty() ? part.entry3ds : part.gltfEntry);
             if (data.size() < 8 * 1024 * 1024)
-                shape = outlineFromAbove(Glb::parse(data), part.plan);
+                shape = outlineFromAbove(part.gltfEntry.isEmpty() ? Glb::from3ds(data, part.size) : Glb::parse(data), part.plan);
             if (shape.isEmpty())
                 return {};
             const QRectF a = shape.boundingRect(), b = boxPath.boundingRect();
@@ -591,6 +596,10 @@ GdtfType load(const QString &path, QString *error) {
         const QString entry = QStringLiteral("models/gltf/%1.glb").arg(part.file);
         if (!part.file.isEmpty() && entries.contains(entry, Qt::CaseInsensitive))
             part.gltfEntry = entry;
+        else if (!part.file.isEmpty())
+            for (const QString &e : entries)
+                if (e.compare(QStringLiteral("models/3ds/%1.3ds").arg(part.file), Qt::CaseInsensitive) == 0)
+                    part.entry3ds = e;
     }
     type.silhouette = silhouette(path, type.parts);
     // Its outline round everything, drawn heavier than the parts inside.

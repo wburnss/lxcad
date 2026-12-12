@@ -41,6 +41,9 @@ struct Pipe {
     QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
     QString group;  // the group it moves and is picked with, if any
     bool labelHidden = false; // its name and trim left off the plan
+    // Named apart from the structure it is part of (Plan::positionName): a
+    // position of its own.
+    bool ownName = false;
     QPointF labelOffset;      // its name and trim moved from where they go, mm
     QPointF sheetLabelOffset; // the same on the printed sheet, which has its own
     // On the sheet's elevations, "front:name" and "side:name": paper mm, +y up.
@@ -256,12 +259,24 @@ public:
     Q_INVOKABLE void setSheetLabelShown(const QString &view, const QString &what, bool on);
     // The fixture report's columns, in their order: "id", "type", "mode",
     // "channels", "patch", "x", "y", "z", "layer", "pipe", "gel", "purpose",
-    // "power", "weight". At least one.
+    // "power", "weight". At least one. One put back goes where it was in
+    // that list among those shown; moving one puts it before the column now
+    // at `slot` (the number shown: after the last).
     QStringList reportColumns() const { return m_reportColumns; }
     Q_INVOKABLE void setReportColumn(const QString &key, bool on);
+    Q_INVOKABLE void moveReportColumn(const QString &key, int slot);
     Q_INVOKABLE bool reportColumnShown(const QString &key) const { return m_reportColumns.contains(key); }
-    // One kind of page in or out; the last one stays.
+    // One kind of page in or out; the last one stays. The pages go in any
+    // order, a "3d" for each 3D view (the n-th one the n-th view).
     Q_INVOKABLE void setSheetPage(const QString &kind, bool on);
+    // A page (of sheetPageList) moved to take the place of the page `onto`
+    // (after it when that is further on, before it when back; the count or
+    // more: last), a report's pages all together; or taken out, a report
+    // whole, a 3D view with its page.
+    Q_INVOKABLE void moveSheetPage(int from, int onto);
+    Q_INVOKABLE void removeSheetPage(int page);
+    // Each page's place in sheetPages().
+    QList<int> sheetPageUnits() const;
     // Every page in order, the report's once a page: "top", "front", "side", "3d", "report".
     QStringList sheetPageList() const;
     // One of them, by its kind (`report` the report page's number).
@@ -442,6 +457,18 @@ public:
     // splitting a fixture across universes.
     Q_INVOKABLE void autoPatch(int universe, int address);
     Q_INVOKABLE void unpatchSelection();
+    // One fixture's "patch", "fixtureId", "unit", "name" or "gel", as typed
+    // in the patch list. A patch reads "2.101" (universe.address), "101" (in
+    // its universe, the first when unpatched), "1025" (counted on from 1.001)
+    // or nothing ("", "0", "-": unpatched). False when it can't be read.
+    Q_INVOKABLE bool setFixtureValue(const QString &uuid, const QString &key, const QString &text);
+    // The patch typed, as {universe, address} (address 0: unpatched); empty when it can't be read.
+    static QVariantMap readPatch(const QString &text, int universe);
+    // The same, for QML: a patch typed to patch from ({} when it can't be read, or reads as none).
+    Q_INVOKABLE QVariantMap patchFrom(const QString &text) const {
+        const QVariantMap p = readPatch(text, 1);
+        return p.value(QStringLiteral("address")).toInt() > 0 ? p : QVariantMap();
+    }
 
     // Groups: the selection becomes one, picked and moved together; or comes apart.
     Q_INVOKABLE bool groupSelection();
@@ -485,6 +512,10 @@ public:
     // Picks `uuid` and the rest of its group, or it alone when `alone` is set.
     Q_INVOKABLE void select(const QString &uuid, bool additive = false, bool alone = false);
     Q_INVOKABLE void selectIn(double x1, double y1, double x2, double y2, bool additive = false);
+    // The patch list's: only the fixtures in the box (its plan's lasso), or
+    // those named (a run of its rows), added to the selection or instead of it.
+    Q_INVOKABLE void selectFixturesIn(double x1, double y1, double x2, double y2, bool additive = false);
+    Q_INVOKABLE void selectFixtures(const QStringList &uuids, bool additive = false);
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void selectSameType();
@@ -503,6 +534,11 @@ public:
     // Fixtures of a type the library has replaced with a newer revision take
     // the new one; returns how many changed.
     Q_INVOKABLE int relinkTypes();
+    // The selected fixtures become of `type`, in `mode` (its first when it
+    // has no such mode), where they are and as they were otherwise: their
+    // numbers, patch, gel, aim. A name that was the old type's own becomes
+    // the new one's. Returns how many changed.
+    Q_INVOKABLE int replaceSelectedType(const QString &type, const QString &mode);
     Q_INVOKABLE bool importMvr(const QString &path);
     Q_INVOKABLE bool exportCsv(const QString &path);
     Q_INVOKABLE bool exportPdf(const QString &path);
@@ -522,21 +558,63 @@ public:
     // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
     QTransform sheetTransform(const QRectF &page, double dpmm, int *scale = nullptr, QRectF *drawing = nullptr,
                               const QString &view = QStringLiteral("top")) const;
+    // Structures: truss pieces that meet, end to end or at a corner, and
+    // pipes grouped together. Each is one position, named by its first run
+    // (its head), unless one of its pipes is named on its own. Every pipe's
+    // uuid, to the index of the pipe whose name it goes by; `joined` taken
+    // as not named on its own.
+    QHash<QString, int> structureHeads(const QString &joined = QString()) const;
+    // The pipes of the structure `uuid` is part of, itself included (indices).
+    QList<int> structureOf(const QString &uuid) const;
+    // The name of the position a pipe is part of.
+    QString positionName(const Pipe &p) const;
+    // The rig by position: each structure, then the floor (what stands on it
+    // and the stands), what hangs there and what it is built of, weighed.
+    struct PositionItem {
+        QString label;
+        int count = 0;
+        double each = 0; // kg, < 0 unknown
+    };
+    struct Position {
+        QString name;
+        QString trim; // its height, or the heights it spans; empty on the floor
+        bool floor = false;
+        QList<PositionItem> fixtures, structure;
+        double fixtureWeight = 0, structureWeight = 0;
+        bool unknown = false; // something in it without a weight
+    };
+    QList<Position> positions() const;
+    int positionReportPageCount() const;
     // The fixture report after the sheet: a table of every fixture shown, its
     // ID, type, mode, patch, position and layer, as many pages as it takes.
+    // Fixtures of a type together, a blank line between types, and a type
+    // kept on one page when it fits on one.
     int reportPageCount() const;
+    // The report's columns across a page `width` wide, from its left: each
+    // one's key and its left and right edges; and its heading row, top and
+    // bottom, on a page `top`, in the same units as dpmm.
+    struct ReportColumnEdge { QString key; double left, right; };
+    QList<ReportColumnEdge> reportColumnEdges(double width) const;
+    static QPair<double, double> reportHeading(double top, double dpmm);
     // The rig drawn in 3D as a line drawing, in perspective from the house
     // (flat shaded faces with black outlines, white truss), filling `area`.
     // In perspective from its camera; or, `view` "front" or "side", square on
     // as an elevation, `t` mapping that view's (u, v) to the page.
+    // `sketch` is which of the 3D views.
     void paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, const QString &view = QStringLiteral("3d"),
-                       const QTransform &t = QTransform()) const;
-    // A page of the sheet with that drawing on it, a small title in its corner.
-    void paintSketchPage(QPainter &painter, const QRectF &page, double dpmm) const;
-    // The 3D drawing looks from here (plan mm) toward `look`; a null look
-    // goes back to the view from the house.
-    Q_INVOKABLE void setSketchCamera(const QVector3D &eye, const QVector3D &look);
-    Q_INVOKABLE bool hasSketchCamera() const { return !m_sketchLook.isNull(); }
+                       const QTransform &t = QTransform(), int sketch = 0) const;
+    // A page of the sheet with one 3D view on it, a small title in its corner.
+    void paintSketchPage(QPainter &painter, const QRectF &page, double dpmm, int sketch = 0) const;
+    // The 3D views, a page each: the drawing looks from here (plan mm)
+    // toward `look`; a null look goes back to the view from the house.
+    Q_INVOKABLE void setSketchCamera(const QVector3D &eye, const QVector3D &look, int sketch = 0);
+    Q_INVOKABLE bool hasSketchCamera(int sketch = 0) const { return !m_sketchViews.value(sketch).look.isNull(); }
+    Q_INVOKABLE int sketchViewCount() const { return int(m_sketchViews.size()); }
+    // Where one looks from and which way (a null look: from the house).
+    struct SketchView { QVector3D eye, look; };
+    // Another view, after the others (its number); one gone, the first one staying.
+    Q_INVOKABLE int addSketchView(const QVector3D &eye, const QVector3D &look);
+    Q_INVOKABLE void removeSketchView(int sketch);
     // The part of the plan the sheet shows, corner to corner in plan mm, at the
     // largest scale it fits at; none (a zero size) shows it all.
     // The part of a view printed (on the plan x and y, on an elevation across
@@ -560,13 +638,26 @@ public:
     Q_INVOKABLE void setOrigin(double x, double y);
     // Where it looks from now, for moving it on the preview: {eye, look, middle}
     // (middle is the rig's, to turn about); moved live between begin and end.
-    Q_INVOKABLE QVariantMap sketchCamera() const;
+    Q_INVOKABLE QVariantMap sketchCamera(int sketch = 0) const;
     Q_INVOKABLE void beginSketchMove();
-    Q_INVOKABLE void moveSketchCamera(const QVector3D &eye, const QVector3D &look);
+    Q_INVOKABLE void moveSketchCamera(const QVector3D &eye, const QVector3D &look, int sketch = 0);
     Q_INVOKABLE void endSketchMove();
-    void sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward) const;
+    void sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward, int sketch = 0) const;
     void sketchBounds(QVector3D *lo, QVector3D *hi, QList<QVector3D> *points = nullptr) const;
     QList<const Fixture *> reportFixtures() const;
+    // Each report page's lines: an index in reportFixtures(), or -1 for a blank line.
+    QList<QList<int>> reportLayout(double pageHeightMm) const;
+    // Blocks of `sizes` lines in pages of `rows`: a blank line (-1) between
+    // two on a page, and a block kept on one page when it fits on one; the
+    // lines numbered on from 0.
+    static QList<QList<int>> layoutBlocks(const QList<int> &sizes, int rows);
+    // The position report's lines, and its pages of them.
+    struct PositionLine {
+        enum Kind { Heading, Item, Total } kind = Item;
+        QStringList texts; // item, quantity, each, fixtures, structure, total
+    };
+    QList<QList<PositionLine>> positionBlocks() const;
+    void paintPositionReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
     void paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
 
     QJsonObject toJson() const;
@@ -665,7 +756,7 @@ private:
                                 QStringLiteral("side:id")};
     QStringList m_reportColumns{QStringLiteral("id"), QStringLiteral("type"), QStringLiteral("mode"), QStringLiteral("channels"),
                                 QStringLiteral("patch"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
-    QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
+    QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report"), QStringLiteral("positions")};
     QHash<QString, QPointF> m_blockPlaces;
     // Writes the title block from `at`, `width` wide and at most `room` high,
     // `k` times the usual size; draws it only when `draw`. Its height.
@@ -675,7 +766,9 @@ private:
     // it is still the selection, numbering and patching follow that order.
     QStringList m_clicked;
     QStringList m_legendOrder; // legend keys as put in order by hand
-    QVector3D m_sketchEye, m_sketchLook;
+    QList<SketchView> m_sketchViews{SketchView{}}; // one at least
+    void fitSketchPages();
+    void insertSheetKind(const QString &kind);
     QString m_labelUuid, m_labelPart;
     bool m_labelSheet = false;
     QString m_labelView;

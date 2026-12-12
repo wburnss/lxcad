@@ -18,6 +18,7 @@
 #include <QUrl>
 #include <QVector3D>
 
+#include "glb.h"
 #include "ziparchive.h"
 
 #include <algorithm>
@@ -189,6 +190,12 @@ QMatrix4x4 toQt(const QMatrix4x4 &m) {
     return p * m * p.transposed();
 }
 
+// A part's .3ds model as a .glb.
+QByteArray glbFrom3ds(const QByteArray &data, const QVector3D &size) {
+    const Glb::Mesh mesh = Glb::from3ds(data, size);
+    return mesh.isEmpty() ? QByteArray() : Glb::write(mesh, QColor(64, 64, 68), true);
+}
+
 QVariantMap placement(const QMatrix4x4 &gdtf) {
     const QMatrix4x4 q = toQt(gdtf);
     return {
@@ -230,6 +237,27 @@ QVariantMap Library::scene3d(const QString &fileName) {
                         local.clear();
                 }
                 unpacked.insert(part.gltfEntry, local);
+            }
+            if (!local.isEmpty())
+                model = QUrl::fromLocalFile(local);
+        } else if (!part.entry3ds.isEmpty()) {
+            // Only a .3ds: made a .glb once, in metres and glTF's axes, stretched to the
+            // size the description gives the part (makers draw in mm, inches or metres).
+            const QString key = part.entry3ds + QLatin1Char('|') + part.model;
+            QString local = unpacked.value(key);
+            if (local.isEmpty()) {
+                local = folder + QLatin1Char('/') + QFileInfo(part.entry3ds).completeBaseName() + QLatin1Char('-')
+                        + QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex().left(8))
+                        + QStringLiteral(".3ds-v1.glb");
+                if (!QFileInfo::exists(local)) {
+                    const QByteArray glb = glbFrom3ds(Zip::read(t->path, part.entry3ds), part.size);
+                    QDir().mkpath(folder);
+                    QSaveFile file(local);
+                    file.setDirectWriteFallback(false);
+                    if (glb.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(glb) != glb.size() || !file.commit())
+                        local.clear();
+                }
+                unpacked.insert(key, local);
             }
             if (!local.isEmpty())
                 model = QUrl::fromLocalFile(local);

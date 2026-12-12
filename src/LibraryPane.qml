@@ -219,6 +219,24 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
             }
         }
+        // The fixtures picked on the plan become this type, in this mode, where they are.
+        Button {
+            id: replaceButton
+            objectName: "replaceSelected"
+            readonly property int picked: plan.selectionInfo.fixtures || 0
+            Layout.fillWidth: true
+            enabled: pane.currentFileName !== "" && picked > 0
+            text: picked > 0 ? qsTr("Replace the %Ln selected", "", picked) : qsTr("Replace the selected")
+            Material.roundedScale: theme.radius
+            focusPolicy: Qt.NoFocus
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("They keep their place, numbers, patch and gel: check the patch if the footprint changes")
+            ToolTip.delay: 500
+            onClicked: {
+                const n = plan.replaceSelectedType(pane.currentFileName, pane.currentMode)
+                backend.say(n > 0 ? qsTr("%Ln fixtures replaced", "", n) : qsTr("Already of this type and mode"))
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 6

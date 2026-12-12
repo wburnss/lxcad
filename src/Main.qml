@@ -45,6 +45,8 @@ ApplicationWindow {
     readonly property var turnPane: turnView === "front" ? frontPane : turnView === "side" ? sidePane : null
     // In 3D the beams are an option, off at first.
     property bool showBeams: false
+    // On the preview: every page small, to put them in order or take some out.
+    property bool sheetOverview: false
     // "select", "place" (the library's fixture type goes where you click), "pipe", "tape" or "shape".
     property string tool: "select"
     // The shape the Draw tool puts down: "rect", "ellipse", "line", "arrow", "box" or "drape".
@@ -943,8 +945,115 @@ ApplicationWindow {
                         Rectangle { visible: planPage.quad; y: topPane.height; height: 1; width: planPage.width; color: win.line }
                     }
 
-                    PatchTable {
-                        id: patchTable
+                    // The patch list, and the plan beside it to see what is patched where.
+                    SplitView {
+                        id: patchPage
+                        objectName: "patchPage"
+                        orientation: Qt.Horizontal
+                        PatchTable {
+                            id: patchTable
+                            SplitView.fillWidth: true
+                            SplitView.minimumWidth: 420
+                        }
+                        Item {
+                            id: patchPlanPane
+                            objectName: "patchPlan"
+                            visible: patchTable.planShown
+                            SplitView.preferredWidth: Math.round(patchPage.width * 0.38)
+                            SplitView.minimumWidth: 240
+                            clip: true
+                            PlanView {
+                                id: patchPlanView
+                                objectName: "patchPlanView"
+                                anchors.fill: parent
+                                plan: backend.plan
+                                background: theme.background
+                                foreground: theme.foreground
+                                muted: win.muted
+                                accent: theme.accent
+                                conflict: win.danger
+                            }
+                            // Fitted when it is first seen, and each time the patch tab opens.
+                            Timer { id: patchPlanFit; interval: 50; onTriggered: patchPlanView.fit() }
+                            Connections {
+                                target: win
+                                function onModeChanged() { if (win.mode === 1) patchPlanFit.restart() }
+                            }
+                            onVisibleChanged: if (visible) patchPlanFit.restart()
+                            WheelHandler {
+                                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                onWheel: (event) => patchPlanView.zoomAt(Math.pow(1.0015, event.angleDelta.y), point.position.x, point.position.y)
+                            }
+                            // A click picks the fixture there (its row comes into sight), Ctrl or Shift
+                            // adds it; a drag round fixtures picks them all (Ctrl adds them); a right or
+                            // middle drag moves around; a double click fits it.
+                            MouseArea {
+                                objectName: "patchPlanMouse"
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                property point last
+                                property point pressedAt
+                                property bool lasso: false
+                                cursorShape: pressed && !lasso ? Qt.ClosedHandCursor : Qt.CrossCursor
+                                onPressed: (mouse) => {
+                                    last = Qt.point(mouse.x, mouse.y)
+                                    pressedAt = last
+                                    lasso = mouse.button === Qt.LeftButton
+                                }
+                                onPositionChanged: (mouse) => {
+                                    if (lasso) {
+                                        if (Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) >= 4)
+                                            patchPlanView.band = Qt.rect(pressedAt.x, pressedAt.y, mouse.x - pressedAt.x, mouse.y - pressedAt.y)
+                                        return
+                                    }
+                                    patchPlanView.panBy(mouse.x - last.x, mouse.y - last.y)
+                                    last = Qt.point(mouse.x, mouse.y)
+                                }
+                                onReleased: (mouse) => {
+                                    const additive = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
+                                    const moved = Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) >= 4
+                                    patchPlanView.band = Qt.rect(0, 0, 0, 0)
+                                    if (!lasso)
+                                        return
+                                    lasso = false
+                                    if (moved) {
+                                        const a = patchPlanView.toPlan(pressedAt.x, pressedAt.y), b = patchPlanView.toPlan(mouse.x, mouse.y)
+                                        plan.selectFixturesIn(a.x, a.y, b.x, b.y, additive)
+                                        return
+                                    }
+                                    const p = patchPlanView.toPlan(mouse.x, mouse.y), q = patchPlanView.toPlan(mouse.x + 8, mouse.y)
+                                    const hit = plan.itemAt(p.x, p.y, Math.hypot(q.x - p.x, q.y - p.y))
+                                    if (hit !== "") plan.select(hit, additive, true)
+                                    else if (!additive) plan.clearSelection()
+                                }
+                                onCanceled: { lasso = false; patchPlanView.band = Qt.rect(0, 0, 0, 0) }
+                                onDoubleClicked: patchPlanView.fit()
+                            }
+                            Label {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 8
+                                elide: Text.ElideRight
+                                color: win.muted
+                                font.pixelSize: 12
+                                text: qsTr("Drag round fixtures to pick them, Ctrl to add · right drag to move · wheel to zoom")
+                            }
+                            Button {
+                                objectName: "patchPlanHide"
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: 6
+                                text: qsTr("Hide the plan")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 30
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: patchTable.planShown = false
+                            }
+                        }
                     }
 
                     // Qt Quick 3D starts the GPU pipeline, so the 3D view loads
@@ -1012,6 +1121,7 @@ ApplicationWindow {
                             objectName: "sheetView"
                             anchors.fill: parent
                             anchors.topMargin: sheetOptions.y + sheetOptions.height + 6
+                            visible: !win.sheetOverview
                             clip: true
                             plan: backend.plan
                             // Wheel to zoom, drag to move around, double click to see it whole.
@@ -1040,6 +1150,9 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 property bool labelDragging: false
                                 property bool blockDragging: false
+                                // A report column taken by its heading, and where it would go.
+                                property string columnKey: ""
+                                property int columnSlot: -1
                                 property bool picked: false
                                 property point pressedAt
                                 // Zoom to an area: the band dragged out, in this view's pixels.
@@ -1050,7 +1163,9 @@ ApplicationWindow {
                                 property point pressPlan
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                 cursorShape: turning ? Qt.ClosedHandCursor : sheetView.kind === "3d" ? Qt.OpenHandCursor
-                                           : labelDragging || blockDragging ? Qt.ClosedHandCursor
+                                           : labelDragging || blockDragging || columnKey !== "" ? Qt.ClosedHandCursor
+                                           : (sheetView.kind === "report" && containsMouse && plan.revision >= 0
+                                              && sheetView.reportColumnAt(mouseX, mouseY) !== "") ? Qt.OpenHandCursor
                                            : (sheetView.drawing && containsMouse && plan.revision >= 0 && sheetView.blockAt(mouseX, mouseY))
                                              ? Qt.OpenHandCursor
                                            : (sheetView.drawing && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
@@ -1083,6 +1198,14 @@ ApplicationWindow {
                                         return
                                     }
                                     pressedAt = Qt.point(mouse.x, mouse.y)
+                                    // A report column's heading: dragged across to put it elsewhere.
+                                    if (sheetView.kind === "report" && mouse.button === Qt.LeftButton) {
+                                        columnKey = sheetView.reportColumnAt(mouse.x, mouse.y)
+                                        if (columnKey !== "") {
+                                            columnSlot = -1
+                                            return
+                                        }
+                                    }
                                     if (sheetView.drawing && zoomArea.checked && mouse.button === Qt.LeftButton) {
                                         framing = true
                                         frameBand = Qt.rect(mouse.x, mouse.y, 0, 0)
@@ -1123,6 +1246,11 @@ ApplicationWindow {
                                                             Math.abs(mouse.x - pressedAt.x), Math.abs(mouse.y - pressedAt.y))
                                         return
                                     }
+                                    if (columnKey !== "") {
+                                        if (Math.abs(mouse.x - pressedAt.x) > 4 || columnSlot >= 0)
+                                            columnSlot = sheetView.reportSlotAt(mouse.x)
+                                        return
+                                    }
                                     if (blockDragging) {
                                         sheetView.moveBlockBy(mouse.x - last.x, mouse.y - last.y)
                                         last = Qt.point(mouse.x, mouse.y)
@@ -1137,6 +1265,12 @@ ApplicationWindow {
                                     last = Qt.point(mouse.x, mouse.y)
                                 }
                                 onReleased: (mouse) => {
+                                    if (columnKey !== "") {
+                                        if (columnSlot >= 0) plan.moveReportColumn(columnKey, columnSlot)
+                                        columnKey = ""
+                                        columnSlot = -1
+                                        return
+                                    }
                                     if (framing) {
                                         framing = false
                                         if (frameBand.width > 8 && frameBand.height > 8) {
@@ -1170,6 +1304,21 @@ ApplicationWindow {
                                 }
                                 onDoubleClicked: if (sheetView.kind !== "3d") sheetView.reset()
                             }
+                            // The report column being moved, and where it would go.
+                            Rectangle {
+                                readonly property rect r: sheetMouse.columnSlot >= 0 ? sheetView.reportColumnRect(sheetMouse.columnKey)
+                                                                                     : Qt.rect(0, 0, 0, 0)
+                                visible: sheetMouse.columnSlot >= 0
+                                x: r.x; y: r.y; width: r.width; height: r.height
+                                color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.18)
+                            }
+                            Rectangle {
+                                readonly property rect r: sheetMouse.columnSlot >= 0 ? sheetView.reportSlotRect(sheetMouse.columnSlot)
+                                                                                     : Qt.rect(0, 0, 0, 0)
+                                visible: sheetMouse.columnSlot >= 0
+                                x: r.x; y: r.y - 4; width: r.width; height: r.height + 8
+                                color: theme.accent
+                            }
                             // The area being dragged out to zoom to.
                             Rectangle {
                                 visible: sheetMouse.framing
@@ -1199,6 +1348,167 @@ ApplicationWindow {
                                 MenuItem { text: qsTr("Usual size"); onTriggered: plan.scaleLabel(labelMenu.uuid, labelMenu.part, 0) }
                             }
                         }
+                        // Every page small, in the PDF's order: dragged elsewhere, taken
+                        // out with its ×, opened with a click. A report's pages go together.
+                        GridView {
+                            id: pageGrid
+                            objectName: "pageGrid"
+                            visible: win.sheetOverview
+                            anchors.fill: sheetView
+                            anchors.margins: 12
+                            clip: true
+                            cellWidth: 236
+                            // A3 and A4 alike, landscape: √2 across one down, and its name under it.
+                            cellHeight: Math.round((cellWidth - 20) / Math.SQRT2) + 42
+                            model: sheetView.pages
+                            ScrollBar.vertical: ScrollBar {}
+                            // The page dragged, the one it would take the place of, and where the pointer is (in the content).
+                            property int dropAt: -1
+                            property int dragging: -1
+                            property point dragPoint
+                            function name(kind, nth, of) {
+                                const names = { top: qsTr("Plan"), front: qsTr("Front"), side: qsTr("Side"), "3d": qsTr("3D view"),
+                                                report: qsTr("Fixture report"), positions: qsTr("Weight by position") }
+                                return names[kind] + (of > 1 ? " " + (nth + 1) + "/" + of : "")
+                            }
+                            delegate: Item {
+                                id: tile
+                                required property int index
+                                required property string modelData
+                                objectName: "pageTile_" + index
+                                width: pageGrid.cellWidth
+                                height: pageGrid.cellHeight
+                                opacity: pageGrid.dragging === index ? 0.4 : 1
+                                Rectangle {
+                                    id: card
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    radius: Math.min(6, theme.radius)
+                                    color: tileMouse.containsMouse ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.06) : "transparent"
+                                    border.width: 2
+                                    border.color: sheetView.page === tile.index ? theme.accent : "transparent"
+                                    SheetView {
+                                        anchors.fill: parent
+                                        anchors.margins: 4
+                                        anchors.bottomMargin: 26
+                                        thumbnail: true
+                                        plan: backend.plan
+                                        page: tile.index
+                                    }
+                                    Label {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.margins: 6
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 12
+                                        color: theme.foreground
+                                        text: (tile.index + 1) + "  ·  " + pageGrid.name(tile.modelData,
+                                              sheetView.pages.slice(0, tile.index).filter(k => k === tile.modelData).length,
+                                              sheetView.pages.filter(k => k === tile.modelData).length)
+                                    }
+                                }
+                                MouseArea {
+                                    id: tileMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    // The grid would take the drag to scroll, and the drop would never come.
+                                    preventStealing: true
+                                    property point pressedAt
+                                    cursorShape: pageGrid.dragging >= 0 ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    onPressed: (mouse) => pressedAt = Qt.point(mouse.x, mouse.y)
+                                    onPositionChanged: (mouse) => {
+                                        if (!pressed) return
+                                        if (pageGrid.dragging < 0 && Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < 8) return
+                                        pageGrid.dragging = tile.index
+                                        // The page under the pointer, or the last past them all.
+                                        const p = mapToItem(pageGrid.contentItem, mouse.x, mouse.y)
+                                        pageGrid.dragPoint = p
+                                        const at = pageGrid.indexAt(p.x, p.y)
+                                        pageGrid.dropAt = at >= 0 ? at : pageGrid.count - 1
+                                    }
+                                    onReleased: {
+                                        if (pageGrid.dragging >= 0) {
+                                            // Moved last: the tiles are made again, this one with them.
+                                            const from = pageGrid.dragging, to = pageGrid.dropAt
+                                            pageGrid.dragging = -1
+                                            pageGrid.dropAt = -1
+                                            if (to >= 0 && to !== from) plan.moveSheetPage(from, to)
+                                            return
+                                        }
+                                        // A click: that page, large.
+                                        sheetView.page = tile.index
+                                        sheetView.reset()
+                                        win.sheetOverview = false
+                                    }
+                                    onCanceled: { pageGrid.dragging = -1; pageGrid.dropAt = -1 }
+                                }
+                                Button {
+                                    objectName: "pageRemove_" + tile.index
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.margins: 10
+                                    visible: (tileMouse.containsMouse || hovered) && sheetView.pageCount > 1 && pageGrid.dragging < 0
+                                    text: "×"
+                                    font.pixelSize: 16
+                                    implicitWidth: 30
+                                    implicitHeight: 30
+                                    topInset: 0
+                                    bottomInset: 0
+                                    focusPolicy: Qt.NoFocus
+                                    Material.roundedScale: theme.radius
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: tile.modelData === "report" || tile.modelData === "positions"
+                                                  ? qsTr("Take the whole report out of the PDF") : qsTr("Take this page out of the PDF")
+                                    ToolTip.delay: 400
+                                    onClicked: plan.removeSheetPage(tile.index)
+                                }
+                            }
+                            // The page it would take the place of, a bar on the side it goes.
+                            Rectangle {
+                                readonly property Item target: pageGrid.dragging >= 0 && pageGrid.dropAt >= 0 && pageGrid.dropAt !== pageGrid.dragging
+                                                               ? pageGrid.itemAtIndex(pageGrid.dropAt) : null
+                                visible: target !== null
+                                parent: pageGrid.contentItem
+                                z: 2
+                                x: target ? target.x + 6 : 0
+                                y: target ? target.y + 6 : 0
+                                width: pageGrid.cellWidth - 12
+                                height: pageGrid.cellHeight - 12
+                                radius: Math.min(6, theme.radius)
+                                color: "transparent"
+                                border.color: theme.accent
+                                border.width: 1
+                                Rectangle {
+                                    width: 4
+                                    radius: 2
+                                    height: parent.height
+                                    color: theme.accent
+                                    x: pageGrid.dropAt > pageGrid.dragging ? parent.width + 2 : -6
+                                }
+                            }
+                            // The page dragged, under the pointer.
+                            Rectangle {
+                                visible: pageGrid.dragging >= 0
+                                parent: pageGrid.contentItem
+                                z: 3
+                                width: 150
+                                height: Math.round(150 / Math.SQRT2)
+                                x: pageGrid.dragPoint.x - width / 2
+                                y: pageGrid.dragPoint.y - height / 2
+                                color: "white"
+                                opacity: 0.85
+                                border.color: theme.accent
+                                border.width: 2
+                                SheetView {
+                                    anchors.fill: parent
+                                    anchors.margins: 2
+                                    thumbnail: true
+                                    plan: backend.plan
+                                    page: Math.max(0, pageGrid.dragging)
+                                }
+                            }
+                        }
                         // The pages there are, one tab a kind, on as many lines as it takes
                         // beside the export button.
                         Flow {
@@ -1209,21 +1519,37 @@ ApplicationWindow {
                             anchors.right: sheetButtons.left
                             anchors.margins: 10
                             spacing: 6
+                            Button {
+                                objectName: "sheetOverview"
+                                text: qsTr("Pages")
+                                highlighted: win.sheetOverview
+                                flat: !win.sheetOverview
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: win.sheetOverview ? theme.accentForeground : theme.foreground
+                                onClicked: { zoomArea.checked = false; win.sheetOverview = true }
+                            }
+                            Rectangle { width: 1; height: 24; y: 6; color: win.line }
                             Repeater {
                                 model: [
                                     { text: qsTr("Plan"), kind: "top" },
                                     { text: qsTr("Front"), kind: "front" },
                                     { text: qsTr("Side"), kind: "side" },
                                     { text: qsTr("3D"), kind: "3d" },
-                                    { text: qsTr("Fixture report"), kind: "report" }
+                                    { text: qsTr("Fixture report"), kind: "report" },
+                                    { text: qsTr("Weight by position"), kind: "positions" }
                                 ]
                                 Button {
                                     required property var modelData
-                                    readonly property bool on: sheetView.kind === modelData.kind
+                                    readonly property bool on: !win.sheetOverview && sheetView.kind === modelData.kind
                                     objectName: "sheetPage_" + modelData.kind
                                     text: modelData.text
                                     visible: plan.sheetPages.indexOf(modelData.kind) >= 0
-                                             && (modelData.kind !== "report" || sheetView.reportCount > 0)
+                                             && sheetView.pageCount > 0 && plan.revision >= 0 && sheetView.countOf(modelData.kind) > 0
                                     highlighted: on
                                     flat: !on
                                     focusPolicy: Qt.NoFocus
@@ -1233,12 +1559,12 @@ ApplicationWindow {
                                     bottomInset: 0
                                     Material.roundedScale: theme.radius
                                     Material.foreground: on ? theme.accentForeground : theme.foreground
-                                    onClicked: { zoomArea.checked = false; sheetView.show(modelData.kind); sheetView.reset() }
+                                    onClicked: { zoomArea.checked = false; win.sheetOverview = false; sheetView.show(modelData.kind); sheetView.reset() }
                                 }
                             }
                             // Through the report's pages when it takes more than one.
                             Button {
-                                visible: sheetView.kind === "report" && sheetView.reportCount > 1
+                                visible: sheetView.reportCount > 1 && !win.sheetOverview
                                 text: "‹"
                                 flat: true
                                 enabled: sheetView.reportIndex > 0
@@ -1246,10 +1572,10 @@ ApplicationWindow {
                                 implicitHeight: 36
                                 topInset: 0
                                 bottomInset: 0
-                                onClicked: sheetView.page = sheetView.page - 1
+                                onClicked: sheetView.show(sheetView.kind, sheetView.reportIndex - 1)
                             }
                             Label {
-                                visible: sheetView.kind === "report" && sheetView.reportCount > 1
+                                visible: sheetView.reportCount > 1 && !win.sheetOverview
                                 height: 36
                                 verticalAlignment: Text.AlignVCenter
                                 text: qsTr("%1 of %2").arg(sheetView.reportIndex + 1).arg(sheetView.reportCount)
@@ -1257,7 +1583,7 @@ ApplicationWindow {
                                 font.pixelSize: 12
                             }
                             Button {
-                                visible: sheetView.kind === "report" && sheetView.reportCount > 1
+                                visible: sheetView.reportCount > 1 && !win.sheetOverview
                                 text: "›"
                                 flat: true
                                 enabled: sheetView.reportIndex < sheetView.reportCount - 1
@@ -1265,7 +1591,7 @@ ApplicationWindow {
                                 implicitHeight: 36
                                 topInset: 0
                                 bottomInset: 0
-                                onClicked: sheetView.page = sheetView.page + 1
+                                onClicked: sheetView.show(sheetView.kind, sheetView.reportIndex + 1)
                             }
                         }
                         // Under the pages: the paper, and what the page shown can do, on as
@@ -1294,7 +1620,8 @@ ApplicationWindow {
                                     { text: qsTr("Front"), kind: "front" },
                                     { text: qsTr("Side"), kind: "side" },
                                     { text: qsTr("3D"), kind: "3d" },
-                                    { text: qsTr("Report"), kind: "report" }
+                                    { text: qsTr("Report"), kind: "report" },
+                                    { text: qsTr("Weights"), kind: "positions" }
                                 ]
                                 CheckBox {
                                     required property var modelData
@@ -1461,7 +1788,7 @@ ApplicationWindow {
                             }
                             Button {
                                 objectName: "sketchHouse"
-                                visible: sheetView.kind === "3d" && plan.revision >= 0 && plan.hasSketchCamera()
+                                visible: sheetView.kind === "3d" && plan.revision >= 0 && plan.hasSketchCamera(sheetView.reportIndex)
                                 text: qsTr("From the house")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
@@ -1469,7 +1796,40 @@ ApplicationWindow {
                                 implicitHeight: 36
                                 topInset: 0
                                 bottomInset: 0
-                                onClicked: plan.setSketchCamera(Qt.vector3d(0, 0, 0), Qt.vector3d(0, 0, 0))
+                                onClicked: plan.setSketchCamera(Qt.vector3d(0, 0, 0), Qt.vector3d(0, 0, 0), sheetView.reportIndex)
+                            }
+                            // More 3D views, a page each: another from where this one looks, to turn elsewhere.
+                            Button {
+                                objectName: "sketchAdd"
+                                visible: sheetView.kind === "3d"
+                                text: qsTr("Add a 3D view")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: {
+                                    const from = plan.sketchCamera(sheetView.reportIndex)
+                                    const added = plan.addSketchView(from.eye, from.look)
+                                    sheetView.show("3d", added)
+                                }
+                            }
+                            Button {
+                                objectName: "sketchRemove"
+                                visible: sheetView.kind === "3d" && sheetView.reportCount > 1
+                                text: qsTr("Remove this view")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                onClicked: {
+                                    const was = sheetView.reportIndex
+                                    plan.removeSketchView(was)
+                                    sheetView.show("3d", Math.max(0, was - 1))
+                                }
                             }
                         }
                         Row {
@@ -1498,7 +1858,8 @@ ApplicationWindow {
                             elide: Text.ElideRight
                             color: win.muted
                             font.pixelSize: 12
-                            text: sheetView.kind === "3d"
+                            text: win.sheetOverview ? qsTr("Drag a page to put it elsewhere · × takes it out of the PDF · click to open it")
+                                  : sheetView.kind === "3d"
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
                                   : zoomArea.checked ? qsTr("Drag a box round the part of this view to print · Esc to stop")
                                   : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole")

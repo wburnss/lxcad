@@ -14,28 +14,38 @@ class SheetView : public QQuickPaintedItem {
     // Which of the plan's sheet pages (Plan::sheetPageList) is shown.
     Q_PROPERTY(int page READ page WRITE setPage NOTIFY pageChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pageCountChanged)
+    // Every page's kind, in order.
+    Q_PROPERTY(QStringList pages READ pages NOTIFY pageChanged)
     // What it is: "top", "front", "side", "3d" or "report"; a drawing is
     // one of the first three, with the title block.
     Q_PROPERTY(QString kind READ kind NOTIFY pageChanged)
     Q_PROPERTY(bool drawing READ drawing NOTIFY pageChanged)
-    // On the report: which of its pages, and how many it has.
+    // On a report: which of its pages, and how many it has.
     Q_PROPERTY(int reportIndex READ reportIndex NOTIFY pageChanged)
     Q_PROPERTY(int reportCount READ reportCount NOTIFY pageChanged)
+    // A small picture of its page, for the list of pages: no room round it, no shadow.
+    Q_PROPERTY(bool thumbnail READ thumbnail WRITE setThumbnail NOTIFY pageChanged)
 
 public:
     explicit SheetView(QQuickItem *parent = nullptr);
 
     Plan *plan() const { return m_plan; }
+    bool thumbnail() const { return m_thumbnail; }
+    void setThumbnail(bool on);
     void setPlan(Plan *plan);
     int page() const { return m_page; }
     void setPage(int page);
     int pageCount() const { return m_pageCount; }
+    QStringList pages() const { return m_pages; }
     QString kind() const { return m_pages.value(m_page); }
     bool drawing() const;
-    int reportIndex() const { return std::max(0, int(m_page - m_pages.indexOf(QStringLiteral("report")))); }
-    int reportCount() const { return int(m_pages.count(QStringLiteral("report"))); }
-    // The first page of that kind.
-    Q_INVOKABLE void show(const QString &kind);
+    // Which page of its kind this is, and how many that kind has (a report's pages).
+    int reportIndex() const { return std::max(0, int(m_pages.mid(0, m_page).count(kind()))); }
+    int reportCount() const { return int(m_pages.count(kind())); }
+    // How many pages of a kind there are.
+    Q_INVOKABLE int countOf(const QString &kind) const { return int(m_pages.count(kind)); }
+    // A page of that kind, the first one unless `index` says.
+    Q_INVOKABLE void show(const QString &kind, int index = 0);
     void paint(QPainter *painter) override;
     // Zooming keeps the sheet point under (x, y) in place; reset fits it again.
     Q_INVOKABLE void zoomAt(double factor, double x, double y);
@@ -52,6 +62,13 @@ public:
     // On the plan's page, the title block when it is on the plan: whether
     // (x, y) is on it, and moving it by (dx, dy) pixels.
     Q_INVOKABLE bool blockAt(double x, double y) const;
+    // On a report page: the column whose heading is at (x, y), or nothing;
+    // where one dropped at x goes (Plan::moveReportColumn's slot); and, in
+    // pixels, a column's heading and the edge before a slot.
+    Q_INVOKABLE QString reportColumnAt(double x, double y) const;
+    Q_INVOKABLE int reportSlotAt(double x) const;
+    Q_INVOKABLE QRectF reportColumnRect(const QString &key) const;
+    Q_INVOKABLE QRectF reportSlotRect(int slot) const;
     Q_INVOKABLE void moveBlockBy(double dx, double dy);
     // On the 3D page, its camera: turned about the rig by a drag of (dx, dy)
     // pixels, moved sideways with it, or brought nearer (factor < 1).
@@ -75,4 +92,6 @@ private:
     int m_page = 0;
     int m_pageCount = 1;
     QStringList m_pages;
+    bool m_thumbnail = false;
+    int m_wanted = 0; // the page asked for: a thumbnail keeps to it as the pages come and go
 };

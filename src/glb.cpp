@@ -1,6 +1,7 @@
 #include "glb.h"
 
 #include <QFile>
+#include <QtEndian>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -9,6 +10,7 @@
 #include <QMutex>
 #include <QQuaternion>
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 
@@ -45,6 +47,175 @@ QMatrix4x4 nodeMatrix(const QJsonObject &node) {
 }
 
 } // namespace
+
+QByteArray write(const Mesh &mesh, const QColor &color, bool flat) {
+    QList<QVector3D> points, normals;
+    QList<quint32> triangles;
+    if (flat) {
+        // Each triangle its own corners, with its normal.
+        for (qsizetype t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+            const QVector3D a = mesh.points.value(qsizetype(mesh.triangles[t])), b = mesh.points.value(qsizetype(mesh.triangles[t + 1])),
+                            c = mesh.points.value(qsizetype(mesh.triangles[t + 2]));
+            QVector3D n = QVector3D::crossProduct(b - a, c - a);
+            if (n.lengthSquared() < 1e-24f)
+                continue;
+            n.normalize();
+            for (const QVector3D &p : {a, b, c}) {
+                triangles.append(quint32(points.size()));
+                points.append(p);
+                normals.append(n);
+            }
+        }
+    } else {
+        points = mesh.points;
+        triangles = mesh.triangles;
+    }
+    QByteArray bin;
+    QVector3D lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+    for (const QVector3D &g : std::as_const(points)) {
+        const float v[3] = {g.x(), g.y(), g.z()};
+        bin.append(reinterpret_cast<const char *>(v), sizeof v);
+        lo = QVector3D(std::min(lo.x(), g.x()), std::min(lo.y(), g.y()), std::min(lo.z(), g.z()));
+        hi = QVector3D(std::max(hi.x(), g.x()), std::max(hi.y(), g.y()), std::max(hi.z(), g.z()));
+    }
+    const int pointBytes = int(bin.size());
+    for (const QVector3D &n : std::as_const(normals)) {
+        const float v[3] = {n.x(), n.y(), n.z()};
+        bin.append(reinterpret_cast<const char *>(v), sizeof v);
+    }
+    const int normalBytes = int(bin.size()) - pointBytes;
+    for (const quint32 i : std::as_const(triangles)) {
+        const quint32 le = qToLittleEndian(i);
+        bin.append(reinterpret_cast<const char *>(&le), 4);
+    }
+    const int indexBytes = int(bin.size()) - pointBytes - normalBytes;
+    while (bin.size() % 4)
+        bin.append('\0');
+    QJsonObject attributes{{QStringLiteral("POSITION"), 0}};
+    QJsonArray views{
+        QJsonObject{{QStringLiteral("buffer"), 0}, {QStringLiteral("byteOffset"), 0}, {QStringLiteral("byteLength"), pointBytes}, {QStringLiteral("target"), 34962}},
+        QJsonObject{{QStringLiteral("buffer"), 0}, {QStringLiteral("byteOffset"), pointBytes + normalBytes}, {QStringLiteral("byteLength"), indexBytes}, {QStringLiteral("target"), 34963}}};
+    QJsonArray accessors{
+        QJsonObject{{QStringLiteral("bufferView"), 0}, {QStringLiteral("componentType"), 5126}, {QStringLiteral("count"), int(points.size())},
+                    {QStringLiteral("type"), QStringLiteral("VEC3")},
+                    {QStringLiteral("min"), QJsonArray{lo.x(), lo.y(), lo.z()}}, {QStringLiteral("max"), QJsonArray{hi.x(), hi.y(), hi.z()}}},
+        QJsonObject{{QStringLiteral("bufferView"), 1}, {QStringLiteral("componentType"), 5125}, {QStringLiteral("count"), int(triangles.size())},
+                    {QStringLiteral("type"), QStringLiteral("SCALAR")}}};
+    if (!normals.isEmpty()) {
+        views.append(QJsonObject{{QStringLiteral("buffer"), 0}, {QStringLiteral("byteOffset"), pointBytes}, {QStringLiteral("byteLength"), normalBytes}, {QStringLiteral("target"), 34962}});
+        accessors.append(QJsonObject{{QStringLiteral("bufferView"), 2}, {QStringLiteral("componentType"), 5126}, {QStringLiteral("count"), int(normals.size())},
+                                     {QStringLiteral("type"), QStringLiteral("VEC3")}});
+        attributes.insert(QStringLiteral("NORMAL"), 2);
+    }
+    const QJsonObject gltf{
+        {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")},
+                                              {QStringLiteral("generator"), QStringLiteral("rigplan")}}},
+        {QStringLiteral("scene"), 0},
+        {QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}}},
+        {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("mesh"), 0}}}},
+        {QStringLiteral("materials"), QJsonArray{QJsonObject{
+            {QStringLiteral("doubleSided"), true},
+            {QStringLiteral("pbrMetallicRoughness"), QJsonObject{
+                {QStringLiteral("baseColorFactor"), QJsonArray{color.redF(), color.greenF(), color.blueF(), 1.0}},
+                {QStringLiteral("metallicFactor"), 0.0}, {QStringLiteral("roughnessFactor"), 0.8}}}}}},
+        {QStringLiteral("meshes"), QJsonArray{QJsonObject{{QStringLiteral("primitives"), QJsonArray{QJsonObject{
+            {QStringLiteral("attributes"), attributes}, {QStringLiteral("indices"), 1}, {QStringLiteral("material"), 0}}}}}}},
+        {QStringLiteral("buffers"), QJsonArray{QJsonObject{{QStringLiteral("byteLength"), int(bin.size())}}}},
+        {QStringLiteral("bufferViews"), views},
+        {QStringLiteral("accessors"), accessors},
+    };
+    QByteArray json = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
+    while (json.size() % 4)
+        json.append(' ');
+    QByteArray out;
+    const auto put = [&out](quint32 v) {
+        const quint32 le = qToLittleEndian(v);
+        out.append(reinterpret_cast<const char *>(&le), 4);
+    };
+    put(0x46546C67); // "glTF"
+    put(2);
+    put(quint32(12 + 8 + json.size() + 8 + bin.size()));
+    put(quint32(json.size()));
+    put(0x4E4F534A); // "JSON"
+    out.append(json);
+    put(quint32(bin.size()));
+    put(0x004E4942); // "BIN\0"
+    out.append(bin);
+    return out;
+}
+
+Mesh parse3ds(const QByteArray &data) {
+    Mesh out;
+    const auto at = [&data](qsizetype pos, auto zero) {
+        decltype(zero) v{};
+        if (pos >= 0 && pos + qsizetype(sizeof v) <= data.size())
+            std::memcpy(&v, data.constData() + pos, sizeof v);
+        return qFromLittleEndian(v);
+    };
+    if (data.size() < 16 || at(0, quint16()) != 0x4D4D)
+        return out;
+    quint32 base = 0; // the first point of the object being read
+    std::function<void(qsizetype, qsizetype, int)> walk = [&](qsizetype from, qsizetype to, int depth) {
+        qsizetype pos = from;
+        while (pos + 6 <= to && depth < 8) {
+            const quint16 id = at(pos, quint16());
+            const quint32 length = at(pos + 2, quint32());
+            if (length < 6 || pos + qsizetype(length) > to)
+                return;
+            const qsizetype body = pos + 6, end = pos + length;
+            if (id == 0x4D4D || id == 0x3D3D) {
+                walk(body, end, depth + 1);
+            } else if (id == 0x4000) { // an object: its name, then its parts
+                qsizetype p = body;
+                while (p < end && data[p] != '\0')
+                    ++p;
+                walk(p + 1, end, depth + 1);
+            } else if (id == 0x4100) { // a mesh: its points come before its faces
+                base = quint32(out.points.size());
+                walk(body, end, depth + 1);
+            } else if (id == 0x4110) {
+                const quint16 count = at(body, quint16());
+                for (int i = 0; i < count && body + 2 + (i + 1) * 12 <= end; ++i) {
+                    const qsizetype v = body + 2 + i * 12;
+                    out.points.append(QVector3D(at(v, float()), at(v + 4, float()), at(v + 8, float())));
+                }
+            } else if (id == 0x4120) {
+                const quint16 count = at(body, quint16());
+                const quint32 points = quint32(out.points.size()) - base;
+                for (int i = 0; i < count && body + 2 + (i + 1) * 8 <= end; ++i) {
+                    const qsizetype f = body + 2 + i * 8;
+                    const quint16 a = at(f, quint16()), b = at(f + 2, quint16()), c = at(f + 4, quint16());
+                    if (a < points && b < points && c < points)
+                        out.triangles << base + a << base + b << base + c;
+                }
+            }
+            pos = end;
+        }
+    };
+    walk(0, data.size(), 0);
+    return out;
+}
+
+Mesh from3ds(const QByteArray &data, const QVector3D &size) {
+    Mesh mesh = parse3ds(data);
+    if (mesh.isEmpty())
+        return mesh;
+    QVector3D lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
+    for (const QVector3D &p : std::as_const(mesh.points)) {
+        lo = QVector3D(std::min(lo.x(), p.x()), std::min(lo.y(), p.y()), std::min(lo.z(), p.z()));
+        hi = QVector3D(std::max(hi.x(), p.x()), std::max(hi.y(), p.y()), std::max(hi.z(), p.z()));
+    }
+    QList<float> ratios;
+    for (int k = 0; k < 3; ++k)
+        if (hi[k] - lo[k] > 1e-9f && size[k] > 1e-6f)
+            ratios.append(size[k] / (hi[k] - lo[k]));
+    std::sort(ratios.begin(), ratios.end());
+    // Nothing to go by: millimetres, as most are.
+    const float scale = ratios.isEmpty() ? 0.001f : ratios[(ratios.size() - 1) / 2];
+    for (QVector3D &p : mesh.points)
+        p = QVector3D(p.x(), p.z(), -p.y()) * scale;
+    return mesh;
+}
 
 Mesh parse(const QByteArray &data) {
     Mesh out;

@@ -27,6 +27,7 @@ struct GdtfPart {
     QString model;      // the model's name
     QString file;       // its file name without extension, or empty
     QString gltfEntry;  // "models/gltf/<file>.glb" when the archive has it
+    QString entry3ds;   // else "models/3ds/<file>.3ds", as the archive spells it, when it has that
     QVector3D size;     // length (X), width (Y), height (Z), in meters
     QMatrix4x4 world;   // in the fixture, meters
     // The same with the body level: a body tipped on its yoke (a profile

@@ -550,6 +550,9 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
     }
 
     // Pipes: a thick line with the name at the start and the trim height at the end.
+    // A structure carries its name once, on its head; its other pieces a
+    // trim of their own only where it differs.
+    const QHash<QString, int> heads = plan.structureHeads();
     for (const Pipe &p : plan.pipes()) {
         if (!plan.isVisible(p))
             continue;
@@ -617,6 +620,10 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         // pipe can have them hidden.
         if (p.isCorner() || p.labelHidden)
             continue;
+        const Pipe &head = plan.pipes()[heads.value(p.uuid, int(&p - plan.pipes().data()))];
+        const QString name = head.uuid == p.uuid ? p.name : QString();
+        if (name.isEmpty() && head.uuid != p.uuid && trimText(head) == trimText(p))
+            continue;
         const QPointF moved = shift(style.sheet ? p.sheetLabelOffset : p.labelOffset);
         // On the sheet its name and trim can be bigger or smaller than the rest.
         const double lp = style.labelPx * (style.sheet ? p.sheetLabelSize : 1);
@@ -636,7 +643,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             const QString height = trimText(p);
             const QFontMetricsF nameMetrics(pb), heightMetrics(pf);
             const double gap = lp * 0.6;
-            const double w = nameMetrics.horizontalAdvance(p.name) + gap + heightMetrics.horizontalAdvance(height);
+            const double w = nameMetrics.horizontalAdvance(name) + gap + heightMetrics.horizontalAdvance(height);
             const double h = lp * 1.6;
             QPointF at = mid + normal * clear;
             // The text's box sits on that side of the point.
@@ -651,7 +658,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             record(p.uuid, "name", box);
             painter.setFont(pb);
             painter.setPen(ink);
-            painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, p.name);
+            painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, name);
             painter.setFont(pf);
             painter.setPen(style.muted);
             painter.drawText(box, Qt::AlignRight | Qt::AlignVCenter, height);
@@ -667,7 +674,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         }
         const double h = lp * 1.6;
         const QString height = trimText(p);
-        const double nameW = QFontMetricsF(pb).horizontalAdvance(p.name), heightW = QFontMetricsF(pf).horizontalAdvance(height);
+        const double nameW = QFontMetricsF(pb).horizontalAdvance(name), heightW = QFontMetricsF(pf).horizontalAdvance(height);
         QRectF nameBox(left.x() - nameW - lp, left.y() - h / 2, nameW, h);
         QRectF heightBox(right.x() + lp, right.y() - h / 2, heightW, h);
         if (!moved.isNull()) {
@@ -680,11 +687,11 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             leader((a + b) / 2, both);
         }
         painter.setPen(ink);
-        painter.drawText(nameBox.adjusted(-2, 0, 2, 0), Qt::AlignRight | Qt::AlignVCenter, p.name);
+        painter.drawText(nameBox.adjusted(-2, 0, 2, 0), Qt::AlignRight | Qt::AlignVCenter, name);
         painter.setFont(pf);
         painter.setPen(style.muted);
         painter.drawText(heightBox.adjusted(-2, 0, 2, 0), Qt::AlignLeft | Qt::AlignVCenter, height);
-        if (!p.name.isEmpty())
+        if (!name.isEmpty())
             record(p.uuid, "name", nameBox);
         record(p.uuid, "name", heightBox);
     }

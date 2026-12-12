@@ -35,6 +35,7 @@ void SheetView::setPlan(Plan *plan) {
 }
 
 void SheetView::setPage(int page) {
+    m_wanted = page;
     page = std::clamp(page, 0, std::max(0, m_pageCount - 1));
     if (page == m_page)
         return;
@@ -54,7 +55,9 @@ void SheetView::countPages() {
         m_pageCount = int(m_pages.size());
         emit pageCountChanged();
     }
-    if (changed && !was.isEmpty() && m_pages.value(m_page) != was && m_pages.contains(was))
+    if (m_thumbnail)
+        m_page = m_wanted;
+    else if (changed && !was.isEmpty() && m_pages.value(m_page) != was && m_pages.contains(was))
         m_page = int(m_pages.indexOf(was));
     if (m_page >= m_pageCount)
         m_page = std::max(0, m_pageCount - 1);
@@ -67,10 +70,26 @@ bool SheetView::drawing() const {
     return k == QLatin1String("top") || k == QLatin1String("front") || k == QLatin1String("side");
 }
 
-void SheetView::show(const QString &kind) {
-    const qsizetype i = m_pages.indexOf(kind);
-    if (i >= 0)
-        setPage(int(i));
+void SheetView::show(const QString &kind, int index) {
+    // The index-th of that kind, or its last.
+    int last = -1, seen = 0;
+    for (int i = 0; i < m_pages.size(); ++i)
+        if (m_pages[i] == kind) {
+            last = i;
+            if (seen++ == index)
+                break;
+        }
+    if (last >= 0)
+        setPage(last);
+}
+
+void SheetView::setThumbnail(bool on) {
+    if (on == m_thumbnail)
+        return;
+    m_thumbnail = on;
+    countPages();
+    emit pageChanged();
+    update();
 }
 
 void SheetView::zoomAt(double factor, double x, double y) {
@@ -100,10 +119,13 @@ void SheetView::reset() {
 }
 
 QRectF SheetView::content(double *dpmmOut) const {
-    if (!m_plan || width() <= 2 * kGap || height() <= 2 * kGap)
+    if (!m_plan)
         return {};
     const QSizeF paper = m_plan->paperSize();
-    const double dpmm = std::min((width() - 2 * kGap) / paper.width(), (height() - 2 * kGap) / paper.height()) * m_zoom;
+    const double gap = m_thumbnail ? 2 : kGap;
+    if (width() <= 2 * gap || height() <= 2 * gap)
+        return {};
+    const double dpmm = std::min((width() - 2 * gap) / paper.width(), (height() - 2 * gap) / paper.height()) * m_zoom;
     const QSizeF size = paper * dpmm;
     const QRectF sheet(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2) + m_pan, size);
     if (dpmmOut)
@@ -175,6 +197,56 @@ void SheetView::moveBlockBy(double dx, double dy) {
                       kind());
 }
 
+QString SheetView::reportColumnAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (kind() != QLatin1String("report") || page.isEmpty())
+        return {};
+    const auto [top, bottom] = Plan::reportHeading(page.top(), dpmm);
+    if (y < top || y > bottom)
+        return {};
+    for (const Plan::ReportColumnEdge &c : m_plan->reportColumnEdges(page.width()))
+        if (x >= page.left() + c.left && x < page.left() + c.right)
+            return c.key;
+    return {};
+}
+
+int SheetView::reportSlotAt(double x) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!m_plan || page.isEmpty())
+        return 0;
+    // Before the first column whose middle is past x.
+    const QList<Plan::ReportColumnEdge> edges = m_plan->reportColumnEdges(page.width());
+    for (int i = 0; i < edges.size(); ++i)
+        if (x < page.left() + (edges[i].left + edges[i].right) / 2)
+            return i;
+    return int(edges.size());
+}
+
+QRectF SheetView::reportColumnRect(const QString &key) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!m_plan || page.isEmpty())
+        return {};
+    const auto [top, bottom] = Plan::reportHeading(page.top(), dpmm);
+    for (const Plan::ReportColumnEdge &c : m_plan->reportColumnEdges(page.width()))
+        if (c.key == key)
+            return QRectF(page.left() + c.left, top, c.right - c.left, bottom - top);
+    return {};
+}
+
+QRectF SheetView::reportSlotRect(int slot) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!m_plan || page.isEmpty())
+        return {};
+    const auto [top, bottom] = Plan::reportHeading(page.top(), dpmm);
+    const QList<Plan::ReportColumnEdge> edges = m_plan->reportColumnEdges(page.width());
+    const double x = page.left() + (slot < edges.size() ? edges.value(slot).left : page.width());
+    return QRectF(x - 1.5, top, 3, bottom - top);
+}
+
 QPointF SheetView::toPaper(double x, double y) const {
     double dpmm = 1;
     content(&dpmm);
@@ -197,8 +269,10 @@ void SheetView::paint(QPainter *painter) {
     const QRectF sheet = page.adjusted(-kMargin * dpmm, -kMargin * dpmm, kMargin * dpmm, kMargin * dpmm);
     painter->setRenderHint(QPainter::Antialiasing);
     painter->setPen(Qt::NoPen);
-    painter->setBrush(QColor(0, 0, 0, 60));
-    painter->drawRect(sheet.translated(3, 4));
+    if (!m_thumbnail) {
+        painter->setBrush(QColor(0, 0, 0, 60));
+        painter->drawRect(sheet.translated(3, 4));
+    }
     painter->setBrush(Qt::white);
     painter->drawRect(sheet);
     m_plan->paintSheetPage(*painter, page, dpmm, kind(), reportIndex());
@@ -210,8 +284,8 @@ struct SketchCam {
     QVector3D eye, look, target;
     double distance = 1;
 };
-SketchCam sketchCam(const Plan &plan) {
-    const QVariantMap m = plan.sketchCamera();
+SketchCam sketchCam(const Plan &plan, int sketch) {
+    const QVariantMap m = plan.sketchCamera(sketch);
     SketchCam c{m.value(QStringLiteral("eye")).value<QVector3D>(), m.value(QStringLiteral("look")).value<QVector3D>()};
     const QVector3D middle = m.value(QStringLiteral("middle")).value<QVector3D>();
     c.distance = std::max(1000.0, double(QVector3D::dotProduct(middle - c.eye, c.look)));
@@ -223,7 +297,7 @@ SketchCam sketchCam(const Plan &plan) {
 void SheetView::orbitSketch(double dx, double dy) {
     if (!m_plan)
         return;
-    SketchCam c = sketchCam(*m_plan);
+    SketchCam c = sketchCam(*m_plan, reportIndex());
     // Round the vertical through the rig, then up and down, never past straight down or level.
     QVector3D back = -c.look;
     back = QQuaternion::fromAxisAndAngle(0, 0, 1, float(-dx * 0.3)).rotatedVector(back);
@@ -232,7 +306,7 @@ void SheetView::orbitSketch(double dx, double dy) {
     const double elevation = qRadiansToDegrees(std::asin(std::clamp(double(tipped.z()), -1.0, 1.0)));
     if (elevation > -10 && elevation < 85)
         back = tipped;
-    m_plan->moveSketchCamera(c.target + back * float(c.distance), -back);
+    m_plan->moveSketchCamera(c.target + back * float(c.distance), -back, reportIndex());
 }
 
 void SheetView::panSketch(double dx, double dy) {
@@ -242,19 +316,19 @@ void SheetView::panSketch(double dx, double dy) {
     const QRectF page = content(&dpmm);
     if (page.height() <= 0)
         return;
-    const SketchCam c = sketchCam(*m_plan);
+    const SketchCam c = sketchCam(*m_plan, reportIndex());
     // A pixel is this many mm at the rig's distance (the page's height is the 45° lens).
     const double mm = 2 * c.distance * std::tan(qDegreesToRadians(22.5)) / page.height();
     const QVector3D right = QVector3D::crossProduct(c.look, QVector3D(0, 0, 1)).normalized();
     const QVector3D up = QVector3D::crossProduct(right, c.look);
     const QVector3D move = (-right * float(dx) + up * float(dy)) * float(mm);
-    m_plan->moveSketchCamera(c.eye + move, c.look);
+    m_plan->moveSketchCamera(c.eye + move, c.look, reportIndex());
 }
 
 void SheetView::zoomSketch(double factor) {
     if (!m_plan)
         return;
-    const SketchCam c = sketchCam(*m_plan);
+    const SketchCam c = sketchCam(*m_plan, reportIndex());
     const double distance = std::clamp(c.distance * factor, 1500.0, 200000.0);
-    m_plan->moveSketchCamera(c.target - c.look * float(distance), c.look);
+    m_plan->moveSketchCamera(c.target - c.look * float(distance), c.look, reportIndex());
 }

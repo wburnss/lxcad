@@ -1,5 +1,7 @@
 #include "mvr.h"
 
+#include <QColor>
+#include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDomDocument>
 #include <QFile>
@@ -10,6 +12,7 @@
 #include <QJsonObject>
 #include <QLineF>
 #include <QRegularExpression>
+#include <QTemporaryDir>
 #include <QUuid>
 #include <QVector3D>
 #include <QtEndian>
@@ -19,6 +22,8 @@
 #include <cstring>
 #include <functional>
 
+#include "drapegeometry.h"
+#include "glb.h"
 #include "library.h"
 #include "plan.h"
 #include "truss.h"
@@ -68,62 +73,179 @@ QString formatPlacement(const QVector3D &u, const QVector3D &v, const QVector3D 
              num(w.x()), num(w.y()), num(w.z()), num(o.x()), num(o.y()), num(o.z()));
 }
 
-// A plain square tube along X, in meters as glTF wants, for a pipe.
-// A box along x: a 48 mm pipe, or the outline of a truss, standing on its trim height.
-QByteArray pipeGlb(double lengthMm, double widthMm = 48, double heightMm = 0) {
-    const float hx = float(lengthMm / 2000.0), h = float(widthMm / 2000.0);
-    // glTF has y up: the height runs along y, the width along z.
-    const float z0 = heightMm > 0 ? 0.f : -h, z1 = heightMm > 0 ? float(heightMm / 1000.0) : h;
-    const float corners[8][3] = {
-        {-hx, z0, -h}, {hx, z0, -h}, {hx, z1, -h}, {-hx, z1, -h},
-        {-hx, z0, h},  {hx, z0, h},  {hx, z1, h},  {-hx, z1, h},
-    };
-    const quint16 indices[36] = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
-                                 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7};
-    QByteArray bin(reinterpret_cast<const char *>(corners), sizeof corners);
-    bin.append(reinterpret_cast<const char *>(indices), sizeof indices);
-    while (bin.size() % 4)
-        bin.append('\0');
+// Triangles to write as a .glb, in MVR's axes (Z up) and millimetres.
+struct MeshOut {
+    QList<QVector3D> points;
+    QList<quint32> triangles;
 
-    const QJsonObject gltf{
-        {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")},
-                                              {QStringLiteral("generator"), QStringLiteral("rigplan")}}},
-        {QStringLiteral("scene"), 0},
-        {QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}}},
-        {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("mesh"), 0}}}},
-        {QStringLiteral("meshes"), QJsonArray{QJsonObject{{QStringLiteral("primitives"), QJsonArray{QJsonObject{
-            {QStringLiteral("attributes"), QJsonObject{{QStringLiteral("POSITION"), 0}}},
-            {QStringLiteral("indices"), 1}}}}}}},
-        {QStringLiteral("buffers"), QJsonArray{QJsonObject{{QStringLiteral("byteLength"), int(bin.size())}}}},
-        {QStringLiteral("bufferViews"), QJsonArray{
-            QJsonObject{{QStringLiteral("buffer"), 0}, {QStringLiteral("byteOffset"), 0}, {QStringLiteral("byteLength"), int(sizeof corners)}, {QStringLiteral("target"), 34962}},
-            QJsonObject{{QStringLiteral("buffer"), 0}, {QStringLiteral("byteOffset"), int(sizeof corners)}, {QStringLiteral("byteLength"), int(sizeof indices)}, {QStringLiteral("target"), 34963}}}},
-        {QStringLiteral("accessors"), QJsonArray{
-            QJsonObject{{QStringLiteral("bufferView"), 0}, {QStringLiteral("componentType"), 5126}, {QStringLiteral("count"), 8},
-                        {QStringLiteral("type"), QStringLiteral("VEC3")},
-                        {QStringLiteral("min"), QJsonArray{-hx, z0, -h}}, {QStringLiteral("max"), QJsonArray{hx, z1, h}}},
-            QJsonObject{{QStringLiteral("bufferView"), 1}, {QStringLiteral("componentType"), 5123}, {QStringLiteral("count"), 36},
-                        {QStringLiteral("type"), QStringLiteral("SCALAR")}}}},
-    };
-    QByteArray json = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
-    while (json.size() % 4)
-        json.append(' ');
+    quint32 add(const QVector3D &p) {
+        points.append(p);
+        return quint32(points.size() - 1);
+    }
+    void quad(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d) {
+        const quint32 i = add(a);
+        add(b);
+        add(c);
+        add(d);
+        triangles << i << i + 1 << i + 2 << i << i + 2 << i + 3;
+    }
+    // A round tube from a to b, open at its ends.
+    void tube(const QVector3D &a, const QVector3D &b, float diameter, int sides) {
+        const QVector3D axis = b - a;
+        if (axis.lengthSquared() < 1e-6f)
+            return;
+        const QVector3D d = axis.normalized();
+        const QVector3D other = std::abs(d.z()) < 0.9f ? QVector3D(0, 0, 1) : QVector3D(1, 0, 0);
+        const QVector3D u = QVector3D::crossProduct(d, other).normalized(), v = QVector3D::crossProduct(d, u);
+        const quint32 first = quint32(points.size());
+        for (int i = 0; i < sides; ++i) {
+            const double t = 2 * M_PI * i / sides;
+            const QVector3D n = (u * float(std::cos(t)) + v * float(std::sin(t))) * (diameter / 2);
+            add(a + n);
+            add(b + n);
+        }
+        for (int i = 0; i < sides; ++i) {
+            const quint32 j = first + 2 * i, k = first + 2 * ((i + 1) % sides);
+            triangles << j << j + 1 << k + 1 << j << k + 1 << k;
+        }
+    }
+    void cuboid(const QVector3D &lo, const QVector3D &hi) {
+        const auto c = [&](int i) { return QVector3D(i & 1 ? hi.x() : lo.x(), i & 2 ? hi.y() : lo.y(), i & 4 ? hi.z() : lo.z()); };
+        quad(c(0), c(2), c(3), c(1)); // bottom
+        quad(c(4), c(5), c(7), c(6)); // top
+        quad(c(0), c(1), c(5), c(4));
+        quad(c(2), c(6), c(7), c(3));
+        quad(c(0), c(4), c(6), c(2));
+        quad(c(1), c(3), c(7), c(5));
+    }
+    // A closed round slab, its axis up z from `bottom` to `top`.
+    void disc(const QVector3D &bottom, float radius, float thickness, int sides = 32) {
+        const quint32 first = quint32(points.size());
+        for (int i = 0; i < sides; ++i) {
+            const double t = 2 * M_PI * i / sides;
+            const QVector3D r(float(std::cos(t)) * radius, float(std::sin(t)) * radius, 0);
+            add(bottom + r);
+            add(bottom + r + QVector3D(0, 0, thickness));
+        }
+        const quint32 low = add(bottom), high = add(bottom + QVector3D(0, 0, thickness));
+        for (int i = 0; i < sides; ++i) {
+            const quint32 j = first + 2 * i, k = first + 2 * ((i + 1) % sides);
+            triangles << j << k << k + 1 << j << k + 1 << j + 1 << low << k << j << high << j + 1 << k + 1;
+        }
+    }
+    // Every point from the world into a frame at `o` with axes u, v, w.
+    void toLocal(const QVector3D &o, const QVector3D &u, const QVector3D &v, const QVector3D &w) {
+        for (QVector3D &p : points) {
+            const QVector3D d = p - o;
+            p = QVector3D(QVector3D::dotProduct(d, u), QVector3D::dotProduct(d, v), QVector3D::dotProduct(d, w));
+        }
+    }
+    // Kept inside a box: the outline a reader takes it for is exactly that.
+    void clamp(const QVector3D &lo, const QVector3D &hi) {
+        for (QVector3D &p : points)
+            p = QVector3D(std::clamp(p.x(), lo.x(), hi.x()), std::clamp(p.y(), lo.y(), hi.y()), std::clamp(p.z(), lo.z(), hi.z()));
+    }
+};
 
-    QByteArray out;
-    auto u32 = [&out](quint32 v) {
-        const quint32 le = qToLittleEndian(v);
-        out.append(reinterpret_cast<const char *>(&le), 4);
+// A mesh in MVR's axes and millimetres as a .glb.
+QByteArray meshGlb(const MeshOut &mesh, const QColor &color) {
+    Glb::Mesh out;
+    out.points.reserve(mesh.points.size());
+    // MVR (x, y, z) is glTF (x, z, -y).
+    for (const QVector3D &p : mesh.points)
+        out.points.append(QVector3D(p.x(), p.z(), -p.y()) / 1000);
+    out.triangles = mesh.triangles;
+    return Glb::write(out, color);
+}
+
+// A .gdtf as it goes in a scene: its .3ds models given as .glb too. Desks draw
+// glTF; some (grandMA3 2.5) put a plain box in place of a .3ds. Each is fitted
+// to its part as Rig Plan draws it, and the .3ds it replaces left out so a
+// reader cannot pick it. The file as it was when it has none, or on any failure.
+QByteArray gdtfForDesks(const GdtfType &type, const QByteArray &data) {
+    QHash<QString, QVector3D> sizes; // a model file's name (no extension, lower case) -> its part's size
+    for (const GdtfPart &part : type.parts)
+        if (!part.entry3ds.isEmpty() && part.gltfEntry.isEmpty())
+            sizes.insert(QFileInfo(part.entry3ds).completeBaseName().toLower(), part.size);
+    if (sizes.isEmpty())
+        return data;
+    QTemporaryDir dir;
+    if (!dir.isValid())
+        return data;
+    const QString in = dir.filePath(QStringLiteral("in.gdtf")), out = dir.filePath(QStringLiteral("out.gdtf"));
+    {
+        QFile f(in);
+        if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size())
+            return data;
+    }
+    QList<QPair<QString, QByteArray>> entries;
+    bool changed = false;
+    for (const QString &name : Zip::list(in)) {
+        if (name.endsWith(QLatin1Char('/')))
+            continue;
+        const QByteArray bytes = Zip::read(in, name);
+        const QFileInfo info(name);
+        const QString base = info.completeBaseName().toLower();
+        if (name.startsWith(QLatin1String("models/3ds/"), Qt::CaseInsensitive) && info.suffix().compare(QLatin1String("3ds"), Qt::CaseInsensitive) == 0
+            && sizes.contains(base)) {
+            const Glb::Mesh mesh = Glb::from3ds(bytes, sizes.value(base));
+            if (!mesh.isEmpty()) {
+                entries.append({QStringLiteral("models/gltf/%1.glb").arg(info.completeBaseName()), Glb::write(mesh, QColor(64, 64, 68), true)});
+                changed = true;
+                continue;
+            }
+        }
+        if (bytes.isNull())
+            return data;
+        entries.append({name, bytes});
+    }
+    if (!changed || !Zip::write(out, entries))
+        return data;
+    QFile f(out);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : data;
+}
+
+// A run of truss as built: its chords, diagonals, rungs and the frames at its
+// joints, as the plan draws them; along x about its middle, across y, up from
+// its trim, inside its outline (so it reads back as the same run).
+QByteArray trussGlb(const TrussModel &model, double length, const QList<double> &parts = {}) {
+    MeshOut mesh;
+    const float half = float(length / 2);
+    for (const TrussModel::Bar &bar : model.bars(length, parts, true))
+        mesh.tube(bar.a - QVector3D(half, 0, 0), bar.b - QVector3D(half, 0, 0), bar.diameter,
+                  bar.diameter >= model.chord * 0.9 ? 8 : 5);
+    mesh.clamp(QVector3D(-half, -float(model.width / 2), 0), QVector3D(half, float(model.width / 2), float(model.height)));
+    return meshGlb(mesh, QColor(200, 202, 206));
+}
+
+// A 48 mm steel tube along x about its middle, round its axis: inside the
+// box a reader takes for a pipe.
+QByteArray tubeGlb(double length) {
+    MeshOut mesh;
+    const float half = float(length / 2);
+    mesh.tube(QVector3D(-half, 0, 0), QVector3D(half, 0, 0), 48, 12);
+    mesh.clamp(QVector3D(-half, -24, -24), QVector3D(half, 24, 24));
+    return meshGlb(mesh, QColor(170, 172, 176));
+}
+
+// A box (a stage, a riser): its size, about its middle, up from its underside.
+QByteArray boxGlb(double width, double depth, double tall, bool stage) {
+    MeshOut mesh;
+    mesh.cuboid(QVector3D(-float(width / 2), -float(depth / 2), 0), QVector3D(float(width / 2), float(depth / 2), float(tall)));
+    return meshGlb(mesh, stage ? QColor(70, 66, 60) : QColor(120, 116, 110));
+}
+
+// A drape in its folds: across x about its middle, up from its hem.
+QByteArray drapeGlb(double width, double tall) {
+    MeshOut mesh;
+    const int strips = std::max(2, int(std::ceil(width / DrapeGeometry::kFold * 8)));
+    const auto at = [&](int i, double z) {
+        const double x = width * i / strips;
+        return QVector3D(float(x - width / 2), float(DrapeGeometry::swing(x)), float(z));
     };
-    u32(0x46546C67); // "glTF"
-    u32(2);
-    u32(quint32(12 + 8 + json.size() + 8 + bin.size()));
-    u32(quint32(json.size()));
-    u32(0x4E4F534A); // "JSON"
-    out.append(json);
-    u32(quint32(bin.size()));
-    u32(0x004E4942); // "BIN\0"
-    out.append(bin);
-    return out;
+    for (int i = 0; i < strips; ++i)
+        mesh.quad(at(i, 0), at(i + 1, 0), at(i + 1, tall), at(i, tall));
+    return meshGlb(mesh, QColor(22, 22, 24));
 }
 
 struct Box {
@@ -229,6 +351,7 @@ struct Reader {
     QHash<QString, Box> boxes; // geometry file -> box
     QList<Pipe> pipes;
     QList<Fixture> fixtures;
+    QList<Tape> tapes;
     QString layer; // the uuid of the layer being read
     QString group; // the outermost GroupObject being read, if any
     // Rig Plan writes one GroupObject per layer a group has things in, under
@@ -252,10 +375,10 @@ struct Reader {
     }
 
     // The box of an object's geometry, in its own coordinates.
-    Box objectBox(const QDomElement &object) {
+    Box objectBox(const QDomElement &object, bool firstOnly = false) {
         Box box;
         const QDomElement geometries = object.firstChildElement(QStringLiteral("Geometries"));
-        for (QDomElement g = geometries.firstChildElement(); !g.isNull(); g = g.nextSiblingElement()) {
+        for (QDomElement g = geometries.firstChildElement(); !g.isNull(); g = firstOnly ? QDomElement() : g.nextSiblingElement()) {
             const Placement local = parsePlacement(text(g, "Matrix"));
             QList<QPair<QString, Placement>> files;
             if (g.tagName() == QLatin1String("Geometry3D")) {
@@ -287,6 +410,8 @@ struct Reader {
                 readFixture(e, here);
             else if (tag == QLatin1String("Truss"))
                 readTruss(e, here);
+            else if (tag == QLatin1String("SceneObject") && readShape(e, here))
+                ;
             else if (tag != QLatin1String("GroupObject"))
                 ++skipped;
             // What a group holds goes in one group; a group inside it is part of it.
@@ -354,10 +479,48 @@ struct Reader {
         fixtures.append(f);
     }
 
+    // One of our stages, risers or drapes, by its file's name: "rigplan_box_2000x1000x400_stage.glb",
+    // "rigplan_drape_6000x5000.glb". False for anything else.
+    bool readShape(const QDomElement &e, const Placement &at) {
+        static const QRegularExpression box(QStringLiteral("^rigplan_box_(\\d+)x(\\d+)x(\\d+)(_stage)?(_[0-9a-f]+)?\\.glb$"));
+        static const QRegularExpression drape(QStringLiteral("^rigplan_drape_(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
+        const QString file = e.firstChildElement(QStringLiteral("Geometries")).firstChildElement(QStringLiteral("Geometry3D"))
+                                 .attribute(QStringLiteral("fileName"));
+        const QRegularExpressionMatch b = box.match(file), d = drape.match(file);
+        QVector3D dir = at.u;
+        dir.setZ(0);
+        if ((!b.hasMatch() && !d.hasMatch()) || dir.length() < 1e-6f)
+            return false;
+        dir.normalize();
+        Tape t;
+        t.uuid = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+        t.layer = layer;
+        t.group = group;
+        t.base = at.o.z();
+        const QPointF c(at.o.x(), at.o.y()), along(dir.x(), dir.y()), across(-dir.y(), dir.x());
+        if (b.hasMatch()) {
+            t.kind = QStringLiteral("box");
+            t.stage = !b.captured(4).isEmpty();
+            t.tall = b.captured(3).toDouble();
+            t.rotation = qRadiansToDegrees(std::atan2(dir.y(), dir.x()));
+            const QPointF half = along * b.captured(1).toDouble() / 2 + across * b.captured(2).toDouble() / 2;
+            t.a = c - half;
+            t.b = c + half;
+        } else {
+            t.kind = QStringLiteral("drape");
+            t.tall = d.captured(2).toDouble();
+            const QPointF half = along * d.captured(1).toDouble() / 2;
+            t.a = c - half;
+            t.b = c + half;
+        }
+        tapes.append(t);
+        return true;
+    }
+
     void readTruss(const QDomElement &e, const Placement &at) {
         // One of our corners: "asd-sz290_corner90x2_hub.glb" at its node.
         {
-            static const QRegularExpression hub(QStringLiteral("^(.+)_corner(-?[0-9.]+)x([234])_hub\\.glb$"));
+            static const QRegularExpression hub(QStringLiteral("^(.+)_corner(-?[0-9.]+)x([234])_hub(_[0-9a-f]+)?\\.glb$"));
             const QRegularExpressionMatch m = hub.match(e.firstChildElement(QStringLiteral("Geometries"))
                                                             .firstChildElement(QStringLiteral("Geometry3D"))
                                                             .attribute(QStringLiteral("fileName")));
@@ -383,7 +546,11 @@ struct Reader {
                 return;
             }
         }
-        const Box local = objectBox(e);
+        // Ours carry a stand's base after the run: the run alone says where it goes.
+        const QDomElement firstGeometry = e.firstChildElement(QStringLiteral("Geometries")).firstChildElement(QStringLiteral("Geometry3D"));
+        const QString first = firstGeometry.attribute(QStringLiteral("fileName"));
+        const bool oursByName = TrussModel::find(first.section(QLatin1Char('_'), 0, 0)) != nullptr;
+        const Box local = objectBox(e, oursByName);
         if (!local.valid()) {
             ++skipped;
             return;
@@ -409,6 +576,10 @@ struct Reader {
             setEnds(p, middle - along * len / 2, middle + along * len / 2);
             p.setAcross(at.v.normalized());
             p.group = group;
+            static const QRegularExpression base(QStringLiteral("^rigplan_base_(.+)_[0-9]+mm(_[0-9a-f]+)?\\.glb$"));
+            const QRegularExpressionMatch m = base.match(firstGeometry.nextSiblingElement(QStringLiteral("Geometry3D")).attribute(QStringLiteral("fileName")));
+            if (m.hasMatch() && StandBase::find(m.captured(1)))
+                p.base = m.captured(1);
             pipes.append(p);
             return;
         }
@@ -506,6 +677,17 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
 
     const auto escape = [](const QString &s) { return s.toHtmlEscaped(); };
     QHash<QString, QString> models;
+    // A mesh stored under its name and a mark of what it holds ("asd-sz290_8000mm_1a2b3c4d.glb"):
+    // a desk keeps the models of a scene it has read by their file names, so a shape
+    // that changes must come under a new one. Returns the file's name.
+    const auto store = [&files](const QString &stem, const QByteArray &glb) {
+        const QString name = stem + QLatin1Char('_')
+                             + QString::fromLatin1(QCryptographicHash::hash(glb, QCryptographicHash::Sha1).toHex().left(8))
+                             + QStringLiteral(".glb");
+        if (std::none_of(files.cbegin(), files.cend(), [&name](const auto &f) { return f.first == name; }))
+            files.append({name, glb});
+        return name;
+    };
     // Groups are numbered as they first come, and keep their uuid in the
     // first layer they have things in.
     QStringList groupOrder;
@@ -516,6 +698,8 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
     };
     for (const Pipe &p : plan.pipes()) noteGroup(p.group);
     for (const Fixture &f : plan.fixtures()) noteGroup(f.group);
+    // Each truss under the name of the position it is part of.
+    const QHash<QString, int> heads = plan.structureHeads();
     for (const Layer &layer : plan.layerList()) {
         xml += QStringLiteral("      <Layer uuid=\"%1\" name=\"%2\">\n        <ChildList>\n").arg(layer.uuid, escape(layer.name));
         // What goes in a group is written into it, at the end of the layer.
@@ -530,53 +714,115 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             if (truss && p.isCorner()) {
                 // A corner: its block at the node, then a box down each leg. The block's
                 // file name says what it is, so it reads back as the same corner.
-                const QString hub = QStringLiteral("%1_corner%2x%3_hub.glb").arg(truss->id).arg(p.corner).arg(p.ways);
-                if (!models.contains(hub)) {
-                    models.insert(hub, hub);
-                    files.append({hub, pipeGlb(truss->width, truss->width, truss->height)});
-                }
                 // Its frame at the node: tipped, sloped or rolled as it is, round the middle of its section.
                 QVector3D along, across, up;
                 p.frame(&along, &across, &up);
                 const float half = float(p.halfSection());
                 const QVector3D o = p.a3() + QVector3D(0, 0, half) - up * half;
-                xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <Geometries>\n")
-                           .arg(p.uuid, escape(p.name), formatPlacement(along, across, up, o));
-                xml += QStringLiteral("              <Geometry3D fileName=\"%1\"/>\n").arg(hub);
-                const double off = truss->hubOffset(p.corner, p.ways);
-                const int leg = qRound(p.trueLength() - off);
-                if (leg > 0) {
-                    const QString key = QStringLiteral("%1_%2mm").arg(truss->id).arg(leg);
-                    if (!models.contains(key)) {
-                        models.insert(key, key + QStringLiteral(".glb"));
-                        files.append({key + QStringLiteral(".glb"), pipeGlb(leg, truss->width, truss->height)});
-                    }
-                    for (int i = 0; i < p.ways; ++i) {
-                        const double r = qDegreesToRadians(p.corner * i);
-                        const float c = float(std::cos(r)), s = float(std::sin(r));
-                        const float along = float(off + leg / 2.0);
-                        xml += QStringLiteral("              <Geometry3D fileName=\"%1\">\n                <Matrix>%2</Matrix>\n              </Geometry3D>\n")
-                                   .arg(models.value(key), formatPlacement({c, s, 0}, {-s, c, 0}, {0, 0, 1}, {c * along, s * along, 0}));
+                // Its legs as the plan draws them, each mitred where it meets the next, in one mesh
+                // in that frame (a reader need not place parts of an object for it to come out whole).
+                MeshOut mesh;
+                const QVector3D start = p.a3() + QVector3D(0, 0, half);
+                const QList<QVector3D> ends = p.legEnds3d();
+                for (int i = 0; i < ends.size(); ++i) {
+                    const QVector3D leg = ends[i] - p.a3();
+                    const double l = leg.length();
+                    if (l <= 0)
+                        continue;
+                    const QVector3D d = leg / float(l), n = QVector3D::crossProduct(up, d).normalized();
+                    double slope = 0, past = 0;
+                    const bool mitred = p.mitre(i, n, truss->width / 2, &slope, &past);
+                    const QVector3D from = start - d * float(mitred ? past : 0);
+                    const double length = l + (mitred ? past : 0);
+                    for (const TrussModel::Bar &bar : truss->mitred(length, {length}, false, mitred ? past : 0, mitred ? slope : 0)) {
+                        const auto at = [&](const QVector3D &q) { return from + d * q.x() + n * q.y() + up * (q.z() - half); };
+                        mesh.tube(at(bar.a), at(bar.b), bar.diameter, bar.diameter >= truss->chord * 0.9 ? 8 : 5);
                     }
                 }
+                mesh.toLocal(o, along, across, up);
+                const QByteArray glb = meshGlb(mesh, QColor(200, 202, 206));
+                // Named for what it is, so it reads back as the same corner.
+                const QString hub = store(QStringLiteral("%1_corner%2x%3_hub").arg(truss->id).arg(p.corner).arg(p.ways), glb);
+                xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <Geometries>\n")
+                           .arg(p.uuid, escape(plan.pipes()[heads.value(p.uuid)].name), formatPlacement(along, across, up, o));
+                xml += QStringLiteral("              <Geometry3D fileName=\"%1\"/>\n").arg(hub);
                 xml += QStringLiteral("            </Geometries>\n          </Truss>\n");
                 continue;
             }
-            const QString key = QStringLiteral("%1_%2mm").arg(truss ? truss->id : QStringLiteral("pipe")).arg(length);
-            if (!models.contains(key)) {
-                const QString name = key + QStringLiteral(".glb");
-                models.insert(key, name);
-                files.append({name, truss ? pipeGlb(length, truss->width, truss->height) : pipeGlb(length)});
+            // A truss by its length and the pieces it is built of ("asd-sz290_8000mm_3000-3000-2000").
+            QString key = QStringLiteral("%1_%2mm").arg(truss ? truss->id : QStringLiteral("pipe")).arg(length);
+            QList<double> parts;
+            if (truss) {
+                QStringList lengths;
+                for (const TrussModel::Section &piece : truss->pieces(p.trueLength(), p.parts)) {
+                    parts.append(piece.length);
+                    lengths.append(QString::number(qRound(piece.length)));
+                }
+                // Laid piece by piece: not always as its length alone would split.
+                if (!p.parts.isEmpty() && lengths.size() > 1)
+                    key += QLatin1Char('_') + lengths.join(QLatin1Char('-'));
             }
+            if (!models.contains(key))
+                models.insert(key, store(key, truss ? trussGlb(*truss, p.trueLength(), parts) : tubeGlb(length)));
             // Its whole frame: sloped, stood up or rolled, round the middle of its section.
             QVector3D along, v, w;
             p.frame(&along, &v, &w);
             const float half = float(p.halfSection());
             const QVector3D o = (p.a3() + p.b3()) / 2 + QVector3D(0, 0, half) - w * half;
+            // A stand's round base on the floor, part of it: in its frame, under its foot.
+            QString base;
+            if (const StandBase *b = p.isStand() ? StandBase::find(p.base) : nullptr) {
+                MeshOut disc;
+                disc.disc(QVector3D(float(p.a.x()), float(p.a.y()), float(p.height - b->thickness)), float(b->diameter / 2),
+                          float(b->thickness));
+                disc.toLocal(o, along, v, w);
+                const QString name = store(QStringLiteral("rigplan_base_%1_%2mm").arg(b->id).arg(length), meshGlb(disc, QColor(60, 60, 64)));
+                base = QStringLiteral("              <Geometry3D fileName=\"%1\"/>\n").arg(name);
+            }
             xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n"
-                                  "            <Geometries>\n              <Geometry3D fileName=\"%4\"/>\n"
+                                  "            <Geometries>\n              <Geometry3D fileName=\"%4\"/>\n%5"
                                   "            </Geometries>\n          </Truss>\n")
-                       .arg(p.uuid, escape(p.name), formatPlacement(along, v, w, o), models.value(key));
+                       .arg(p.uuid, escape(plan.pipes()[heads.value(p.uuid)].name), formatPlacement(along, v, w, o), models.value(key), base);
+        }
+        // Stages, risers and drapes: objects of the scene, each its own shape.
+        int boxes = 0, drapes = 0;
+        for (const Tape &t : plan.tapes()) {
+            if (t.layer != layer.uuid || !t.hasVolume() || t.tall <= 0)
+                continue;
+            QString &xml = t.group.isEmpty() ? loose : grouped[t.group];
+            QString key, name;
+            QVector3D u, v, o;
+            if (t.isBox()) {
+                const QSizeF size = t.size();
+                if (size.width() <= 0 || size.height() <= 0)
+                    continue;
+                key = QStringLiteral("rigplan_box_%1x%2x%3%4").arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall))
+                          .arg(t.stage ? QStringLiteral("_stage") : QString());
+                if (!models.contains(key))
+                    models.insert(key, store(key, boxGlb(qRound(size.width()), qRound(size.height()), qRound(t.tall), t.stage)));
+                const double r = qDegreesToRadians(t.rotation);
+                u = QVector3D(float(std::cos(r)), float(std::sin(r)), 0);
+                v = QVector3D(-u.y(), u.x(), 0);
+                const QPointF c = t.middle();
+                o = QVector3D(float(c.x()), float(c.y()), float(t.base));
+                name = t.stage ? Plan::tr("Stage %1").arg(++boxes) : Plan::tr("Box %1").arg(++boxes);
+            } else {
+                const double length = t.length();
+                if (length <= 0)
+                    continue;
+                key = QStringLiteral("rigplan_drape_%1x%2").arg(qRound(length)).arg(qRound(t.tall));
+                if (!models.contains(key))
+                    models.insert(key, store(key, drapeGlb(qRound(length), qRound(t.tall))));
+                const QPointF d = (t.b - t.a) / length, c = (t.a + t.b) / 2;
+                u = QVector3D(float(d.x()), float(d.y()), 0);
+                v = QVector3D(-u.y(), u.x(), 0);
+                o = QVector3D(float(c.x()), float(c.y()), float(t.base));
+                name = Plan::tr("Drape %1").arg(++drapes);
+            }
+            xml += QStringLiteral("          <SceneObject uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n"
+                                  "            <Geometries>\n              <Geometry3D fileName=\"%4\"/>\n"
+                                  "            </Geometries>\n          </SceneObject>\n")
+                       .arg(t.uuid, escape(name), formatPlacement(u, v, {0, 0, 1}, o), models.value(key));
         }
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)
@@ -631,7 +877,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 *error = Plan::tr("%1 is missing from the library, so the scene would be incomplete").arg(spec);
             return false;
         }
-        files.append({spec, file.readAll()});
+        files.append({spec, gdtfForDesks(*t, file.readAll())});
     }
     files.prepend({QStringLiteral("GeneralSceneDescription.xml"), xml.toUtf8()});
     return Zip::write(path, files, error);
@@ -654,7 +900,7 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
             *error = Plan::tr("The file has no scene");
         return false;
     }
-    Reader reader{plan, path, {}, {}, {}, {}, {}, {}, false, {}, 0, {}};
+    Reader reader{plan, path, {}, {}, {}, {}, {}, {}, {}, false, {}, 0, {}};
     reader.joinGroupsByName = doc.documentElement().attribute(QStringLiteral("provider")) == QLatin1String("rigplan");
     QList<Layer> planLayers;
     const QDomElement aux = scene.firstChildElement(QStringLiteral("AUXData"));
@@ -694,6 +940,7 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
     Plan scratch(nullptr);
     scratch.m_pipes = reader.pipes;
     scratch.m_fixtures = reader.fixtures;
+    scratch.m_tapes = reader.tapes;
     scratch.m_layers = planLayers;
     scratch.ensureLayers();
     QJsonObject json = scratch.toJson();
