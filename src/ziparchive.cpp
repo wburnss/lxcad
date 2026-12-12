@@ -96,6 +96,9 @@ QByteArray readFromData(const QByteArray &archiveData, const QString &entry, QSt
 bool write(const QString &archivePath, const QList<QPair<QString, QByteArray>> &entries, QString *error) {
     archive *a = archive_write_new();
     archive_write_set_format_zip(a);
+    // libarchive pads its output to 10 KiB blocks, as for a tape: zeros after
+    // the zip's end record, which strict readers take for a broken file.
+    archive_write_set_bytes_in_last_block(a, 1);
     QByteArray out;
     // libarchive writes into a callback; collecting in memory keeps the save
     // atomic through QSaveFile below.
