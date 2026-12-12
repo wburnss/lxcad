@@ -6,6 +6,9 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 bool Backend::eventFilter(QObject *watched, QEvent *event) {
@@ -42,6 +45,18 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
     m_filter = new LibraryFilter(m_library, this);
     m_plan = new Plan(m_library, this);
     m_share = new GdtfShare(m_library, this);
+    m_recovery = new Recovery(m_plan, QString(), this);
+    {
+        QFile file(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QStringLiteral("recent.json")));
+        if (file.open(QIODevice::ReadOnly))
+            for (const QJsonValue &v : QJsonDocument::fromJson(file.readAll()).array())
+                m_recent.append(v.toString());
+    }
+    // A plan saved or opened goes to the top of the recent files.
+    connect(m_plan, &Plan::filePathChanged, this, [this] {
+        if (!m_plan->filePath().isEmpty() && QFileInfo::exists(m_plan->filePath()))
+            remember(m_plan->filePath());
+    });
     // Shortcuts only see a key go down; holding R needs its release too.
     if (QCoreApplication::instance())
         QCoreApplication::instance()->installEventFilter(this);
@@ -66,6 +81,37 @@ void Backend::dismissMessage() {
     say(QString());
 }
 
+namespace {
+constexpr int kRecentLimit = 10;
+}
+
+void Backend::remember(const QString &path) {
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    if (!m_recent.isEmpty() && m_recent.first() == absolute)
+        return;
+    m_recent.removeAll(absolute);
+    m_recent.prepend(absolute);
+    while (m_recent.size() > kRecentLimit)
+        m_recent.removeLast();
+    writeRecent();
+}
+
+void Backend::forgetRecentFiles() {
+    m_recent.clear();
+    writeRecent();
+}
+
+void Backend::writeRecent() {
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(folder);
+    QSaveFile file(QDir(folder).filePath(QStringLiteral("recent.json")));
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(QJsonArray::fromStringList(m_recent)).toJson());
+        file.commit();
+    }
+    emit recentFilesChanged();
+}
+
 QString Backend::suggested(const QString &extension) const {
     const QString folder = m_plan->filePath().isEmpty()
                                ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
@@ -81,8 +127,18 @@ bool Backend::openPath(const QString &path) {
             say(tr("Adding %1 to the library").arg(QFileInfo(path).completeBaseName()));
         return added > 0;
     }
-    if (suffix == QLatin1String("mvr"))
-        return m_plan->importMvr(path);
+    if (!QFileInfo::exists(path)) {
+        say(tr("%1 is not there any more").arg(QFileInfo(path).fileName()), true);
+        if (m_recent.removeAll(QFileInfo(path).absoluteFilePath()) > 0)
+            writeRecent();
+        return false;
+    }
+    if (suffix == QLatin1String("mvr")) {
+        if (!m_plan->importMvr(path))
+            return false;
+        remember(path);
+        return true;
+    }
     if (m_plan->load(path)) {
         say(QString());
         return true;

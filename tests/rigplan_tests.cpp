@@ -35,6 +35,8 @@
 #include "truss.h"
 #include "drapegeometry.h"
 #include "theme.h"
+#include <QStandardPaths>
+#include "recovery.h"
 #include "translator.h"
 #include "ziparchive.h"
 
@@ -271,12 +273,21 @@ class RigPlanTests : public QObject {
     Q_OBJECT
 
 private slots:
-    void initTestCase() { QQuickStyle::setStyle("Material"); }
+    void initTestCase() {
+        QQuickStyle::setStyle("Material");
+        // Recent files and recovery copies go to a test folder, not the user's.
+        QStandardPaths::setTestModeEnabled(true);
+    }
 
     void zipRoundTrips() {
         QTemporaryDir dir;
         const QString path = dir.path() + "/a.zip";
         QVERIFY(Zip::write(path, {{"one.txt", "1"}, {"sub/two.bin", QByteArray(70000, 'x')}}));
+        // Nothing after the end record (22 bytes, no comment): no block padding.
+        QFile zip(path);
+        QVERIFY(zip.open(QIODevice::ReadOnly));
+        const QByteArray bytes = zip.readAll();
+        QCOMPARE(bytes.mid(bytes.size() - 22, 4), QByteArray("PK\x05\x06"));
         QCOMPARE(Zip::list(path), QStringList({"one.txt", "sub/two.bin"}));
         QCOMPARE(Zip::read(path, "sub/two.bin").size(), 70000);
         QVERIFY(Zip::read(path, "missing").isNull());
@@ -2174,6 +2185,69 @@ private slots:
         QCOMPARE(backend.plan()->fixtureCount(), 1);
     }
 
+    void unsavedWorkIsRecoveredAfterACrash() {
+        QTemporaryDir dir;
+        const QString folder = dir.path() + "/recovery";
+        Fixture_ f;
+        QString left;
+        {
+            Recovery recovery(&f.plan, folder);
+            recovery.setDelay(0);
+            QVERIFY(recovery.left().isEmpty());
+            // Nothing to keep while the plan is as it was.
+            recovery.writeNow();
+            QVERIFY(!QFile::exists(recovery.ownFile()));
+            f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+            QTRY_VERIFY(QFile::exists(recovery.ownFile()));
+            left = recovery.ownFile();
+            // Another run sees it as in use while this one holds it.
+            Recovery other(&f.plan, folder);
+            QVERIFY(other.left().isEmpty());
+            // A crash: the copy stays, its lock goes with the process.
+            QFile::copy(left, left + ".kept");
+        }
+        QVERIFY(!QFile::exists(left)); // a normal quit leaves nothing
+        QFile::rename(left + ".kept", left);
+
+        Plan after(&f.library);
+        Recovery recovery(&after, folder);
+        QCOMPARE(recovery.left().size(), 1);
+        const QVariantMap entry = recovery.left().first().toMap();
+        QCOMPARE(entry.value("fixtures").toInt(), 1);
+        QVERIFY(recovery.recover(entry.value("file").toString()));
+        QCOMPARE(after.fixtureCount(), 1);
+        QVERIFY(after.dirty());
+        QVERIFY(recovery.left().isEmpty());
+        QVERIFY(!QFile::exists(left));
+        QVERIFY(QFile::exists(recovery.ownFile())); // kept again until saved
+        QVERIFY(after.save(dir.path() + "/saved.rigplan"));
+        QVERIFY(!QFile::exists(recovery.ownFile()));
+    }
+
+    void recentFilesListTheLatestFirst() {
+        QTemporaryDir dir;
+        auto *picker = new FakePicker;
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(picker, library);
+        backend.forgetRecentFiles();
+        library->loadNow(writeGdtf(library->folder()));
+        backend.plan()->addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        QVERIFY(backend.plan()->save(dir.path() + "/a.rigplan"));
+        QVERIFY(backend.plan()->save(dir.path() + "/b.rigplan"));
+        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/b.rigplan", dir.path() + "/a.rigplan"}));
+        QVERIFY(backend.openPath(dir.path() + "/a.rigplan"));
+        QCOMPARE(backend.recentFiles().first(), dir.path() + "/a.rigplan");
+        // A file gone since is said so, and dropped from the list.
+        QFile::remove(dir.path() + "/b.rigplan");
+        QVERIFY(!backend.openPath(dir.path() + "/b.rigplan"));
+        QVERIFY(backend.messageIsError());
+        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/a.rigplan"}));
+        // And it is still there for the next start.
+        Backend next(new FakePicker, new Library(dir.path() + "/library"));
+        QCOMPARE(next.recentFiles(), QStringList({dir.path() + "/a.rigplan"}));
+        backend.forgetRecentFiles();
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -2815,6 +2889,20 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QCOMPARE(window->property("tool").toString(), QString("select"));
 
+        // A saved plan shows under Recent; a copy left by a crash comes back
+        // through the window as the plan, unsaved.
+        QVERIFY(backend.plan()->save(dir.path() + "/window.rigplan"));
+        QTRY_VERIFY(item(window->contentItem(), "recentButton")->isVisible());
+        const QString left = backend.recovery()->folder() + "/left.rigplan-recovery";
+        QJsonObject copy{{"of", ""}, {"name", "left"}, {"savedAt", "2026-12-12T05:40:00"}};
+        Plan crashed(library);
+        crashed.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
+        copy.insert("plan", crashed.toJson());
+        QVERIFY(write(left, QJsonDocument(copy).toJson()));
+        QVERIFY(QMetaObject::invokeMethod(window, "carryOn", Q_ARG(QVariant, QVariant("recover:" + left))));
+        QCOMPARE(backend.plan()->fixtureCount(), 1);
+        QVERIFY(backend.plan()->dirty());
+        QVERIFY(!QFile::exists(left));
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

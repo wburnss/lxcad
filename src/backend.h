@@ -7,6 +7,7 @@
 #include "gdtfshare.h"
 #include "library.h"
 #include "plan.h"
+#include "recovery.h"
 
 // What the window works with: the library, the plan, GDTF Share, and the
 // file dialogs that open, save and export, with one line of news for the
@@ -17,6 +18,9 @@ class Backend : public QObject {
     Q_PROPERTY(LibraryFilter *libraryFilter READ libraryFilter CONSTANT)
     Q_PROPERTY(Plan *plan READ plan CONSTANT)
     Q_PROPERTY(GdtfShare *share READ share CONSTANT)
+    Q_PROPERTY(Recovery *recovery READ recovery CONSTANT)
+    // Plans and scenes opened or saved lately, the latest first.
+    Q_PROPERTY(QStringList recentFiles READ recentFiles NOTIFY recentFilesChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(bool messageIsError READ messageIsError NOTIFY messageChanged)
     // R is held down: the wheel or trackpad turns the selection meanwhile.
@@ -30,6 +34,8 @@ public:
     LibraryFilter *libraryFilter() const { return m_filter; }
     Plan *plan() const { return m_plan; }
     GdtfShare *share() const { return m_share; }
+    Recovery *recovery() const { return m_recovery; }
+    QStringList recentFiles() const { return m_recent; }
     QString message() const { return m_message; }
     bool messageIsError() const { return m_messageIsError; }
     bool turning() const { return m_turning; }
@@ -46,11 +52,13 @@ public:
     Q_INVOKABLE void chooseExport(const QString &kind); // "mvr", "pdf" or "csv"
     Q_INVOKABLE void newPlan();
     Q_INVOKABLE void dismissMessage();
+    Q_INVOKABLE void forgetRecentFiles();
 
 signals:
     void messageChanged();
     void saved(const QString &then);
     void turningChanged();
+    void recentFilesChanged();
     // R came back up; a quick press with no turning means a quarter turn.
     void turnReleased();
     // Alt came back up, which ends a turn made with Alt and the trackpad.
@@ -68,6 +76,8 @@ private:
     void onOpened(const QString &purpose, const QList<QUrl> &urls);
     void onSaved(const QString &purpose, const QUrl &url);
     QString suggested(const QString &extension) const;
+    void remember(const QString &path);
+    void writeRecent();
 
     bool m_turning = false;
     FilePicker *m_picker;
@@ -75,6 +85,8 @@ private:
     LibraryFilter *m_filter;
     Plan *m_plan;
     GdtfShare *m_share;
+    Recovery *m_recovery;
+    QStringList m_recent;
     QString m_message;
     bool m_messageIsError = false;
     QString m_pendingThen;

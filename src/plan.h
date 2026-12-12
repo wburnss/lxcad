@@ -496,6 +496,9 @@ public:
     Q_INVOKABLE void clear();
     Q_INVOKABLE bool save(const QString &path = QString());
     Q_INVOKABLE bool load(const QString &path);
+    // Unsaved work brought back after a crash: `json` as toJson() wrote it,
+    // belonging to `path` (empty for a plan never saved), and not saved yet.
+    bool recover(const QJsonObject &json, const QString &path);
     Q_INVOKABLE bool exportMvr(const QString &path);
     // Fixtures of a type the library has replaced with a newer revision take
     // the new one; returns how many changed.

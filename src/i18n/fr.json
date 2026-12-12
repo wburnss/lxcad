@@ -453,5 +453,19 @@
   "Weight": "Poids",
   "Free scale": "Échelle libre",
   "Scale about 1:%1 on %2": "Échelle env. 1:%1 sur %2",
-  "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Remplit le dessin avec cette vue, ou la zone zoomée, à l'échelle qui la fait tenir plutôt qu'à une échelle standard"
+  "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Remplit le dessin avec cette vue, ou la zone zoomée, à l'échelle qui la fait tenir plutôt qu'à une échelle standard",
+  "%1 is not there any more": "%1 n’existe plus",
+  "&Later": "&Plus tard",
+  "&Recover": "&Récupérer",
+  "&Throw Away": "&Jeter",
+  "Clear the list": "Vider la liste",
+  "Could not recover the plan: %1": "Impossible de récupérer le plan : %1",
+  "Recent": "Récents",
+  "Recover %1?": "Récupérer %1 ?",
+  "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.": {
+    "one": "Rig Plan s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln projecteur.",
+    "many": "Rig Plan s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln de projecteurs.",
+    "other": "Rig Plan s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln projecteurs."
+  },
+  "Saving it again writes over %1.": "L’enregistrer remplacera %1."
 }

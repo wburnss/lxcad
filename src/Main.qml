@@ -74,6 +74,8 @@ ApplicationWindow {
         if (action === "quit") Qt.quit()
         else if (action === "new") backend.newPlan()
         else if (action === "open") backend.chooseOpen()
+        else if (action.startsWith("open:")) backend.openPath(action.slice(5))
+        else if (action.startsWith("recover:")) backend.recovery.recover(action.slice(8))
     }
     // Asks first when there is unsaved work.
     function guarded(action) {
@@ -284,6 +286,33 @@ ApplicationWindow {
                     }
                     Item { Layout.preferredWidth: 12 }
                     ToolTab { text: qsTr("Open"); onClicked: win.guarded("open") }
+                    ToolTab {
+                        id: recentButton
+                        objectName: "recentButton"
+                        text: qsTr("Recent")
+                        visible: backend.recentFiles.length > 0
+                        onClicked: recentMenu.open()
+                        Menu {
+                            id: recentMenu
+                            y: recentButton.height
+                            width: 420
+                            Material.roundedScale: theme.radius
+                            Instantiator {
+                                model: backend.recentFiles
+                                delegate: MenuItem {
+                                    required property string modelData
+                                    // The file, then where it is, home as ~.
+                                    text: modelData.split("/").pop() + "  —  "
+                                          + modelData.split("/").slice(0, -1).join("/").replace(/^\/(home|Users)\/[^\/]+/, "~")
+                                    onTriggered: win.guarded("open:" + modelData)
+                                }
+                                onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
+                                onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+                            }
+                            MenuSeparator {}
+                            MenuItem { text: qsTr("Clear the list"); onTriggered: backend.forgetRecentFiles() }
+                        }
+                    }
                     ToolTab { text: qsTr("Save"); onClicked: backend.save() }
                     ToolTab { objectName: "saveAsButton"; text: qsTr("Save as…"); onClicked: backend.saveAs() }
                     ToolTab {
@@ -1595,6 +1624,63 @@ ApplicationWindow {
                 color: win.muted
                 font.pixelSize: 12
                 text: qsTr("In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.")
+            }
+        }
+    }
+
+    // Work left unsaved when Rig Plan last stopped (a crash, a power cut):
+    // brought back, thrown away, or kept for the next start. One at a time.
+    readonly property var recoverable: backend.recovery.left.length > 0 ? backend.recovery.left[0] : null
+    Timer {
+        // Once the window is up, so the dialog has somewhere to sit.
+        running: win.recoverable !== null && !recoveryDialog.opened && !recoveryDialog.dismissed
+        interval: 400
+        onTriggered: recoveryDialog.open()
+    }
+    Dialog {
+        id: recoveryDialog
+        objectName: "recoveryDialog"
+        property bool dismissed: false
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: win.recoverable ? qsTr("Recover %1?").arg(win.recoverable.name) : ""
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
+        footer: DialogButtonBox {
+            LayoutMirroring.enabled: win.rightToLeft
+            Button { text: qsTr("&Recover"); DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole; Material.roundedScale: theme.radius }
+            Button { text: qsTr("&Throw Away"); DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole; Material.roundedScale: theme.radius }
+            Button { text: qsTr("&Later"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; Material.roundedScale: theme.radius }
+            onAccepted: recoveryDialog.accept()
+            onRejected: recoveryDialog.reject()
+            onClicked: (button) => {
+                if (button.DialogButtonBox.buttonRole === DialogButtonBox.DestructiveRole) {
+                    recoveryDialog.close()
+                    backend.recovery.discard(win.recoverable.file)
+                }
+            }
+        }
+        onAccepted: win.guarded("recover:" + win.recoverable.file)
+        // Kept on disk for the next start; not asked again in this one.
+        onRejected: dismissed = true
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                color: win.muted
+                text: win.recoverable
+                      ? qsTr("Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.", "", win.recoverable.fixtures)
+                            .arg(win.recoverable.savedAt.toLocaleString(Qt.locale(), Locale.ShortFormat))
+                      : ""
+            }
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                visible: win.recoverable !== null && win.recoverable.of !== ""
+                color: win.muted
+                font.pixelSize: 12
+                text: win.recoverable ? qsTr("Saving it again writes over %1.").arg(win.recoverable.of.replace(/^\/(home|Users)\/[^\/]+/, "~")) : ""
             }
         }
     }

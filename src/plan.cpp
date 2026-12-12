@@ -3605,10 +3605,11 @@ bool Plan::save(const QString &path) {
         fail(tr("Choose where to save the plan"));
         return false;
     }
-    const QByteArray state = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    const QJsonDocument doc(toJson());
+    const QByteArray state = doc.toJson(QJsonDocument::Compact);
     QSaveFile file(target);
     file.setDirectWriteFallback(false);
-    const QByteArray pretty = QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
+    const QByteArray pretty = doc.toJson(QJsonDocument::Indented);
     if (!file.open(QIODevice::WriteOnly) || file.write(pretty) != pretty.size() || !file.commit()) {
         fail(tr("Could not save %1: %2").arg(QFileInfo(target).fileName(), file.errorString()));
         return false;
@@ -3642,6 +3643,25 @@ bool Plan::load(const QString &path) {
     m_redo.clear();
     m_filePath = path;
     m_saved = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    emit filePathChanged();
+    emit selectionChanged();
+    commit();
+    return true;
+}
+
+bool Plan::recover(const QJsonObject &json, const QString &path) {
+    QString error;
+    if (!fromJson(json, &error)) {
+        fail(tr("Could not recover the plan: %1").arg(error));
+        return false;
+    }
+    m_selection.clear();
+    m_undo.clear();
+    m_grounded = {};
+    m_redo.clear();
+    m_filePath = path;
+    // Never saved as it is now: asks to be saved before it is closed.
+    m_saved.clear();
     emit filePathChanged();
     emit selectionChanged();
     commit();

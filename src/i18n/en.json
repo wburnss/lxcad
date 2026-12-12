@@ -432,5 +432,18 @@
   "Weight": "Weight",
   "Free scale": "Free scale",
   "Scale about 1:%1 on %2": "Scale about 1:%1 on %2",
-  "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one"
+  "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one",
+  "%1 is not there any more": "%1 is not there any more",
+  "&Later": "&Later",
+  "&Recover": "&Recover",
+  "&Throw Away": "&Throw Away",
+  "Clear the list": "Clear the list",
+  "Could not recover the plan: %1": "Could not recover the plan: %1",
+  "Recent": "Recent",
+  "Recover %1?": "Recover %1?",
+  "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.": {
+    "one": "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.",
+    "other": "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures."
+  },
+  "Saving it again writes over %1.": "Saving it again writes over %1."
 }
