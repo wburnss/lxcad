@@ -42,11 +42,11 @@ Translator::~Translator() {
 }
 
 // One registry code on the first line; anything else, or no file, is English
-// (on macOS, without Omarchy's file, the system's language).
+// (on macOS and Windows, without Omarchy's file, the system's language).
 QString Translator::readLanguage(const QString &path, bool system) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
         if (system)
             return QLocale::system().name().section(QLatin1Char('_'), 0, 0);
 #endif

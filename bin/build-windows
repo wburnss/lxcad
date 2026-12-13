@@ -1,0 +1,44 @@
+#!/bin/bash
+# Cross-builds LXCAD for Windows: Qt 6.12.1 for MinGW (with Quick3D,
+# ShaderTools and Timeline), Qt's MinGW 15.1 toolchain, CMake and Ninja for
+# Windows, all run under Wine in a private prefix. They are expected unpacked
+# in ~/.cache/lxcad-win/{qt,tools,cmake}. Makes dist/LXCAD-<version>-windows-x64.zip
+# and, with NSIS (makensis), an installer.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+R="${LXCAD_WIN:-$HOME/.cache/lxcad-win}"
+VERSION="$(sed -n 's/^project(lxcad VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
+export WINEPREFIX="$R/wineprefix" WINEDEBUG=-all
+win() { winepath -w "$1"; }
+for f in qt/bin/windeployqt.exe tools/bin/g++.exe cmake/bin/cmake.exe cmake/bin/ninja.exe; do
+  [ -f "$R/$f" ] || { echo "Missing $R/$f: see the comment at the top of $0" >&2; exit 1; }
+done
+
+rm -rf "$R/dist"; mkdir -p "$R/build" "$R/dist/LXCAD"
+cat > "$R/run.bat" <<BAT
+@echo off
+set PATH=$(win "$R/tools/bin");$(win "$R/qt/bin");$(win "$R/cmake/bin");%PATH%
+cmake.exe -S $(win "$ROOT") -B $(win "$R/build") -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$(win "$R/qt") || exit /b 1
+cmake.exe --build $(win "$R/build") --target lxcad -j $(nproc) || exit /b 1
+copy /y $(win "$R/build/LXCAD.exe") $(win "$R/dist/LXCAD/LXCAD.exe") >nul
+windeployqt.exe --release --qmldir $(win "$ROOT/src") --no-translations --no-system-d3d-compiler --compiler-runtime $(win "$R/dist/LXCAD/LXCAD.exe") >nul || exit /b 1
+BAT
+wine cmd /c "$(win "$R/run.bat")" 2>&1 | grep -v -e MESA -e 'pci id' -e '^fixme' || true
+[ -f "$R/dist/LXCAD/Qt6Quick3D.dll" ] || { echo "Windows build failed" >&2; exit 1; }
+cp "$R/qt/opengl32sw.dll" "$R/dist/LXCAD/" 2>/dev/null || true   # Software OpenGL for PCs without a GPU driver.
+# Commands (lxcad convert, info…) run without a window, on the offscreen
+# platform, which windeployqt leaves out.
+cp "$R/qt/plugins/platforms/qoffscreen.dll" "$R/dist/LXCAD/platforms/"
+cp "$ROOT/LICENSE" "$R/dist/LXCAD/LICENSE.txt"
+wineserver -k 2>/dev/null || true
+mkdir -p "$ROOT/dist"
+OUT="$ROOT/dist/LXCAD-$VERSION-windows-x64.zip"
+rm -f "$OUT"; (cd "$R/dist" && bsdtar -a -cf "$OUT" LXCAD)
+echo "$OUT"
+if command -v makensis >/dev/null; then
+  SETUP="$ROOT/dist/LXCAD-$VERSION-windows-x64-setup.exe"
+  makensis -V2 -DVERSION="$VERSION" -DSRCDIR="$R/dist/LXCAD" -DOUTFILE="$SETUP" "$ROOT/packaging/windows/lxcad.nsi"
+  echo "$SETUP"
+else
+  echo "makensis not found: skipping the installer (yay -S nsis)" >&2
+fi

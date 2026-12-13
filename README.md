@@ -113,3 +113,11 @@ packaging/macos/build.sh --test   # build-macos/LXCAD.app and LXCAD-<version>-<a
 ```
 
 The same app, with the Mac's own open and save dialogs, the GDTF Share login kept in the Keychain, and the system's language (English or French). Without Omarchy it takes its default dark colors. The app is signed ad hoc, not with a Developer ID, so the first time it is opened with a right click > Open. `.github/workflows/macos.yml` builds the disk image for Apple silicon and Intel on GitHub's Mac runners.
+
+### Windows
+
+```sh
+bin/build-windows   # dist/LXCAD-<version>-windows-x64.zip, and -setup.exe with NSIS
+```
+
+Cross-built on Linux under Wine with Qt 6 for MinGW (base, declarative, svg, quick3d, shadertools, quicktimeline), Qt's MinGW toolchain and CMake and Ninja for Windows, unpacked in `~/.cache/lxcad-win/{qt,tools,cmake}`. The same app, with Windows' open and save dialogs, the GDTF Share login kept in the Credential Manager, GDTF and MVR archives read and written by Qt's own zip code (no libarchive), and the system's language. Commands (`LXCAD.exe convert …`) print to the console they are typed in. The installer adds a Start menu entry, can open `.lxcad` plans with LXCAD and add a desktop shortcut; it is not code-signed, so SmartScreen asks once (More info > Run anyway).

@@ -19,11 +19,15 @@
 #include "sheetview.h"
 #include "trussgeometry.h"
 #include "drapegeometry.h"
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
 #include <QApplication>
 #include "dialogfilepicker.h"
 #else
 #include "portalfilepicker.h"
+#endif
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <cstdio>
 #endif
 #include "thumbnails.h"
 #include "theme.h"
@@ -61,10 +65,20 @@ int main(int argc, char *argv[]) {
     for (int i = 0; i < argc; ++i)
         rawArgs.append(QString::fromLocal8Bit(argv[i]));
     const bool command = Cli::isCommand(rawArgs);
-    if (command)
+    if (command) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
+#ifdef Q_OS_WIN
+        // LXCAD.exe is a windowed program: a command's output goes to the
+        // console it was typed in, when there is one.
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            FILE *stream = nullptr;
+            freopen_s(&stream, "CONOUT$", "w", stdout);
+            freopen_s(&stream, "CONOUT$", "w", stderr);
+        }
+#endif
+    }
 
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     // Qt Widgets, for the system's open and save dialogs.
     QApplication app(argc, argv);
 #else
@@ -94,7 +108,7 @@ int main(int argc, char *argv[]) {
     auto *library = new Library;
     // The conventional fixtures (PAR 64s, profiles, PCs) it comes with.
     library->addMissing(QStringLiteral(":/conventional"));
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     Backend backend(new DialogFilePicker, library);
 #else
     Backend backend(new PortalFilePicker, library);
