@@ -71,7 +71,7 @@ void Recovery::writeNow() {
     json.insert(QStringLiteral("of"), m_plan->filePath());
     json.insert(QStringLiteral("name"), m_plan->displayName());
     json.insert(QStringLiteral("savedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
-    json.insert(QStringLiteral("plan"), m_plan->toJson());
+    json.insert(QStringLiteral("plan"), m_plan->toFile());
     QSaveFile file(ownFile());
     if (file.open(QIODevice::WriteOnly)) {
         file.write(QJsonDocument(json).toJson(QJsonDocument::Compact));

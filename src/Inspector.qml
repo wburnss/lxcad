@@ -584,6 +584,14 @@ Rectangle {
                     spacing: 2
                     Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
                     LayerPicker { Layout.fillWidth: true }
+                    Label { text: qsTr("Color"); font.pixelSize: 11; color: win.muted; Layout.topMargin: 8 }
+                    ColorSwatches {
+                        objectName: "tapeColor"
+                        Layout.fillWidth: true
+                        current: typeof inspector.info.color === "string" ? inspector.info.color : "-"
+                        noneText: qsTr("The layer's color")
+                        onPicked: (c) => plan.setSelected("color", c)
+                    }
                 }
                 Label {
                     Layout.fillWidth: true
@@ -804,6 +812,14 @@ Rectangle {
                     spacing: 2
                     Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
                     LayerPicker { Layout.fillWidth: true }
+                    Label { text: qsTr("Color"); font.pixelSize: 11; color: win.muted; Layout.topMargin: 8 }
+                    ColorSwatches {
+                        objectName: "shapeColor"
+                        Layout.fillWidth: true
+                        current: typeof inspector.info.color === "string" ? inspector.info.color : "-"
+                        noneText: qsTr("The layer's color")
+                        onPicked: (c) => plan.setSelected("color", c)
+                    }
                 }
                 Label {
                     Layout.fillWidth: true
@@ -840,6 +856,14 @@ Rectangle {
                     spacing: 2
                     Label { text: qsTr("Layer"); font.pixelSize: 11; color: win.muted }
                     LayerPicker { objectName: "pipeLayerCombo"; Layout.fillWidth: true }
+                    Label { text: qsTr("Color"); font.pixelSize: 11; color: win.muted; Layout.topMargin: 8 }
+                    ColorSwatches {
+                        objectName: "pipeColor"
+                        Layout.fillWidth: true
+                        current: typeof inspector.info.color === "string" ? inspector.info.color : "-"
+                        noneText: qsTr("The layer's color")
+                        onPicked: (c) => plan.setSelected("color", c)
+                    }
                 }
                 // Its name and trim on the plan: shown or not; dragged anywhere.
                 CheckBox {

@@ -62,6 +62,19 @@ QColor shade(const QColor &base, const QVector3D &normal) {
     return QColor::fromRgbF(float(base.redF() * k), float(base.greenF() * k), float(base.blueF() * k));
 }
 
+// The 3D page drawn as the 3D view's sketch look: faces in flat colors washed
+// towards paper, under thick ink lines.
+const QColor kPaper(Qt::white); // white: spares ink when printed
+const QColor kInk(0x23, 0x26, 0x2d);
+
+QColor wash(const QColor &base, const QVector3D &normal) {
+    static const QVector3D light = QVector3D(-0.35f, -0.55f, 0.75f).normalized();
+    const double lambert = std::max(0.0, double(QVector3D::dotProduct(normal.normalized(), light)));
+    const double k = 0.86 + 0.14 * lambert; // barely shaded: flat, as drawn by hand
+    auto mix = [&](double paper, double color) { return float(std::clamp((paper + (color - paper) * 0.55) * k, 0.0, 1.0)); };
+    return QColor::fromRgbF(mix(kPaper.redF(), base.redF()), mix(kPaper.greenF(), base.greenF()), mix(kPaper.blueF(), base.blueF()));
+}
+
 constexpr double kSketchFov = 45; // degrees, up the page, as the 3D view's camera
 
 // fn(i) for i from 0 to count, a run of them on each core.
@@ -87,6 +100,9 @@ template <typename Fn> void parallelFor(qsizetype count, Fn fn) {
 
 using sketch::Prim;
 using sketch::shade;
+using sketch::wash;
+using sketch::kPaper;
+using sketch::kInk;
 using sketch::kSketchFov;
 using sketch::parallelFor;
 
@@ -267,6 +283,8 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, con
 void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, const QString &view, const QTransform &t, int sketch,
                         QImage *target, double scale) const {
     const bool ortho = view == QLatin1String("front") || view == QLatin1String("side");
+    // The perspective page in the sketch look; the elevations stay as drawings.
+    const bool inked = !ortho;
     // The scene in the room, built once for where things are: moving the
     // camera only projects it again.
     const QByteArray sceneKey = sketchGeometryKey();
@@ -391,8 +409,9 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                         if (model > 50 * given)
                             unit = 0.001f;
                     }
-                    // Simplified on a grid of 15, 25 or 40 mm, in the model's own units.
-                    static constexpr float kCells[] = {0, 0.015f, 0.025f, 0.04f};
+                    // Simplified on a grid of 6, 10 or 15 mm, in the model's own units:
+                    // a fixture keeps its shape at every detail.
+                    static constexpr float kCells[] = {0, 0.006f, 0.01f, 0.015f};
                     const float cell = kCells[std::clamp(m_sketchDetail, 0, 3)];
                     const Glb::Mesh &mesh = cell > 0 && !full.isEmpty() ? Glb::loadSimplified(modelPath, cell / unit) : full;
                     if (!mesh.isEmpty()) {
@@ -698,7 +717,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             QVector3D normal = QVector3D::crossProduct(prim.points[1] - prim.points[0], prim.points[2] - prim.points[0]);
             if (QVector3D::dotProduct(normal, eye - prim.points[0]) < 0)
                 normal = -normal;
-            prim.fill = shade(prim.fill, normal);
+            prim.fill = inked ? wash(prim.fill, normal) : shade(prim.fill, normal);
         } else if (prim.tube) {
             prim.width = ortho ? prim.diameter : prim.diameter / prim.depth; // in projected units for now
             if (!ortho && prim.hasAxis && prim.axis.z() > eye.z())
@@ -720,7 +739,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                 return false;
             if (!facing)
                 normal = -normal;
-            prim.fill = shade(prim.fill, normal);
+            prim.fill = inked ? wash(prim.fill, normal) : shade(prim.fill, normal);
         }
         return true;
     };
@@ -741,7 +760,9 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         order[size_t(i)] = {-shown[i].depth, i};
     std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
 
-    const double outline = 0.12 * dpmm;
+    // Thick ink on the 3D page, as the sketch look's; fine lines on the elevations.
+    const double outline = (inked ? 0.3 : 0.12) * dpmm;
+    const QColor line = inked ? kInk : QColor(Qt::black);
     // On the page, and how far each reaches (its pen's width round it), to
     // leave out of a band what does not touch it.
     std::vector<QRectF> reach(size_t(shown.size()));
@@ -762,6 +783,8 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
     painter.save();
     painter.setClipRect(area);
     painter.setRenderHint(QPainter::Antialiasing);
+    if (inked)
+        painter.fillRect(area, kPaper);
     for (const auto &[far, i] : order) {
         const Prim &prim = shown[i];
         const QRectF &r = reach[size_t(i)];
@@ -769,7 +792,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             continue;
         const QPolygonF &shape = prim.shape;
         if (prim.edge || prim.border) {
-            painter.setPen(QPen(Qt::black, outline, Qt::SolidLine, Qt::RoundCap));
+            painter.setPen(QPen(line, outline, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(shape[0], shape[1]);
             continue;
         }
@@ -793,13 +816,13 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         if (prim.tube) {
             // A tube: its outline, then its color inside.
             const double w = std::max(0.15 * dpmm, prim.width * k);
-            painter.setPen(QPen(Qt::black, w + 2 * outline, Qt::SolidLine, Qt::FlatCap));
+            painter.setPen(QPen(line, w + 2 * outline * (inked ? 0.7 : 1), Qt::SolidLine, Qt::FlatCap));
             painter.drawLine(shape[0], shape[1]);
             painter.setPen(QPen(prim.fill, w, Qt::SolidLine, Qt::FlatCap));
             painter.drawLine(shape[0], shape[1]);
             continue;
         }
-        painter.setPen(QPen(Qt::black, outline, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setPen(QPen(line, outline, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.setBrush(prim.fill);
         painter.drawPolygon(shape);
     }

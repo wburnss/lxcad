@@ -260,6 +260,8 @@ QVariantMap Library::scene3d(const QString &fileName) {
     const QString folder = m_modelCache + QLatin1Char('/')
                            + QString::fromLatin1(QCryptographicHash::hash(cacheKey(t->path), QCryptographicHash::Sha1).toHex().left(16));
     QVariantList parts, beams;
+    // The same by the joint they turn with, for the simulator to turn them.
+    QList<QVariantList> groupParts(std::max<qsizetype>(1, t->joints.size())), groupBeams(groupParts.size());
     QHash<QString, QString> unpacked;
     for (const GdtfPart &part : t->parts) {
         QVariantMap map = placement(part.world);
@@ -306,14 +308,20 @@ QVariantMap Library::scene3d(const QString &fileName) {
         }
         map.insert(QStringLiteral("model"), model);
         parts.append(map);
+        groupParts[std::clamp<qsizetype>(part.joint, 0, groupParts.size() - 1)].append(map);
     }
     for (const GdtfBeam &beam : t->beams) {
         QVariantMap map = placement(beam.world);
         map.insert(QStringLiteral("angle"), beam.angle);
         map.insert(QStringLiteral("radius"), beam.radius * 100);
+        map.insert(QStringLiteral("index"), beams.size());
         beams.append(map);
+        groupBeams[std::clamp<qsizetype>(beam.joint, 0, groupBeams.size() - 1)].append(map);
     }
-    QVariantMap scene{{QStringLiteral("parts"), parts}, {QStringLiteral("beams"), beams}};
+    QVariantList groups;
+    for (qsizetype i = 0; i < groupParts.size(); ++i)
+        groups.append(QVariantMap{{QStringLiteral("parts"), groupParts[i]}, {QStringLiteral("beams"), groupBeams[i]}});
+    QVariantMap scene{{QStringLiteral("parts"), parts}, {QStringLiteral("beams"), beams}, {QStringLiteral("groups"), groups}};
     m_scenes.insert(t->fileName, scene);
     return scene;
 }

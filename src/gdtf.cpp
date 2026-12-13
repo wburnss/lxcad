@@ -70,8 +70,9 @@ public:
         QDomElement g = m_topLevel.value(root);
         if (g.isNull() && !m_topLevel.isEmpty())
             g = m_topLevel.begin().value();
+        m_type.joints.append({g.isNull() ? QString() : g.attribute(QStringLiteral("Name")), -1, QMatrix4x4()});
         if (!g.isNull())
-            visit(g, QMatrix4x4(), QMatrix4x4(), false, 0);
+            visit(g, QMatrix4x4(), QMatrix4x4(), false, 0, {0, {}, -1, 0});
     }
 
 private:
@@ -92,7 +93,18 @@ private:
         return out;
     }
 
-    void visit(const QDomElement &g, const QMatrix4x4 &parent, const QMatrix4x4 &parentPlan, bool levelled, int depth) {
+    // Where a geometry is in the tree: its joint, the geometries down to it
+    // (root first), and inside a reference, where the referenced ones start
+    // and the reference's DMX offset.
+    struct Context {
+        int joint = 0;
+        QStringList chain;
+        int referenceStart = -1;
+        int referenceOffset = 0;
+    };
+
+    void visit(const QDomElement &g, const QMatrix4x4 &parent, const QMatrix4x4 &parentPlan, bool levelled, int depth,
+               Context context) {
         if (depth > 32)
             return;
         const QMatrix4x4 local = parseMatrix(g.attribute(QStringLiteral("Position")));
@@ -101,15 +113,33 @@ private:
         const QMatrix4x4 plan = parentPlan * (depth > 0 && g.tagName() != QLatin1String("Beam") ? level(local, &changed) : local);
         levelled = levelled || changed;
         const QString kind = g.tagName();
-        if (kind == QLatin1String("Axis"))
+        if (kind != QLatin1String("GeometryReference"))
+            context.chain.append(g.attribute(QStringLiteral("Name")));
+        if (kind == QLatin1String("Axis")) {
             m_type.moving = true;
+            if (m_type.joints.size() < kMaxParts) {
+                m_type.joints.append({g.attribute(QStringLiteral("Name")), context.joint, world, context.referenceOffset,
+                                      context.referenceStart >= 0});
+                context.joint = int(m_type.joints.size()) - 1;
+            }
+        }
 
         // A reference reuses a top-level geometry (a pixel of an LED bar, say)
         // at its own position.
         if (kind == QLatin1String("GeometryReference")) {
             const QDomElement target = m_topLevel.value(g.attribute(QStringLiteral("Geometry")));
-            if (!target.isNull())
-                visit(target, world, plan, levelled, depth + 1);
+            if (!target.isNull()) {
+                Context inside = context;
+                inside.referenceStart = int(context.chain.size());
+                inside.referenceOffset = 0;
+                for (QDomElement b = g.firstChildElement(QStringLiteral("Break")); !b.isNull();
+                     b = b.nextSiblingElement(QStringLiteral("Break")))
+                    if (b.attribute(QStringLiteral("DMXBreak"), QStringLiteral("1")).toInt() <= 1) {
+                        inside.referenceOffset = b.attribute(QStringLiteral("DMXOffset")).toInt();
+                        break;
+                    }
+                visit(target, world, plan, levelled, depth + 1, inside);
+            }
             return;
         }
 
@@ -122,14 +152,22 @@ private:
                 m_type.emitters.append(QPointF(p.x(), p.y()));
             const double radius = g.attribute(QStringLiteral("BeamRadius")).toDouble();
             m_type.emitterRadius = std::max(m_type.emitterRadius, radius);
-            if (m_type.beams.size() < kMaxParts)
-                m_type.beams.append({world, g.attribute(QStringLiteral("BeamAngle"), QStringLiteral("25")).toDouble(),
-                                     radius > 0 ? radius : 0.05});
+            if (m_type.beams.size() < kMaxParts) {
+                GdtfBeam beam{world, g.attribute(QStringLiteral("BeamAngle"), QStringLiteral("25")).toDouble(),
+                              radius > 0 ? radius : 0.05};
+                beam.joint = context.joint;
+                for (qsizetype i = context.chain.size() - 1; i >= 0; --i)
+                    beam.chain.append(context.chain[i]);
+                beam.referenceFrom = context.referenceStart >= 0 ? int(context.chain.size()) - context.referenceStart : 0;
+                beam.referenceOffset = context.referenceOffset;
+                m_type.beams.append(beam);
+            }
             // A lens with a model of its own (each pixel of a wash's face, say): drawn too.
             if (model != m_models.constEnd() && !model->file.isEmpty() && model->length > 0 && model->width > 0
                 && m_type.parts.size() < kMaxParts)
                 m_type.parts.append({g.attribute(QStringLiteral("Model")), model->file, QString(), QString(),
-                                     QVector3D(float(model->length), float(model->width), float(model->height)), world, plan});
+                                     QVector3D(float(model->length), float(model->width), float(model->height)), world, plan,
+                                     context.joint});
         } else if (model != m_models.constEnd() && model->length > 0 && model->width > 0) {
             // The model's box is centered on its geometry; seen from above,
             // it covers the extent of its eight corners.
@@ -147,14 +185,15 @@ private:
             m_type.outline.append(QRectF(QPointF(minX, minY), QPointF(maxX, maxY)));
             if (m_type.parts.size() < kMaxParts)
                 m_type.parts.append({g.attribute(QStringLiteral("Model")), model->file, QString(), QString(),
-                                     QVector3D(float(model->length), float(model->width), float(model->height)), world, plan});
+                                     QVector3D(float(model->length), float(model->width), float(model->height)), world, plan,
+                                     context.joint});
         }
 
         for (QDomElement c = g.firstChildElement(); !c.isNull(); c = c.nextSiblingElement())
             if (c.tagName() != QLatin1String("Break") && c.tagName() != QLatin1String("WiringObject")
                 && c.tagName() != QLatin1String("Inventory") && c.tagName() != QLatin1String("Structure")
                 && c.tagName() != QLatin1String("Support") && c.tagName() != QLatin1String("Magnet"))
-                visit(c, world, plan, levelled, depth + 1);
+                visit(c, world, plan, levelled, depth + 1, context);
     }
 
     const QHash<QString, Model> &m_models;
@@ -209,9 +248,115 @@ int footprint(const QDomElement &mode, const QDomElement &geometries) {
     return highest.isEmpty() ? 0 : highest.value(firstBreak);
 }
 
+// A mode's channels on its first break, their functions in DMX order.
+QList<GdtfChannel> channelsOf(const QDomElement &mode) {
+    QList<GdtfChannel> out;
+    const QDomElement channels = mode.firstChildElement(QStringLiteral("DMXChannels"));
+    for (QDomElement ch = channels.firstChildElement(QStringLiteral("DMXChannel")); !ch.isNull();
+         ch = ch.nextSiblingElement(QStringLiteral("DMXChannel"))) {
+        const QString offsetText = ch.attribute(QStringLiteral("Offset"));
+        if (offsetText.isEmpty() || offsetText == QLatin1String("None"))
+            continue;
+        const int brk = ch.attribute(QStringLiteral("DMXBreak"), QStringLiteral("1")).toInt();
+        if (brk > 1)
+            continue;
+        GdtfChannel channel;
+        channel.geometry = ch.attribute(QStringLiteral("Geometry"));
+        for (const QString &part : offsetText.split(QLatin1Char(','), Qt::SkipEmptyParts))
+            channel.offsets.append(part.trimmed().toInt());
+        if (channel.offsets.isEmpty() || channel.offsets.size() > 4)
+            continue;
+        const int bytes = channel.bytes();
+        const QString initial = ch.attribute(QStringLiteral("InitialFunction")).section(QLatin1Char('.'), -1);
+        bool initialFound = false;
+        for (QDomElement lc = ch.firstChildElement(QStringLiteral("LogicalChannel")); !lc.isNull();
+             lc = lc.nextSiblingElement(QStringLiteral("LogicalChannel"))) {
+            for (QDomElement cf = lc.firstChildElement(QStringLiteral("ChannelFunction")); !cf.isNull();
+                 cf = cf.nextSiblingElement(QStringLiteral("ChannelFunction"))) {
+                GdtfFunction f;
+                f.attribute = cf.attribute(QStringLiteral("Attribute"), lc.attribute(QStringLiteral("Attribute")));
+                f.name = cf.attribute(QStringLiteral("Name"));
+                f.from = Gdtf::dmxValue(cf.attribute(QStringLiteral("DMXFrom"), QStringLiteral("0/1")), bytes);
+                f.physicalFrom = cf.attribute(QStringLiteral("PhysicalFrom"), QStringLiteral("0")).toDouble();
+                f.physicalTo = cf.attribute(QStringLiteral("PhysicalTo"), QStringLiteral("1")).toDouble();
+                f.defaultValue = Gdtf::dmxValue(cf.attribute(QStringLiteral("Default"), cf.attribute(QStringLiteral("DMXFrom"))), bytes);
+                f.wheel = cf.attribute(QStringLiteral("Wheel"));
+                f.emitter = cf.attribute(QStringLiteral("Emitter"));
+                for (QDomElement cs = cf.firstChildElement(QStringLiteral("ChannelSet")); !cs.isNull();
+                     cs = cs.nextSiblingElement(QStringLiteral("ChannelSet"))) {
+                    GdtfChannelSet set;
+                    set.from = Gdtf::dmxValue(cs.attribute(QStringLiteral("DMXFrom"), QStringLiteral("0/1")), bytes);
+                    set.name = cs.attribute(QStringLiteral("Name"));
+                    set.wheelSlot = std::max(0, cs.attribute(QStringLiteral("WheelSlotIndex")).toInt());
+                    set.hasPhysical = cs.hasAttribute(QStringLiteral("PhysicalFrom"));
+                    set.physical = cs.attribute(QStringLiteral("PhysicalFrom")).toDouble();
+                    f.sets.append(set);
+                }
+                if (!initialFound && !initial.isEmpty() && f.name == initial) {
+                    channel.initial = f.defaultValue;
+                    initialFound = true;
+                }
+                channel.functions.append(f);
+            }
+        }
+        if (channel.functions.isEmpty())
+            continue;
+        std::stable_sort(channel.functions.begin(), channel.functions.end(),
+                         [](const GdtfFunction &a, const GdtfFunction &b) { return a.from < b.from; });
+        if (ch.hasAttribute(QStringLiteral("Default")))
+            channel.initial = Gdtf::dmxValue(ch.attribute(QStringLiteral("Default")), bytes);
+        else if (!initialFound)
+            channel.initial = channel.functions.first().defaultValue;
+        out.append(channel);
+    }
+    return out;
+}
+
 } // namespace
 
+int GdtfChannel::functionAt(qint64 value) const {
+    int at = 0;
+    for (int i = 0; i < functions.size(); ++i)
+        if (functions[i].from <= value)
+            at = i;
+    return at;
+}
+
+qint64 GdtfChannel::functionEnd(int index) const {
+    for (int i = index + 1; i < functions.size(); ++i)
+        if (functions[i].from > functions[index].from)
+            return functions[i].from - 1;
+    return maximum();
+}
+
 namespace Gdtf {
+
+qint64 dmxValue(const QString &text, int bytes) {
+    const qint64 value = text.section(QLatin1Char('/'), 0, 0).toLongLong();
+    const int given = std::clamp(text.contains(QLatin1Char('/')) ? text.section(QLatin1Char('/'), 1).toInt() : 1, 1, 4);
+    if (value < 0)
+        return 0;
+    return given >= bytes ? value >> (8 * (given - bytes)) : value << (8 * (bytes - given));
+}
+
+QColor cieColor(const QString &xyY) {
+    const QStringList v = xyY.split(QLatin1Char(','));
+    if (v.size() < 2)
+        return QColor(Qt::white);
+    const double x = v[0].toDouble(), y = v[1].toDouble();
+    if (y <= 0)
+        return QColor(Qt::white);
+    const double X = x / y, Y = 1, Z = (1 - x - y) / y;
+    double r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z;
+    double g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z;
+    double b = 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
+    r = std::max(0.0, r);
+    g = std::max(0.0, g);
+    b = std::max(0.0, b);
+    const double top = std::max({r, g, b, 1e-6});
+    auto gamma = [](double c) { return c <= 0.0031308 ? 12.92 * c : 1.055 * std::pow(c, 1 / 2.4) - 0.055; };
+    return QColor::fromRgbF(float(gamma(r / top)), float(gamma(g / top)), float(gamma(b / top)));
+}
 
 GdtfType parseDescription(const QByteArray &xml, QString *error) {
     GdtfType type;
@@ -253,12 +398,36 @@ GdtfType parseDescription(const QByteArray &xml, QString *error) {
     QString rootGeometry;
     for (QDomElement m = modeList.firstChildElement(QStringLiteral("DMXMode")); !m.isNull();
          m = m.nextSiblingElement(QStringLiteral("DMXMode"))) {
-        type.modes.append({m.attribute(QStringLiteral("Name")), footprint(m, geometries)});
+        type.modes.append({m.attribute(QStringLiteral("Name")), footprint(m, geometries), channelsOf(m)});
         if (rootGeometry.isEmpty())
             rootGeometry = m.attribute(QStringLiteral("Geometry"));
     }
 
     TopView(geometries, models, type).draw(rootGeometry);
+
+    const QDomElement wheels = ft.firstChildElement(QStringLiteral("Wheels"));
+    for (QDomElement w = wheels.firstChildElement(QStringLiteral("Wheel")); !w.isNull();
+         w = w.nextSiblingElement(QStringLiteral("Wheel"))) {
+        QList<QColor> colors;
+        QStringList names, media;
+        for (QDomElement sl = w.firstChildElement(QStringLiteral("Slot")); !sl.isNull();
+             sl = sl.nextSiblingElement(QStringLiteral("Slot"))) {
+            colors.append(sl.hasAttribute(QStringLiteral("Color")) ? cieColor(sl.attribute(QStringLiteral("Color"))) : QColor(Qt::white));
+            names.append(sl.attribute(QStringLiteral("Name")));
+            media.append(sl.attribute(QStringLiteral("MediaFileName")));
+        }
+        const QString name = w.attribute(QStringLiteral("Name"));
+        type.wheels.insert(name, colors);
+        type.wheelNames.insert(name, names);
+        type.wheelMedia.insert(name, media);
+    }
+    const QDomNodeList emitters = ft.firstChildElement(QStringLiteral("PhysicalDescriptions"))
+                                      .firstChildElement(QStringLiteral("Emitters")).elementsByTagName(QStringLiteral("Emitter"));
+    for (int i = 0; i < emitters.size(); ++i) {
+        const QDomElement e = emitters.at(i).toElement();
+        if (e.hasAttribute(QStringLiteral("Color")))
+            type.emitterColors.insert(e.attribute(QStringLiteral("Name")), cieColor(e.attribute(QStringLiteral("Color"))));
+    }
 
     // The first beam describes the fixture's light; a multi-cell fixture
     // repeats the same one.

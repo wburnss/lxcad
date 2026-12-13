@@ -99,7 +99,8 @@ public:
     // the audience towards +Z) and centimetres: { parts: [{ position,
     // rotation, size, model }], beams: [{ position, rotation, angle }] }.
     // `model` is the file URL of a glTF model, unpacked into the cache, or
-    // empty for a box of `size`.
+    // empty for a box of `size`. `groups` has the same parts and beams (each
+    // beam with its `index`) by the joint they turn with, the body first.
     Q_INVOKABLE QVariantMap scene3d(const QString &fileName);
 
 signals:

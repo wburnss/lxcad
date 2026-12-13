@@ -8,6 +8,7 @@
 #include "library.h"
 #include "plan.h"
 #include "recovery.h"
+#include "simulator.h"
 
 // What the window works with: the library, the plan, GDTF Share, and the
 // file dialogs that open, save and export, with one line of news for the
@@ -18,6 +19,7 @@ class Backend : public QObject {
     Q_PROPERTY(LibraryFilter *libraryFilter READ libraryFilter CONSTANT)
     Q_PROPERTY(Plan *plan READ plan CONSTANT)
     Q_PROPERTY(GdtfShare *share READ share CONSTANT)
+    Q_PROPERTY(Simulator *simulator READ simulator CONSTANT)
     Q_PROPERTY(Recovery *recovery READ recovery CONSTANT)
     // Plans and scenes opened or saved lately, the latest first.
     Q_PROPERTY(QStringList recentFiles READ recentFiles NOTIFY recentFilesChanged)
@@ -36,6 +38,7 @@ public:
     LibraryFilter *libraryFilter() const { return m_filter; }
     Plan *plan() const { return m_plan; }
     GdtfShare *share() const { return m_share; }
+    Simulator *simulator() const { return m_simulator; }
     Recovery *recovery() const { return m_recovery; }
     QStringList recentFiles() const { return m_recent; }
     QString message() const { return m_message; }
@@ -99,6 +102,7 @@ private:
     LibraryFilter *m_filter;
     Plan *m_plan;
     GdtfShare *m_share;
+    Simulator *m_simulator;
     Recovery *m_recovery;
     QStringList m_recent;
     QString m_message;

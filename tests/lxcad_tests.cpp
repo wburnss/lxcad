@@ -1,3 +1,4 @@
+#include <QBuffer>
 #include <QClipboard>
 #include <QDir>
 #include <QDirIterator>
@@ -37,6 +38,8 @@
 #include "theme.h"
 #include <QStandardPaths>
 #include "recovery.h"
+#include "simulator.h"
+#include "thumbnails.h"
 #include "translator.h"
 #include "ziparchive.h"
 
@@ -235,6 +238,85 @@ const char *kDescription = R"(<?xml version="1.0" encoding="UTF-8"?>
 </GDTF>
 )";
 
+// A moving head: base, yoke (pan), head (tilt) and its beam; pan and tilt
+// 16-bit, dimmer, red, green, blue, a shutter and a zoom.
+const char kMovingHead[] = R"(<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.2">
+  <FixtureType Name="Mover" Manufacturer="Acme" FixtureTypeID="22222222-2222-2222-2222-222222222222">
+    <PhysicalDescriptions><Emitters>
+      <Emitter Name="Red" Color="0.7,0.29,10"/>
+    </Emitters></PhysicalDescriptions>
+    <Wheels>
+      <Wheel Name="Gobo 1">
+        <Slot Name="Open" Color="0.3127,0.329,100"/>
+        <Slot Name="Star" Color="0.3127,0.329,100" MediaFileName="star"/>
+      </Wheel>
+    </Wheels>
+    <Models>
+      <Model Name="Base" Length="0.3" Width="0.3" Height="0.1" PrimitiveType="Cube"/>
+      <Model Name="Yoke" Length="0.3" Width="0.1" Height="0.3" PrimitiveType="Cube"/>
+      <Model Name="Head" Length="0.2" Width="0.2" Height="0.3" PrimitiveType="Cube"/>
+    </Models>
+    <Geometries>
+      <Geometry Name="Base" Model="Base" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}">
+        <Axis Name="Yoke" Model="Yoke" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.1}{0,0,0,1}">
+          <Axis Name="Head" Model="Head" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.25}{0,0,0,1}">
+            <Beam Name="Beam" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.15}{0,0,0,1}" BeamAngle="20" BeamRadius="0.05"/>
+          </Axis>
+        </Axis>
+      </Geometry>
+    </Geometries>
+    <DMXModes>
+      <DMXMode Name="Standard" Geometry="Base">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1,2" Geometry="Yoke" InitialFunction="Yoke_Pan.Pan.Pan">
+            <LogicalChannel Attribute="Pan"><ChannelFunction Name="Pan" Attribute="Pan" DMXFrom="0/2" Default="32768/2" PhysicalFrom="-270" PhysicalTo="270"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="3,4" Geometry="Head" InitialFunction="Head_Tilt.Tilt.Tilt">
+            <LogicalChannel Attribute="Tilt"><ChannelFunction Name="Tilt" Attribute="Tilt" DMXFrom="0/2" Default="32768/2" PhysicalFrom="-135" PhysicalTo="135"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="5" Geometry="Head" InitialFunction="Head_Dimmer.Dimmer.Dimmer">
+            <LogicalChannel Attribute="Dimmer"><ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="6" Geometry="Head" InitialFunction="Head_ColorAdd_R.ColorAdd_R.Red">
+            <LogicalChannel Attribute="ColorAdd_R"><ChannelFunction Name="Red" Attribute="ColorAdd_R" Emitter="Red" DMXFrom="0/1" Default="255/1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="7" Geometry="Head" InitialFunction="Head_ColorAdd_G.ColorAdd_G.Green">
+            <LogicalChannel Attribute="ColorAdd_G"><ChannelFunction Name="Green" Attribute="ColorAdd_G" DMXFrom="0/1" Default="255/1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="8" Geometry="Head" InitialFunction="Head_ColorAdd_B.ColorAdd_B.Blue">
+            <LogicalChannel Attribute="ColorAdd_B"><ChannelFunction Name="Blue" Attribute="ColorAdd_B" DMXFrom="0/1" Default="255/1"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="9" Geometry="Head" InitialFunction="Head_Shutter1.Shutter1.Shutter">
+            <LogicalChannel Attribute="Shutter1">
+              <ChannelFunction Name="Shutter" Attribute="Shutter1" DMXFrom="0/1" Default="0/1">
+                <ChannelSet Name="Shutter closed" DMXFrom="0/1"/>
+                <ChannelSet Name="Shutter open" DMXFrom="32/1"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="64/1" PhysicalFrom="1" PhysicalTo="20"/>
+            </LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="10" Geometry="Head" InitialFunction="Head_Zoom.Zoom.Zoom">
+            <LogicalChannel Attribute="Zoom"><ChannelFunction Name="Zoom" Attribute="Zoom" DMXFrom="0/1" Default="0/1" PhysicalFrom="40" PhysicalTo="5"/></LogicalChannel>
+          </DMXChannel>
+          <DMXChannel DMXBreak="1" Offset="11" Geometry="Head" InitialFunction="Head_Gobo1.Gobo1.Gobo">
+            <LogicalChannel Attribute="Gobo1">
+              <ChannelFunction Name="Gobo" Attribute="Gobo1" Wheel="Gobo 1" DMXFrom="0/1" Default="0/1">
+                <ChannelSet Name="Open" DMXFrom="0/1" WheelSlotIndex="1"/>
+                <ChannelSet Name="Star" DMXFrom="10/1" WheelSlotIndex="2"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Gobo shake" Attribute="Gobo1SelectShake" Wheel="Gobo 1" DMXFrom="128/1">
+                <ChannelSet Name="Star shake" DMXFrom="128/1" WheelSlotIndex="2"/>
+              </ChannelFunction>
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+      </DMXMode>
+    </DMXModes>
+  </FixtureType>
+</GDTF>
+)";
+
 QString writeGdtf(const QString &folder, const QString &name = QStringLiteral("Acme@Probe@1.gdtf")) {
     const QString path = folder + "/" + name;
     Zip::write(path, {{QStringLiteral("description.xml"), QByteArray(kDescription)}});
@@ -420,6 +502,158 @@ private slots:
         QCOMPARE(old.pipeCount(), 1);
         json.insert("format", "something else");
         QVERIFY(!old.fromJson(json));
+    }
+
+    void simulatorReadsGdtfChannels() {
+        const GdtfType t = Gdtf::parseDescription(kMovingHead);
+        QCOMPARE(t.joints.size(), 3);
+        QCOMPARE(t.joints[1].geometry, QString("Yoke"));
+        QCOMPARE(t.joints[2].parent, 1);
+        QCOMPARE(t.beams.size(), 1);
+        QCOMPARE(t.beams[0].joint, 2);
+        QCOMPARE(t.beams[0].chain, (QStringList{"Beam", "Head", "Yoke", "Base"}));
+        QCOMPARE(t.modes[0].channels.size(), 9);
+        QCOMPARE(t.wheelMedia.value("Gobo 1"), (QStringList{"", "star"}));
+        QCOMPARE(t.wheelNames.value("Gobo 1").last(), QString("Star"));
+        QCOMPARE(t.modes[0].channels[0].offsets, (QList<int>{1, 2}));
+        QCOMPARE(t.modes[0].channels[0].initial, 32768);
+        QCOMPARE(t.modes[0].channels[6].functions.size(), 2);
+        QCOMPARE(t.modes[0].channels[6].functionEnd(0), 63);
+        QCOMPARE(Gdtf::dmxValue("128/1", 2), 32768);
+        QCOMPARE(Gdtf::dmxValue("32768/2", 1), 128);
+        QVERIFY(t.emitterColors.value("Red").redF() > 0.9);
+    }
+
+    void simulatorProgramsAndAims() {
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        const QString path = library.folder() + "/Acme@Mover@1.gdtf";
+        QDir().mkpath(library.folder());
+        QImage star(32, 32, QImage::Format_ARGB32);
+        star.fill(Qt::transparent);
+        for (int i = 8; i < 24; ++i)
+            for (int j = 13; j < 19; ++j)
+                star.setPixel(i, j, qRgba(255, 255, 255, 255));
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        star.save(&buffer, "PNG");
+        QVERIFY(Zip::write(path, {{"description.xml", kMovingHead}, {"wheels/star.png", png}}));
+        QVERIFY(library.loadNow(path));
+        Plan plan(&library);
+        Simulator sim(&plan, &library);
+        const QString uuid = plan.addFixture("Acme@Mover@1.gdtf", "Standard", 0, 0);
+        QVERIFY(!uuid.isEmpty());
+        plan.setFixtureValue(uuid, "patch", "1.001");
+        plan.select(uuid);
+        plan.setSelected("standing", false);
+        plan.setSelected("z", 6000);
+        QCOMPARE(plan.fixtures().first().z, 6000.0);
+        sim.setActive(true);
+
+        // At rest: pan and tilt centred, dark, the shutter closed.
+        QByteArray dmx = sim.dmx(uuid);
+        QCOMPARE(quint8(dmx[0]), quint8(128));
+        QCOMPARE(quint8(dmx[4]), quint8(0));
+        QVERIFY(!sim.pose(uuid, sim.revision()).value("beams").toList().first().toMap().value("on").toBool());
+
+        const QVariantMap controls = sim.controls();
+        QCOMPARE(controls.value("fixtures").toInt(), 1);
+        QVERIFY(controls.value("dimmer").toBool());
+        QCOMPARE(controls.value("pan").toMap().value("max").toDouble(), 270.0);
+        QCOMPARE(controls.value("color").toString(), QString("mix"));
+        QCOMPARE(controls.value("zoom").toMap().value("min").toDouble(), 5.0);
+
+        // Full in red, the shutter opens, zoomed in.
+        sim.set("dimmer", 1.0);
+        sim.set("color", "#ff0000");
+        sim.set("zoom", 10.0);
+        dmx = sim.dmx(uuid);
+        QCOMPARE(quint8(dmx[4]), quint8(255));
+        QCOMPARE(quint8(dmx[5]), quint8(255));
+        QCOMPARE(quint8(dmx[6]), quint8(0));
+        QCOMPARE(quint8(dmx[8]), quint8(32));
+        QVariantMap beam = sim.pose(uuid, sim.revision()).value("beams").toList().first().toMap();
+        QVERIFY(beam.value("on").toBool());
+        QCOMPARE(beam.value("intensity").toDouble(), 1.0);
+        QVERIFY(beam.value("color").value<QColor>().redF() > 0.9);
+        QVERIFY(beam.value("color").value<QColor>().greenF() < 0.1);
+        QVERIFY(std::abs(beam.value("angle").toDouble() - 10) < 0.2);
+        // Hung straight down: its beam reaches the floor below the lens.
+        const double z = plan.fixtures().first().z;
+        QVERIFY2(std::abs(beam.value("length").toDouble() - (z - 100 - 250 - 150) / 10.0) < 1,
+                 qPrintable(QString("%1 at %2").arg(beam.value("length").toDouble()).arg(z)));
+
+        // Over a 1 m stage, it stops on the stage's top, and its pool lies there.
+        const QString deck = plan.addShape("box", -2000, -2000, 2000, 2000);
+        QVERIFY(!deck.isEmpty());
+        beam = sim.pose(uuid, sim.revision()).value("beams").toList().first().toMap();
+        QVERIFY2(std::abs(beam.value("length").toDouble() - (z - 1000 - 100 - 250 - 150) / 10.0) < 1,
+                 qPrintable(QString::number(beam.value("length").toDouble())));
+        QVERIFY(std::abs(sim.spots(sim.revision()).first().toMap().value("position").value<QVector3D>().y() - 100.6f) < 0.1f);
+        plan.undo();
+        plan.select(uuid);
+
+        // Pan 90: the yoke turns a quarter about the vertical.
+        sim.set("pan", 90.0);
+        dmx = sim.dmx(uuid);
+        QCOMPARE((quint8(dmx[0]) << 8) | quint8(dmx[1]), 43690);
+        const QQuaternion yoke = sim.pose(uuid, sim.revision()).value("joints").toList()[1].toMap().value("rotation").value<QQuaternion>();
+        QVERIFY(qFuzzyCompare(std::abs(QQuaternion::dotProduct(yoke, QQuaternion::fromAxisAndAngle(0, 1, 0, 90))), 1.0f));
+
+        // A strobe flashes; the shutter channel says so.
+        sim.set("strobe", 10.0);
+        QVERIFY(quint8(sim.dmx(uuid)[8]) >= 64);
+        sim.set("strobe", 0.0);
+
+        // A gobo: its slot's first step on the channel, its picture in the spot.
+        const QVariantList gobos = sim.controls().value("gobos").toList();
+        QCOMPARE(gobos.size(), 2);
+        QCOMPARE(gobos[1].toMap().value("name").toString(), QString("Star"));
+        sim.set("gobo", 2);
+        QCOMPARE(quint8(sim.dmx(uuid)[10]), quint8(10));
+        const QString goboImage = sim.spots(sim.revision()).first().toMap().value("gobo").toString();
+        QCOMPARE(goboImage, gobos[1].toMap().value("image").toString());
+        QVERIFY(goboImage.startsWith("image://gobo/"));
+        GoboImages images(&library);
+        const QImage seen = images.requestImage(goboImage.mid(13), nullptr, {});
+        QCOMPARE(seen.size(), QSize(256, 256));
+        QVERIFY(qGray(seen.pixel(128, 128)) > 200); // the bar of light
+        QCOMPARE(qGray(seen.pixel(128, 40)), 0);     // dark around it
+        sim.set("gobo", 1);
+        QVERIFY(sim.spots(sim.revision()).first().toMap().value("gobo").toString().isEmpty());
+
+        // Aimed at a point on the floor 3 m to the side: its spot lands there.
+        QVERIFY(sim.aimAt(QVector3D(300, 0, 0)));
+        const QVariantList spots = sim.spots(sim.revision());
+        QCOMPARE(spots.size(), 1);
+        const QVector3D at = spots.first().toMap().value("position").value<QVector3D>();
+        QVERIFY2((at - QVector3D(300, 0.6f, 0)).length() < 5, qPrintable(QString("%1 %2 %3").arg(at.x()).arg(at.y()).arg(at.z())));
+
+        // A snapshot keeps the programmer's values in the plan, and brings them back.
+        sim.storeSnapshot("Red side");
+        QCOMPARE(plan.snapshots().size(), 1);
+        sim.releaseAll();
+        QCOMPARE(sim.programmed(), 0);
+        QVERIFY(!sim.pose(uuid, sim.revision()).value("beams").toList().first().toMap().value("on").toBool());
+        sim.recallSnapshot(0);
+        QCOMPARE(sim.values().value("dimmer").toDouble(), 1.0);
+        QCOMPARE(sim.values().value("color").toString(), QString("#ff0000"));
+        Plan copy(&library);
+        QVERIFY(copy.fromJson(plan.toJson()));
+        QCOMPARE(copy.snapshots().first().toMap().value("name").toString(), QString("Red side"));
+        sim.storeSnapshot("Red side"); // the same name replaces it
+        QCOMPARE(plan.snapshots().size(), 1);
+        sim.renameSnapshot(0, "Side");
+        QCOMPARE(plan.snapshots().first().toMap().value("name").toString(), QString("Side"));
+        plan.undo();
+        QCOMPARE(plan.snapshots().first().toMap().value("name").toString(), QString("Red side"));
+        sim.deleteSnapshot(0);
+        QVERIFY(plan.snapshots().isEmpty());
+
+        // Off, the 3D view draws the rig as it is.
+        sim.setActive(false);
+        QVERIFY(sim.pose(uuid, sim.revision()).isEmpty());
     }
 
     void sketchDetailSimplifiesModels() {
@@ -643,11 +877,13 @@ private slots:
         Fixture_ f;
         f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
         f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
-        QCOMPARE(f.plan.sheetPages(), QStringList({"top", "3d", "report", "positions"}));
+        // No 3D page until one is taken from the 3D view.
+        QCOMPARE(f.plan.sheetPages(), QStringList({"top", "report", "positions"}));
         f.plan.setSheetPage("positions", false);
         // Added in their own order, whatever order they are ticked in.
         f.plan.setSheetPage("side", true);
         f.plan.setSheetPage("front", true);
+        f.plan.setSheetPage("3d", true);
         QCOMPARE(f.plan.sheetPages(), QStringList({"top", "front", "side", "3d", "report"}));
         f.plan.setSheetPage("3d", false);
         f.plan.setSheetPage("report", false);
@@ -2275,6 +2511,8 @@ private slots:
         f.plan.addPipe(-3000, 0, 3000, 0, 6000);
         f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
         QCOMPARE(f.plan.sketchViewCount(), 1);
+        // The drawn 3D page, as older plans have it.
+        f.plan.setSheetPage("3d", true);
         QCOMPARE(f.plan.sheetPageList().count("3d"), 1);
         // A second from the side, a third from the house: a page each.
         QCOMPARE(f.plan.addSketchView(QVector3D(20000, 0, 3000), QVector3D(-1, 0, 0)), 1);
@@ -2315,6 +2553,83 @@ private slots:
         QVERIFY(pdf.open(QIODevice::ReadOnly));
         QCOMPARE(int(pdf.readAll().count("/Type /Page\n")), int(f.plan.sheetPageList().size()));
         QCOMPARE(f.plan.sheetPageList().count("3d"), 2);
+    }
+
+    void anythingTakesAColorOfItsOwn() {
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        const QString box = f.plan.addShape("box", -2000, -1000, 2000, 1000);
+        QVERIFY(!pipe.isEmpty() && !box.isEmpty());
+        // Picked together: one color for both, over their layer's.
+        f.plan.select(pipe);
+        f.plan.select(box, true);
+        f.plan.setSelected("color", "#FF8800");
+        QCOMPARE(f.plan.colorOf(f.plan.pipes().first()), QString("#ff8800"));
+        QCOMPARE(f.plan.colorOf(f.plan.tapes().first()), QString("#ff8800"));
+        QCOMPARE(f.plan.selectionInfo().value("color").toString(), QString("#ff8800"));
+        // In the 3D view, the box wears it.
+        QCOMPARE(f.plan.boxes(f.plan.revision()).first().toMap().value("ownColor").toString(), QString("#ff8800"));
+        // Kept through a save.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.pipes().first().color, QString("#ff8800"));
+        QCOMPARE(copy.tapes().first().color, QString("#ff8800"));
+        // Taken off the box alone: its layer's again; the two differ now.
+        f.plan.select(box);
+        f.plan.setSelected("color", "");
+        QVERIFY(f.plan.tapes().first().color.isEmpty());
+        f.plan.select(pipe);
+        f.plan.select(box, true);
+        QVERIFY(!f.plan.selectionInfo().value("color").isValid());
+        f.plan.undo();
+        QCOMPARE(f.plan.tapes().first().color, QString("#ff8800"));
+    }
+
+    void shotsOfThe3dViewArePages() {
+        Fixture_ f;
+        f.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        // A sketch and a lit view, taken from the 3D view: a page each, before the reports.
+        QImage sketch(420, 297, QImage::Format_RGB32);
+        sketch.fill(QColor("#f4f1ea"));
+        QImage lit(420, 297, QImage::Format_RGB32);
+        lit.fill(QColor("#2b2d33"));
+        QCOMPARE(f.plan.addShot(sketch, "sketch", 3, QVector3D(0, -20000, 3000), QVector3D(0, 1, 0)), 0);
+        QCOMPARE(f.plan.addShot(lit, "normal", 1), 1);
+        QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "shot", "shot", "report", "positions"}));
+        QCOMPARE(f.plan.shotStyle(0), QString("sketch"));
+        QCOMPARE(f.plan.shotImage(1).size(), QSize(420, 297));
+        // On its page, filling it, under the title.
+        QImage page(840, 594, QImage::Format_RGB32);
+        page.fill(Qt::white);
+        {
+            QPainter painter(&page);
+            f.plan.paintSheetPage(painter, QRectF(0, 0, 840, 594), 2, "shot", 1);
+        }
+        QVERIFY(qGray(page.pixel(100, 100)) < 80);
+        // The undo steps carry no picture; the file does, and gives it back.
+        QVERIFY(!f.plan.toJson().contains("shotImages"));
+        QCOMPARE(f.plan.toFile().value("shotImages").toObject().size(), 2);
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toFile()));
+        QCOMPARE(copy.shotCount(), 2);
+        QCOMPARE(copy.sheetPageList(), f.plan.sheetPageList());
+        QCOMPARE(copy.shotImage(0).pixel(10, 10), QColor("#f4f1ea").rgb());
+        // Moved and taken out with their pages; undone, back with the picture.
+        f.plan.moveSheetPage(2, 1);
+        QCOMPARE(f.plan.shotStyle(0), QString("normal"));
+        f.plan.removeSheetPage(1);
+        QCOMPARE(f.plan.shotCount(), 1);
+        QCOMPARE(f.plan.shotStyle(0), QString("sketch"));
+        f.plan.undo();
+        QCOMPARE(f.plan.shotCount(), 2);
+        QVERIFY(!f.plan.shotImage(0).isNull());
+        // The PDF has their pages.
+        QTemporaryDir dir;
+        QVERIFY(f.plan.exportPdf(dir.path() + "/shots.pdf"));
+        QFile pdf(dir.path() + "/shots.pdf");
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QCOMPARE(int(pdf.readAll().count("/Type /Page\n")), int(f.plan.sheetPageList().size()));
     }
 
     void thePatchIsTypedInTheList() {
@@ -2383,6 +2698,7 @@ private slots:
         Fixture_ f;
         f.plan.addPipe(-3000, 0, 3000, 0, 6000);
         f.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, 0);
+        f.plan.setSheetPage("3d", true); // the drawn 3D page, as older plans have it
         QCOMPARE(f.plan.sheetPageList(), QStringList({"top", "3d", "report", "positions"}));
         // Two more 3D views: their pages after the first.
         f.plan.addSketchView(QVector3D(20000, 0, 3000), QVector3D(-1, 0, 0));
@@ -3627,7 +3943,8 @@ private slots:
                 backend.plan()->undo();
                 QCOMPARE(backend.plan()->blockSize(), 1.0);
             }
-            // On the 3D page: another view, shown; taken away again.
+            // On the drawn 3D page of older plans: another view, shown; taken away again.
+            backend.plan()->setSheetPage("3d", true);
             sheet->show("3d");
             auto *add = item(window->contentItem(), "sketchAdd");
             QTRY_VERIFY(add && add->isVisible());

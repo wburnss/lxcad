@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <memory>
 #include <QLineF>
+#include <QHash>
 #include <QMap>
 #include <QObject>
 #include <QPointF>
@@ -42,6 +44,7 @@ struct Pipe {
     QString layer;  // the layer it is in
     QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
     QString group;  // the group it moves and is picked with, if any
+    QString color;  // "#rrggbb" of its own, or empty for its layer's
     bool labelHidden = false; // its name and trim left off the plan
     // Named apart from the structure it is part of (Plan::positionName): a
     // position of its own.
@@ -117,6 +120,7 @@ struct Tape {
     QString kind;          // empty for a tape; "line", "arrow", "rect", "ellipse", "box", "drape", "note", "dimension"
     double rotation = 0;   // rect, ellipse and box, degrees counter-clockwise
     bool filled = false;   // rect and ellipse: a tint of its color inside
+    QString color;         // "#rrggbb" of its own, or empty for its layer's
     // A box is a rectangle with a volume: a riser, a podium, a set piece. A
     // drape (a leg, a border, a backdrop) hangs along a line from `a` to `b`.
     double base = 0;       // its underside (a drape's hem), above the floor, mm
@@ -243,6 +247,9 @@ class Plan : public QObject {
     // models on a grid of 15, 25 or 40 mm, truss with fewer tubes (rough: a
     // block), drapes with fewer folds (rough: flat).
     Q_PROPERTY(int sketchDetail READ sketchDetail WRITE setSketchDetail NOTIFY changed)
+    // Snapshots stored from the simulator's programmer:
+    // [{ name, values: { fixture uuid: { attribute: value } } }].
+    Q_PROPERTY(QVariantList snapshots READ snapshots NOTIFY changed)
     // The title block on the plan, smaller, where it is put (the drawing then
     // takes the whole sheet), instead of beside it.
     // The sheet's pages, in the PDF and the preview, in this order: "top"
@@ -274,6 +281,9 @@ public:
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
     int sketchDetail() const { return m_sketchDetail; }
+    QVariantList snapshots() const { return m_snapshots.toVariantList(); }
+    // Replaces them, as one step to undo.
+    void setSnapshots(const QJsonArray &snapshots);
     // The title block over the drawing of that sheet view ("top", "front" or
     // "side"), each its own, and where in the room left (0 to 1 across and down).
     Q_INVOKABLE bool blockOnPlan(const QString &view = QStringLiteral("top")) const { return m_blockPlaces.contains(view); }
@@ -677,6 +687,19 @@ public:
     // Another view, after the others (its number); one gone, the first one staying.
     Q_INVOKABLE int addSketchView(const QVector3D &eye, const QVector3D &look);
     Q_INVOKABLE void removeSketchView(int sketch);
+    // Pictures of the 3D view taken for the PDF, a "shot" page each: as it is
+    // lit ("normal") or in the sketch look ("sketch", strength 1 light to 3
+    // strong). The picture is kept in the plan's file; the undo steps carry
+    // only its id.
+    struct Shot { QString id, style; int strength = 2; QVector3D eye, look; };
+    Q_INVOKABLE int addShot(const QImage &image, const QString &style, int strength,
+                            const QVector3D &eye = {}, const QVector3D &look = {});
+    Q_INVOKABLE int shotCount() const { return int(m_shots.size()); }
+    Q_INVOKABLE QString shotStyle(int shot) const { return m_shots.value(shot).style; }
+    QImage shotImage(int shot) const;
+    void paintShotPage(QPainter &painter, const QRectF &page, double dpmm, int shot) const;
+    // What the plan's file holds: toJson() and the shots' pictures.
+    QJsonObject toFile() const;
     // The part of the plan the sheet shows, corner to corner in plan mm, at the
     // largest scale it fits at; none (a zero size) shows it all.
     // The part of a view printed (on the plan x and y, on an elevation across
@@ -801,6 +824,7 @@ private:
     QString m_venue;
     QString m_paper = QStringLiteral("A3");
     int m_sketchDetail = 0;
+    QJsonArray m_snapshots;
     QString m_filePath;
     QList<Pipe> m_pipes;
     QList<Fixture> m_fixtures;
@@ -853,7 +877,7 @@ private:
                                 QStringLiteral("side:id")};
     QStringList m_reportColumns{QStringLiteral("id"), QStringLiteral("type"), QStringLiteral("mode"), QStringLiteral("channels"),
                                 QStringLiteral("patch"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")};
-    QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report"), QStringLiteral("positions")};
+    QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("report"), QStringLiteral("positions")};
     QHash<QString, QPointF> m_blockPlaces;
     QHash<QString, double> m_blockSizes; // only those not 1
     QHash<QString, QPointF> m_sheetOffsets;
@@ -866,6 +890,10 @@ private:
     QStringList m_clicked;
     QStringList m_legendOrder; // legend keys as put in order by hand
     QList<SketchView> m_sketchViews{SketchView{}}; // one at least
+    QList<Shot> m_shots;
+    // The shots' pictures by id, PNG or JPEG, kept through undo and redo.
+    QHash<QString, QByteArray> m_shotData;
+    mutable QHash<QString, QImage> m_shotImages;
     void fitSketchPages();
     void insertSheetKind(const QString &kind);
     QString m_labelUuid, m_labelPart;

@@ -36,7 +36,7 @@
 namespace {
 // The app was called Rig Plan: its settings, library, recovery copies and
 // caches move to LXCAD's folders once, the first time it starts.
-void moveFromLXCAD() {
+void moveFromRigPlan() {
     const QList<QPair<QStandardPaths::StandardLocation, QStandardPaths::StandardLocation>> places = {
         {QStandardPaths::GenericConfigLocation, QStandardPaths::AppConfigLocation},
         {QStandardPaths::GenericDataLocation, QStandardPaths::AppLocalDataLocation},
@@ -93,7 +93,7 @@ int main(int argc, char *argv[]) {
     app.setDesktopFileName("lxcad");
     app.setWindowIcon(QIcon::fromTheme("lxcad", QIcon(":/lxcad.svg")));
 
-    moveFromLXCAD();
+    moveFromRigPlan();
     if (command)
         return Cli::run(app.arguments());
 
@@ -127,6 +127,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.addImageProvider(QStringLiteral("gdtf"), new Thumbnails(backend.library()));
+    engine.addImageProvider(QStringLiteral("gobo"), new GoboImages(backend.library()));
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

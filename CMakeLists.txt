@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(lxcad VERSION 1.0.0 LANGUAGES CXX)
+project(lxcad VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,13 +29,13 @@ endif()
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
 file(GLOB lxcad_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
-list(REMOVE_ITEM lxcad_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
+list(REMOVE_ITEM lxcad_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 if(APPLE)
-  list(REMOVE_ITEM lxcad_sources ${CMAKE_SOURCE_DIR}/src/portalfilepicker.cpp ${CMAKE_SOURCE_DIR}/src/portalfilepicker.h)
+  list(REMOVE_ITEM lxcad_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/portalfilepicker.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/portalfilepicker.h)
   list(APPEND lxcad_sources src/platform/keyring_keychain.cpp src/platform/dialogfilepicker.cpp src/platform/dialogfilepicker.h)
 elseif(WIN32)
-  list(REMOVE_ITEM lxcad_sources ${CMAKE_SOURCE_DIR}/src/portalfilepicker.cpp ${CMAKE_SOURCE_DIR}/src/portalfilepicker.h
-       ${CMAKE_SOURCE_DIR}/src/ziparchive.cpp)
+  list(REMOVE_ITEM lxcad_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/portalfilepicker.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/portalfilepicker.h
+       ${CMAKE_CURRENT_SOURCE_DIR}/src/ziparchive.cpp)
   list(APPEND lxcad_sources src/platform/keyring_wincred.cpp src/platform/dialogfilepicker.cpp src/platform/dialogfilepicker.h
        src/platform/ziparchive_qt.cpp)
 else()
@@ -54,7 +54,7 @@ if(APPLE)
   target_link_libraries(lxcad_core PUBLIC Qt6::Widgets "-framework Security" "-framework CoreFoundation")
   # Before anything else in every file: Qt's headers call __yield on arm64,
   # which recent Apple clang no longer declares (as in RDM Wizard).
-  target_compile_options(lxcad_core PUBLIC -include ${CMAKE_SOURCE_DIR}/src/platform/macos_prefix.h)
+  target_compile_options(lxcad_core PUBLIC -include ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/macos_prefix.h)
 elseif(NOT WIN32)
   target_link_libraries(lxcad_core PUBLIC Qt6::DBus)
 endif()
@@ -63,12 +63,12 @@ target_compile_options(lxcad_core PUBLIC -Wall -Wextra)
 if(APPLE)
   # LXCAD.app: its icon (share/lxcad.svg made into an .icns once, so a
   # Mac needs no SVG tools) and its Info.plist.
-  set(lxcad_icon ${CMAKE_SOURCE_DIR}/packaging/macos/lxcad.icns)
+  set(lxcad_icon ${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/lxcad.icns)
   set_source_files_properties(${lxcad_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
   add_executable(lxcad MACOSX_BUNDLE src/main.cpp src/resources.qrc ${lxcad_icon})
   set_target_properties(lxcad PROPERTIES
     OUTPUT_NAME "LXCAD"
-    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/packaging/macos/Info.plist.in
+    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in
     MACOSX_BUNDLE_GUI_IDENTIFIER org.lxcad.LXCAD
     MACOSX_BUNDLE_BUNDLE_NAME "LXCAD"
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}

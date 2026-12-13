@@ -12,9 +12,20 @@ import Lxcad
 Item {
     id: stage
     property bool showBeams: true
+    readonly property var simulator: backend.simulator
+    // Clicks aim the selected fixtures, rather than pick and move.
+    property bool aiming: false
     // A line drawing instead of a lit scene: washed-out faces with dark
-    // outlines, and every fixture as its GDTF boxes (no models to load).
+    // outlines over the fixtures' own models.
     property bool sketch: false
+    // How strong the sketch is: 1 light (fine lines, more color) to 3 strong
+    // (thick lines over paler faces). A page for the PDF takes it as shown.
+    property int sketchStrength: 2
+    // Text over the view: the theme's, or ink on the sketch's paper.
+    readonly property color ink: sketch ? "#23262d" : theme.foreground
+    // What only the screen shows (the selection, conflicts, the front's mark),
+    // left out of a picture taken for the PDF.
+    readonly property bool marking: !shooter.active
     // Room the page around keeps for its own buttons: on the right, and above.
     property real rightReserve: 0
     property real topReserve: 0
@@ -85,7 +96,7 @@ Item {
 
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Color
-            clearColor: stage.sketch ? "#f4f1ea" : theme.light ? Qt.darker(theme.background, 1.08) : "#2b2d33"
+            clearColor: stage.sketch ? sketchEffect.paper : theme.light ? Qt.darker(theme.background, 1.08) : "#2b2d33"
             // The sketch draws its own lines from the depth: no need to smooth twice.
             antialiasingMode: stage.sketch ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
@@ -94,10 +105,10 @@ Item {
 
         Effect {
             id: sketchEffect
-            readonly property color paper: "#f4f1ea"
+            readonly property color paper: "#ffffff" // white: spares ink when printed
             readonly property color ink: "#23262d"
-            readonly property real wash: 0.45
-            readonly property real lineWidth: Math.max(1, Screen.devicePixelRatio)
+            readonly property real wash: [0.62, 0.45, 0.3][stage.sketchStrength - 1]
+            readonly property real lineWidth: [1, 1.4, 1.9][stage.sketchStrength - 1] * Math.max(1, Screen.devicePixelRatio)
             passes: Pass {
                 shaders: Shader {
                     stage: Shader.Fragment
@@ -144,7 +155,7 @@ Item {
             eulerRotation.x: -90
             scale: Qt.vector3d((stage.extent.width + 4000) / 1000, (stage.extent.height + 4000) / 1000, 1)
             materials: PrincipledMaterial {
-                baseColor: stage.sketch ? "#e6e2d8" : theme.light ? "#c9c9c9" : "#2a2a2e"
+                baseColor: stage.sketch || (shooter.active && shooter.style === "sketch") ? "#ebebeb" : theme.light ? "#c9c9c9" : "#2a2a2e"
                 roughness: 0.9
             }
         }
@@ -152,6 +163,7 @@ Item {
             source: "#Cube"
             position: Qt.vector3d((stage.extent.x + stage.extent.width / 2) / 10, 0, 0)
             scale: Qt.vector3d((stage.extent.width + 4000) / 1000, 0.01, 0.02)
+            visible: stage.marking
             materials: PrincipledMaterial { baseColor: theme.accent; lighting: PrincipledMaterial.NoLighting }
         }
 
@@ -178,8 +190,11 @@ Item {
                 pickable: true
                 property string uuid: modelData.uuid
                 materials: PrincipledMaterial {
-                    // Black cloth and grey decks, as they are; the layer's color is for the plan.
-                    baseColor: boxModel.modelData.selected ? theme.accent : boxModel.drape ? "#18181c" : "#5a5a60"
+                    // Black cloth and grey decks, as they are, unless given a color of
+                    // their own; the layer's color is for the plan.
+                    baseColor: boxModel.modelData.selected && stage.marking ? theme.accent
+                             : (boxModel.modelData.ownColor || "") !== "" ? boxModel.modelData.ownColor
+                             : boxModel.drape ? "#18181c" : "#5a5a60"
                     roughness: boxModel.drape ? 1 : 0.7
                     cullMode: boxModel.drape ? Material.NoCulling : Material.BackFaceCulling
                 }
@@ -196,7 +211,7 @@ Item {
                 // At the middle of its section, turned, sloped and rolled as it is.
                 position: p.middle || Qt.vector3d(0, 0, 0)
                 rotation: p.orientation || Qt.quaternion(1, 0, 0, 0)
-                readonly property color tubeColor: p.selected ? theme.accent : (p.color || "") !== "" ? p.color : "#9a9a9a"
+                readonly property color tubeColor: p.selected && stage.marking ? theme.accent : (p.color || "") !== "" ? p.color : "#9a9a9a"
                 Model {
                     visible: (pipeNode.p.chords || []).length === 0
                     source: "#Cylinder"
@@ -248,7 +263,7 @@ Item {
                     pickable: true
                     property string uuid: pipeNode.p.uuid
                     materials: PrincipledMaterial {
-                        baseColor: pipeNode.p.selected ? theme.accent : "#2a2a2e"
+                        baseColor: pipeNode.p.selected && stage.marking ? theme.accent : (pipeNode.p.color || "") !== "" ? pipeNode.p.color : "#2a2a2e"
                         metalness: 0.2
                         roughness: 0.6
                     }
@@ -283,11 +298,14 @@ Item {
                 // Only when its type changes: anything else about it leaves its parts loaded.
                 readonly property string type: f.type || ""
                 readonly property var scene: backend.library.count >= 0 ? backend.library.scene3d(type) : ({})
+                // How the simulator has it now, or null when it is off.
+                readonly property var pose: stage.simulator.active ? stage.simulator.pose(f.uuid, stage.simulator.revision) : null
                 readonly property bool colored: (f.color || "") !== ""
-                readonly property color body: f.selected ? theme.accent : f.conflict ? win.danger : colored ? f.color : "#3a3a3f"
+                readonly property bool selected: f.selected && stage.marking
+                readonly property color body: selected ? theme.accent : f.conflict && stage.marking ? win.danger : colored ? f.color : "#3a3a3f"
                 // Its models take the color on their own surfaces when it is selected, in
                 // conflict or given a color; otherwise they keep the file's materials.
-                readonly property bool painted: f.selected || f.conflict || colored
+                readonly property bool painted: selected || (f.conflict && stage.marking) || colored
                 PrincipledMaterial {
                     id: paint
                     baseColor: fixtureNode.body
@@ -310,105 +328,158 @@ Item {
                     materials: PrincipledMaterial { baseColor: fixtureNode.body }
                 }
 
+                // Each joint's parts and beams, turned as the simulator says
+                // (the body, a yoke on pan, a head on tilt).
                 Repeater3D {
-                    model: fixtureNode.scene.parts || []
+                    model: fixtureNode.scene.groups || []
                     delegate: Node {
-                        id: part
+                        id: joint
                         required property var modelData
-                        position: modelData.position
-                        rotation: modelData.rotation
-                        readonly property bool hasModel: modelData.model.toString() !== "" && loader.status === RuntimeLoader.Success
-                        // The loaded models' own materials, to give back when the paint comes off.
-                        property var originals: []
-                        function repaint() {
-                            if (!hasModel) return
-                            if (originals.length === 0) {
-                                const found = []
-                                const walk = (node) => {
-                                    const kids = node.children || []
-                                    for (let i = 0; i < kids.length; ++i) {
-                                        const k = kids[i]
-                                        if (k.materials !== undefined && k.geometry !== undefined) {
-                                            const own = []
-                                            for (let j = 0; j < k.materials.length; ++j) own.push(k.materials[j])
-                                            found.push({ model: k, materials: own })
-                                        }
-                                        walk(k)
-                                    }
-                                }
-                                walk(loader)
-                                originals = found
-                            }
-                            for (const o of originals)
-                                o.model.materials = fixtureNode.painted ? [paint] : o.materials
-                        }
-                        // A model unloaded (sketch) and loaded again is a new set of nodes.
-                        onHasModelChanged: { if (!hasModel) originals = []; repaint() }
-                        Connections {
-                            target: fixtureNode
-                            function onPaintedChanged() { part.repaint() }
-                        }
+                        required property int index
+                        readonly property var turn: fixtureNode.pose && fixtureNode.pose.joints ? fixtureNode.pose.joints[index] : null
+                        position: turn ? turn.position : Qt.vector3d(0, 0, 0)
+                        rotation: turn ? turn.rotation : Qt.quaternion(1, 0, 0, 0)
 
-                        // The box stands in until (or unless) the model loads,
-                        // and it is what a click hits either way.
-                        Model {
-                            source: "#Cube"
-                            scale: Qt.vector3d(Math.max(0.5, part.modelData.size.x) / 100,
-                                               Math.max(0.5, part.modelData.size.y) / 100,
-                                               Math.max(0.5, part.modelData.size.z) / 100)
-                            pickable: true
-                            property string uuid: fixtureNode.f.uuid
-                            materials: PrincipledMaterial {
-                                baseColor: fixtureNode.body
-                                // Hidden under a loaded model, which wears the color itself.
-                                opacity: part.hasModel ? 0 : 1
-                                alphaMode: part.hasModel ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
-                                roughness: 0.6
+                    Repeater3D {
+                        model: joint.modelData.parts || []
+                        delegate: Node {
+                            id: part
+                            required property var modelData
+                            position: modelData.position
+                            rotation: modelData.rotation
+                            readonly property bool hasModel: modelData.model.toString() !== "" && loader.status === RuntimeLoader.Success
+                            // The loaded models' own materials, to give back when the paint comes off.
+                            property var originals: []
+                            function repaint() {
+                                if (!hasModel) return
+                                if (originals.length === 0) {
+                                    const found = []
+                                    const walk = (node) => {
+                                        const kids = node.children || []
+                                        for (let i = 0; i < kids.length; ++i) {
+                                            const k = kids[i]
+                                            if (k.materials !== undefined && k.geometry !== undefined) {
+                                                const own = []
+                                                for (let j = 0; j < k.materials.length; ++j) own.push(k.materials[j])
+                                                found.push({ model: k, materials: own })
+                                            }
+                                            walk(k)
+                                        }
+                                    }
+                                    walk(loader)
+                                    originals = found
+                                }
+                                for (const o of originals)
+                                    o.model.materials = fixtureNode.painted ? [paint] : o.materials
+                            }
+                            // A model unloaded (sketch) and loaded again is a new set of nodes.
+                            onHasModelChanged: { if (!hasModel) originals = []; repaint() }
+                            Connections {
+                                target: fixtureNode
+                                function onPaintedChanged() { part.repaint() }
+                            }
+
+                            // The box stands in until (or unless) the model loads,
+                            // and it is what a click hits either way.
+                            Model {
+                                source: "#Cube"
+                                scale: Qt.vector3d(Math.max(0.5, part.modelData.size.x) / 100,
+                                                   Math.max(0.5, part.modelData.size.y) / 100,
+                                                   Math.max(0.5, part.modelData.size.z) / 100)
+                                pickable: true
+                                property string uuid: fixtureNode.f.uuid
+                                materials: PrincipledMaterial {
+                                    baseColor: fixtureNode.body
+                                    // Hidden under a loaded model, which wears the color itself.
+                                    opacity: part.hasModel ? 0 : 1
+                                    alphaMode: part.hasModel ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
+                                    roughness: 0.6
+                                }
+                            }
+                            RuntimeLoader {
+                                id: loader
+                                source: part.modelData.model
+                                // glTF is in metres.
+                                scale: Qt.vector3d(100, 100, 100)
                             }
                         }
-                        RuntimeLoader {
-                            id: loader
-                            source: stage.sketch ? "" : part.modelData.model
-                            // glTF is in metres.
-                            scale: Qt.vector3d(100, 100, 100)
+                    }
+
+                    Repeater3D {
+                        model: stage.showBeams ? (joint.modelData.beams || []) : []
+                        delegate: Node {
+                            id: beam
+                            required property var modelData
+                            position: modelData.position
+                            rotation: modelData.rotation
+                            // Simulated: as the programmer lights it, else as drawn.
+                            readonly property var live: fixtureNode.pose && fixtureNode.pose.beams ? fixtureNode.pose.beams[modelData.index] : null
+                            visible: !live || live.on
+                            // To the floor, from the fixture's own height.
+                            readonly property real length: live ? live.length : Math.max(50, fixtureNode.f.z / 10 + modelData.position.y)
+                            readonly property real spread: Math.tan(Math.min(80, live ? live.angle : modelData.angle) / 2 * Math.PI / 180) * length + modelData.radius
+                            Model {
+                                source: "#Cone"
+                                // The cone's base sits at its origin and its tip 100 above:
+                                // lowered by its length, the tip is at the lens and the
+                                // base on the floor.
+                                position.y: -beam.length
+                                scale: Qt.vector3d(beam.spread / 50, beam.length / 100, beam.spread / 50)
+                                pickable: false
+                                castsShadows: false
+                                receivesShadows: false
+                                materials: PrincipledMaterial {
+                                    lighting: PrincipledMaterial.NoLighting
+                                    baseColor: beam.live ? beam.live.color
+                                             : fixtureNode.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 1)
+                                             : fixtureNode.colored ? fixtureNode.f.color : "#fff6d8"
+                                    // Many-celled fixtures overlap their beams; together they stay as bright as one.
+                                    // Simulated, a wide beam spreads its light thinner.
+                                opacity: (beam.live ? (0.06 + 0.16 * beam.live.intensity) / (1 + Math.pow(beam.spread / 150, 2))
+                                              : fixtureNode.colored || fixtureNode.selected ? 0.15 : 0.09)
+                                             / Math.sqrt(Math.max(1, (fixtureNode.scene.beams || []).length))
+                                    alphaMode: PrincipledMaterial.Blend
+                                    blendMode: PrincipledMaterial.Screen
+                                    cullMode: Material.NoCulling
+                                    depthDrawMode: Material.NeverDepthDraw
+                                }
+                            }
                         }
+                    }
                     }
                 }
+            }
+        }
 
-                Repeater3D {
-                    model: stage.showBeams ? (fixtureNode.scene.beams || []) : []
-                    delegate: Node {
-                        id: beam
-                        required property var modelData
-                        position: modelData.position
-                        rotation: modelData.rotation
-                        // To the floor, from the fixture's own height.
-                        readonly property real length: Math.max(50, fixtureNode.f.z / 10 + modelData.position.y)
-                        readonly property real spread: Math.tan(Math.min(80, modelData.angle) / 2 * Math.PI / 180) * length + modelData.radius
-                        Model {
-                            source: "#Cone"
-                            // The cone's base sits at its origin and its tip 100 above:
-                            // lowered by its length, the tip is at the lens and the
-                            // base on the floor.
-                            position.y: -beam.length
-                            scale: Qt.vector3d(beam.spread / 50, beam.length / 100, beam.spread / 50)
-                            pickable: false
-                            castsShadows: false
-                            receivesShadows: false
-                            materials: PrincipledMaterial {
-                                lighting: PrincipledMaterial.NoLighting
-                                baseColor: fixtureNode.f.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 1)
-                                         : fixtureNode.colored ? fixtureNode.f.color : "#fff6d8"
-                                // Many-celled fixtures overlap their beams; together they stay as bright as one.
-                                opacity: (fixtureNode.colored || fixtureNode.f.selected ? 0.15 : 0.09)
-                                         / Math.sqrt(Math.max(1, (fixtureNode.scene.beams || []).length))
-                                alphaMode: PrincipledMaterial.Blend
-                                blendMode: PrincipledMaterial.Screen
-                                cullMode: Material.NoCulling
-                                depthDrawMode: Material.NeverDepthDraw
-                            }
+        // Where the simulated beams meet the floor: soft pools of their light.
+        Repeater3D {
+            model: stage.simulator.active && stage.showBeams ? stage.simulator.spots(stage.simulator.revision) : []
+            delegate: Model {
+                required property var modelData
+                source: "#Rectangle"
+                position: modelData.position
+                rotation: modelData.rotation
+                // Meters: the rectangle is a meter across in this centimeter scene.
+                scale: Qt.vector3d(modelData.scale.x, modelData.scale.y, 1)
+                pickable: false
+                castsShadows: false
+                receivesShadows: false
+                materials: PrincipledMaterial {
+                    lighting: PrincipledMaterial.NoLighting
+                    baseColor: modelData.color
+                    // The gobo it projects, or a plain soft pool. Through an
+                    // Image: a Texture's own source can't read image providers.
+                    baseColorMap: Texture {
+                        sourceItem: Image {
+                            source: modelData.gobo || "qrc:/spot.png"
+                            sourceSize: Qt.size(256, 256)
                         }
                     }
+                    opacity: modelData.intensity
+                    alphaMode: PrincipledMaterial.Blend
+                    blendMode: PrincipledMaterial.Screen
+                    cullMode: Material.NoCulling
+                    depthDrawMode: Material.NeverDepthDraw
                 }
             }
         }
@@ -448,8 +519,27 @@ Item {
             const t = anchor.minus(a).dotProduct(normal) / denom
             return t < 0 ? null : a.plus(dir.times(t))
         }
+        property bool aimingDrag: false
+        // Aiming: where the ray meets what it hits, else the floor.
+        function aim(x, y) {
+            const hit = stage.pickAt(x, y)
+            let p = hit.objectHit ? hit.scenePosition : null
+            if (p === null) {
+                const a = view.mapTo3DScene(Qt.vector3d(x, y, 0))
+                const b = view.mapTo3DScene(Qt.vector3d(x, y, 1000))
+                const dir = b.minus(a)
+                if (dir.y >= -1e-6) return
+                p = a.plus(dir.times(-a.y / dir.y))
+            }
+            stage.simulator.aimAt(p)
+        }
         onPressed: (mouse) => {
             win.leaveFields() // the arrows and keys go to the plan again, not a field
+            if (stage.aiming) {
+                aimingDrag = true
+                aim(mouse.x, mouse.y)
+                return
+            }
             const hit = stage.pickAt(mouse.x, mouse.y)
             const id = hit.objectHit && hit.objectHit.uuid !== undefined ? hit.objectHit.uuid : ""
             if (id === "" || !plan.isFixture(id)) { mouse.accepted = false; return }
@@ -467,6 +557,7 @@ Item {
             }
         }
         onPositionChanged: (mouse) => {
+            if (aimingDrag) { aim(mouse.x, mouse.y); return }
             if (uuid === "") return
             if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
             const p = onPlane(mouse.x, mouse.y)
@@ -482,21 +573,102 @@ Item {
             else plan.moveSelectionBy(Math.round(d.x * 10 / 50) * 50, Math.round(-d.z * 10 / 50) * 50)
         }
         onReleased: (mouse) => {
+            aimingDrag = false
             if (uuid === "") return
             if (moved) plan.endMove()
             else plan.select(uuid, (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0)
             uuid = ""
             moved = false
         }
-        onCanceled: { if (moved) plan.endMove(); uuid = ""; moved = false }
-        cursorShape: uuid !== "" && moved ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        onCanceled: { if (moved) plan.endMove(); uuid = ""; moved = false; aimingDrag = false }
+        cursorShape: stage.aiming ? Qt.CrossCursor : uuid !== "" && moved ? Qt.ClosedHandCursor : Qt.ArrowCursor
         onWheel: (wheel) => wheel.accepted = false
+    }
+
+    // A page for the PDF: the scene seen from this camera at print size, off
+    // the window, lit or sketched, then handed to the plan.
+    // A3 and A4 alike are √2 across one down: 3508 by 2480 is A4 at 300 dpi.
+    readonly property size shotSize: Qt.size(3508, 2480)
+    function shoot(style, strength) {
+        shooter.style = style
+        shooter.strength = strength
+        shooter.active = true
+    }
+    Loader {
+        id: shooter
+        objectName: "shooter"
+        property string style: "normal"
+        property int strength: 2
+        active: false
+        // Out of sight: still drawn, at its own size.
+        x: -width - 100
+        y: 0
+        // In the window's points: its pixels are the page's.
+        // At least the page's pixels, whatever the screen's scale; the plan
+        // brings a bigger picture down to them.
+        width: stage.shotSize.width
+        height: stage.shotSize.height
+        sourceComponent: View3D {
+            importScene: view.scene
+            camera: shotCamera
+            // The view's camera (`camera` alone here is this view's own).
+            PerspectiveCamera {
+                id: shotCamera
+                position: view.camera.scenePosition
+                rotation: view.camera.sceneRotation
+                fieldOfView: view.camera.fieldOfView
+                clipNear: view.camera.clipNear
+                clipFar: view.camera.clipFar
+            }
+            environment: SceneEnvironment {
+                backgroundMode: SceneEnvironment.Color
+                clearColor: shooter.style === "sketch" ? sketchEffect.paper : view.environment.clearColor
+                antialiasingMode: shooter.style === "sketch" ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
+                antialiasingQuality: SceneEnvironment.High
+                effects: shooter.style === "sketch" ? [shotSketch] : []
+            }
+            Effect {
+                id: shotSketch
+                readonly property color paper: sketchEffect.paper
+                readonly property color ink: sketchEffect.ink
+                // As on the screen: its lines as thick for the picture's height.
+                readonly property real wash: sketchEffect.wash
+                readonly property real lineWidth: sketchEffect.lineWidth * stage.shotSize.height / Math.max(1, view.height)
+                passes: Pass {
+                    shaders: Shader {
+                        stage: Shader.Fragment
+                        shader: "qrc:/sketch.frag"
+                    }
+                }
+            }
+        }
+        // A few frames for it to be drawn, then taken.
+        onLoaded: shotTimer.start()
+    }
+    Timer {
+        id: shotTimer
+        interval: 600
+        onTriggered: {
+            const style = shooter.style, strength = shooter.strength
+            const at = camera.scenePosition, f = camera.forward
+            console.warn("SHOTSIZE item", shooter.item.width, shooter.item.height, "screen", Screen.devicePixelRatio)
+            shooter.item.grabToImage(r2 => r2.saveToFile("/tmp/claude-1000/s/353330466492/scratchpad/simshot/rawT-" + Date.now() + ".png"), Qt.size(3508, 2480))
+            const taken = shooter.item.grabToImage(result => {
+                result.saveToFile("/tmp/claude-1000/s/353330466492/scratchpad/simshot/raw-" + Date.now() + ".png")
+                plan.addShot(result.image, style, strength,
+                             Qt.vector3d(at.x * 10, -at.z * 10, at.y * 10), Qt.vector3d(f.x, -f.z, f.y))
+                shooter.active = false
+                backend.say(qsTr("The PDF has a 3D page more, from this view"))
+            })
+            if (!taken) shooter.active = false
+        }
     }
 
     // A click without a drag selects what is under it; Shift or Ctrl adds.
     TapHandler {
         acceptedButtons: Qt.LeftButton
         onTapped: (point, button) => {
+            if (stage.aiming) return
             const hit = stage.pickAt(point.position.x, point.position.y)
             const uuid = hit.objectHit && hit.objectHit.uuid !== undefined ? hit.objectHit.uuid : ""
             // Fixtures are the grab's above, which selects them itself.
@@ -538,14 +710,16 @@ Item {
                 topInset: 0
                 bottomInset: 0
                 Style.Material.roundedScale: theme.radius
-                Style.Material.foreground: stage.viewpoint === modelData.where ? theme.accentForeground : theme.foreground
+                Style.Material.foreground: stage.viewpoint === modelData.where ? theme.accentForeground : stage.ink
                 onClicked: stage.look(modelData.where)
             }
         }
-        // This camera, for the 3D drawing in the PDF.
+        // This view, as a page of the PDF: lit as it is, or in the sketch look.
         Button {
-            objectName: "sketchCamera"
-            text: qsTr("Use for the PDF")
+            id: addShot
+            objectName: "shotAdd"
+            text: shooter.active ? qsTr("Taking it…") : qsTr("Add to the PDF")
+            enabled: !shooter.active
             flat: true
             focusPolicy: Qt.NoFocus
             font.pixelSize: 12
@@ -553,35 +727,12 @@ Item {
             topInset: 0
             bottomInset: 0
             Style.Material.roundedScale: theme.radius
-            Style.Material.foreground: theme.foreground
+            Style.Material.foreground: stage.ink
             ToolTip.visible: hovered
-            ToolTip.text: qsTr("The PDF's 3D page will look from here")
+            ToolTip.text: stage.sketch ? qsTr("A page of the PDF from this view, in this sketch")
+                                       : qsTr("A page of the PDF from this view, as it is (K for a sketch)")
             ToolTip.delay: 600
-            onClicked: {
-                const at = camera.scenePosition, f = camera.forward
-                plan.setSketchCamera(Qt.vector3d(at.x * 10, -at.z * 10, at.y * 10), Qt.vector3d(f.x, -f.z, f.y))
-                backend.say(qsTr("The PDF's 3D page now looks from this view"))
-            }
-        }
-        Button {
-            objectName: "sketchAddCamera"
-            text: qsTr("Add to the PDF")
-            flat: true
-            focusPolicy: Qt.NoFocus
-            font.pixelSize: 12
-            implicitHeight: 32
-            topInset: 0
-            bottomInset: 0
-            Style.Material.roundedScale: theme.radius
-            Style.Material.foreground: theme.foreground
-            ToolTip.visible: hovered
-            ToolTip.text: qsTr("Another 3D page in the PDF, looking from here")
-            ToolTip.delay: 600
-            onClicked: {
-                const at = camera.scenePosition, f = camera.forward
-                plan.addSketchView(Qt.vector3d(at.x * 10, -at.z * 10, at.y * 10), Qt.vector3d(f.x, -f.z, f.y))
-                backend.say(qsTr("The PDF has a 3D page more, from this view"))
-            }
+            onClicked: stage.shoot(stage.sketch ? "sketch" : "normal", stage.sketchStrength)
         }
     }
 }

@@ -1,5 +1,10 @@
 #include "plan.h"
 
+#include <QBuffer>
+#include <QCryptographicHash>
+#include <QFontMetricsF>
+#include <QPainter>
+
 #include <QRegularExpression>
 
 #include <limits>
@@ -91,6 +96,8 @@ QJsonObject pipeToJson(const Pipe &p) {
         o.insert(QStringLiteral("group"), p.group);
     if (p.labelHidden)
         o.insert(QStringLiteral("labelHidden"), true);
+    if (!p.color.isEmpty())
+        o.insert(QStringLiteral("color"), p.color);
     if (p.ownName)
         o.insert(QStringLiteral("ownName"), true);
     putPoint(o, "labelOffset", p.labelOffset);
@@ -173,6 +180,8 @@ QJsonObject tapeToJson(const Tape &t) {
     };
     if (!t.group.isEmpty())
         o.insert(QStringLiteral("group"), t.group);
+    if (!t.color.isEmpty())
+        o.insert(QStringLiteral("color"), t.color);
     if (!t.isTape()) {
         o.insert(QStringLiteral("kind"), t.kind);
         if (t.rotation != 0)
@@ -213,6 +222,8 @@ Tape tapeFromJson(const QJsonObject &o) {
     t.tall = o.value(QStringLiteral("tall")).toDouble(1000);
     t.rotation = o.value(QStringLiteral("rotation")).toDouble();
     t.filled = o.value(QStringLiteral("filled")).toBool();
+    if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
+        t.color = c.name();
     t.stage = t.isBox() && o.value(QStringLiteral("stage")).toBool();
     t.heightHidden = o.value(QStringLiteral("heightHidden")).toBool();
     t.group = o.value(QStringLiteral("group")).toString();
@@ -234,6 +245,8 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.layer = o.value(QStringLiteral("layer")).toString();
     p.group = o.value(QStringLiteral("group")).toString();
     p.labelHidden = o.value(QStringLiteral("labelHidden")).toBool();
+    if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
+        p.color = c.name();
     p.ownName = o.value(QStringLiteral("ownName")).toBool();
     p.labelOffset = getPoint(o, "labelOffset");
     p.sheetLabelOffset = getPoint(o, "sheetLabelOffset");
@@ -555,6 +568,14 @@ void Plan::setPaper(const QString &paper) {
     commit();
 }
 
+void Plan::setSnapshots(const QJsonArray &snapshots) {
+    if (snapshots == m_snapshots)
+        return;
+    checkpoint();
+    m_snapshots = snapshots;
+    commit();
+}
+
 void Plan::setSketchDetail(int detail) {
     detail = std::clamp(detail, 0, 3);
     if (detail == m_sketchDetail)
@@ -595,7 +616,7 @@ QJsonValue rectJson(const QRectF &r) {
 
 const QStringList &sheetKinds() {
     static const QStringList kinds{QStringLiteral("top"), QStringLiteral("front"), QStringLiteral("side"), QStringLiteral("3d"),
-                                   QStringLiteral("report"), QStringLiteral("positions")};
+                                   QStringLiteral("shot"), QStringLiteral("report"), QStringLiteral("positions")};
     return kinds;
 }
 } // namespace
@@ -696,21 +717,38 @@ void Plan::insertSheetKind(const QString &kind) {
 void Plan::fitSketchPages() {
     // Each "3d" is one 3D view, in their order: one for each, those missing
     // after the last, when the 3D views are in at all. Any other kind once.
-    const int views = int(m_sketchViews.size());
-    int seen = 0, last = -1;
+    // A "shot" for each shot, always: the missing ones after the last, or
+    // before the reports when none is in yet.
+    const int views = int(m_sketchViews.size()), shots = int(m_shots.size());
+    int seen = 0, last = -1, seenShots = 0;
     QStringList pages;
     for (const QString &k : std::as_const(m_sheetPages)) {
-        const bool sketch = k == QLatin1String("3d");
-        if (!sheetKinds().contains(k) || (sketch ? seen >= views : pages.contains(k)))
+        const bool sketch = k == QLatin1String("3d"), shot = k == QLatin1String("shot");
+        if (!sheetKinds().contains(k) || (sketch ? seen >= views : shot ? seenShots >= shots : pages.contains(k)))
             continue;
         pages.append(k);
         if (sketch) {
             ++seen;
             last = int(pages.size()) - 1;
         }
+        if (shot)
+            ++seenShots;
     }
     for (; seen > 0 && seen < views; ++seen)
         pages.insert(++last, QStringLiteral("3d"));
+    if (seenShots < shots) {
+        int at = int(pages.lastIndexOf(QStringLiteral("shot")));
+        if (at < 0) {
+            at = int(pages.size()) - 1;
+            for (int i = 0; i < pages.size(); ++i)
+                if (pages[i] == QLatin1String("report") || pages[i] == QLatin1String("positions")) {
+                    at = i - 1;
+                    break;
+                }
+        }
+        for (; seenShots < shots; ++seenShots)
+            pages.insert(++at, QStringLiteral("shot"));
+    }
     m_sheetPages = pages;
 }
 
@@ -748,13 +786,15 @@ void Plan::moveSheetPage(int from, int onto) {
         return;
     const int slot = target > u ? target + 1 : target;
     checkpoint();
-    const bool sketch = m_sheetPages[u] == QLatin1String("3d");
-    const int was = int(m_sheetPages.mid(0, u).count(QStringLiteral("3d")));
+    const QString kind = m_sheetPages[u];
+    const int was = int(m_sheetPages.mid(0, u).count(kind));
     const int at = slot > u ? slot - 1 : slot;
     m_sheetPages.move(u, at);
-    // The 3D views go in the order of their pages.
-    if (sketch)
-        m_sketchViews.move(was, int(m_sheetPages.mid(0, at).count(QStringLiteral("3d"))));
+    // The 3D views and the shots go in the order of their pages.
+    if (kind == QLatin1String("3d"))
+        m_sketchViews.move(was, int(m_sheetPages.mid(0, at).count(kind)));
+    else if (kind == QLatin1String("shot"))
+        m_shots.move(was, int(m_sheetPages.mid(0, at).count(kind)));
     commit();
 }
 
@@ -767,6 +807,9 @@ void Plan::removeSheetPage(int page) {
     // A 3D view goes with its page, the last one staying for when they are back.
     if (m_sheetPages[u] == QLatin1String("3d") && m_sketchViews.size() > 1)
         m_sketchViews.removeAt(m_sheetPages.mid(0, u).count(QStringLiteral("3d")));
+    // A shot goes with its page (its picture stays for undo).
+    if (m_sheetPages[u] == QLatin1String("shot"))
+        m_shots.removeAt(m_sheetPages.mid(0, u).count(QStringLiteral("shot")));
     m_sheetPages.removeAt(u);
     commit();
 }
@@ -774,6 +817,8 @@ void Plan::removeSheetPage(int page) {
 void Plan::paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int report) const {
     if (kind == QLatin1String("3d"))
         paintSketchPage(painter, page, dpmm, report);
+    else if (kind == QLatin1String("shot"))
+        paintShotPage(painter, page, dpmm, report);
     else if (kind == QLatin1String("report"))
         paintReport(painter, page, dpmm, report);
     else if (kind == QLatin1String("positions"))
@@ -845,6 +890,88 @@ int Plan::addSketchView(const QVector3D &eye, const QVector3D &look) {
         insertSheetKind(QStringLiteral("3d"));
     commit();
     return int(m_sketchViews.size()) - 1;
+}
+
+int Plan::addShot(const QImage &image, const QString &style, int strength, const QVector3D &eye, const QVector3D &look) {
+    if (image.isNull())
+        return -1;
+    // A sketch's flat colors keep best as PNG; a lit view is a photograph.
+    const bool sketch = style == QLatin1String("sketch");
+    // A4 at 300 dpi at most (a screen scaled up renders it bigger).
+    QImage fitted = image.width() > 3508 ? image.scaledToWidth(3508, Qt::SmoothTransformation) : image;
+    fitted.setDevicePixelRatio(1); // its pixels are the page's, not a screen's
+    QByteArray data;
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
+    fitted.convertToFormat(QImage::Format_RGB32).save(&buffer, sketch ? "PNG" : "JPG", sketch ? -1 : 90);
+    const QString id = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex().left(16));
+    m_shotData.insert(id, data);
+    checkpoint();
+    m_shots.append({id, sketch ? QStringLiteral("sketch") : QStringLiteral("normal"), std::clamp(strength, 1, 3), eye, look});
+    fitSketchPages();
+    commit();
+    return int(m_shots.size()) - 1;
+}
+
+QImage Plan::shotImage(int shot) const {
+    const QString id = m_shots.value(shot).id;
+    if (id.isEmpty())
+        return {};
+    auto it = m_shotImages.find(id);
+    if (it == m_shotImages.end())
+        it = m_shotImages.insert(id, QImage::fromData(m_shotData.value(id)));
+    return *it;
+}
+
+void Plan::paintShotPage(QPainter &painter, const QRectF &page, double dpmm, int shot) const {
+    painter.save();
+    const QImage image = shotImage(shot);
+    if (!image.isNull()) {
+        // Taken at the page's shape: it fills it, cut to it where the paper differs.
+        const QSizeF fit = QSizeF(image.size()).scaled(page.size(), Qt::KeepAspectRatioByExpanding);
+        painter.setClipRect(page);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(QRectF(page.center() - QPointF(fit.width() / 2, fit.height() / 2), fit), image);
+        painter.setClipping(false);
+    }
+    painter.setPen(QPen(Qt::black, 0.35 * dpmm));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(page);
+    // The title in the bottom right corner, on a white card over the picture.
+    QFont font = painter.font();
+    font.setPixelSize(int(5 * dpmm));
+    font.setBold(true);
+    const QString title = m_title.isEmpty() ? displayName() : m_title;
+    const QString caption = (m_shots.size() > 1 ? tr("3D view %1").arg(shot + 1) : tr("3D view"))
+                            + (m_venue.isEmpty() ? QString() : QStringLiteral(" · ") + m_venue);
+    QFont small = font;
+    small.setPixelSize(int(3.2 * dpmm));
+    small.setBold(false);
+    const double width = std::max(QFontMetricsF(font).horizontalAdvance(title), QFontMetricsF(small).horizontalAdvance(caption));
+    const QRectF corner = page.adjusted(5 * dpmm, 5 * dpmm, -5 * dpmm, -5 * dpmm);
+    // Round the two lines, 2.5 mm clear of them.
+    const QRectF card(corner.right() - width - 2.5 * dpmm, corner.bottom() - 13 * dpmm, width + 5 * dpmm, 15.5 * dpmm);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(255, 255, 255, 235));
+    painter.drawRoundedRect(card, 1.5 * dpmm, 1.5 * dpmm);
+    painter.setFont(font);
+    painter.setPen(Qt::black);
+    painter.drawText(corner, Qt::AlignRight | Qt::AlignBottom, title);
+    painter.setFont(small);
+    painter.setPen(Qt::darkGray);
+    painter.drawText(corner.adjusted(0, 0, 0, -6.5 * dpmm), Qt::AlignRight | Qt::AlignBottom, caption);
+    painter.restore();
+}
+
+QJsonObject Plan::toFile() const {
+    QJsonObject json = toJson();
+    QJsonObject pictures;
+    for (const Shot &s : m_shots)
+        if (m_shotData.contains(s.id))
+            pictures.insert(s.id, QString::fromLatin1(m_shotData.value(s.id).toBase64()));
+    if (!pictures.isEmpty())
+        json.insert(QStringLiteral("shotImages"), pictures);
+    return json;
 }
 
 void Plan::removeSketchView(int sketch) {
@@ -1025,6 +1152,7 @@ QVariantList Plan::boxes(int) const {
                                {QStringLiteral("depth"), s.height()}, {QStringLiteral("height"), t.tall},
                                {QStringLiteral("rotation"), t.isDrape() ? t.angle() : t.rotation},
                                {QStringLiteral("color"), colorOf(t)},
+                               {QStringLiteral("ownColor"), t.color},
                                {QStringLiteral("selected"), isSelected(t.uuid)}});
     }
     return out;
@@ -1455,11 +1583,15 @@ QString Plan::colorOf(const Fixture &f) const {
 }
 
 QString Plan::colorOf(const Pipe &p) const {
+    if (!p.color.isEmpty())
+        return p.color;
     const Layer *l = layer(p.layer);
     return l ? l->color : QString();
 }
 
 QString Plan::colorOf(const Tape &t) const {
+    if (!t.color.isEmpty())
+        return t.color;
     const Layer *l = layer(t.layer);
     return l ? l->color : QString();
 }
@@ -2548,7 +2680,10 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
     for (Tape &t : m_tapes) {
         if (!m_selection.contains(t.uuid))
             continue;
-        if (key == QLatin1String("layer") && layer(value.toString())) {
+        if (key == QLatin1String("color")) {
+            const QColor c(value.toString());
+            t.color = c.isValid() ? c.name() : QString();
+        } else if (key == QLatin1String("layer") && layer(value.toString())) {
             t.layer = value.toString();
         } else if (key == QLatin1String("text") && t.isAnnotation()) {
             t.text = value.toString();
@@ -2630,6 +2765,9 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             p.ownName = value.toBool();
         } else if (key == QLatin1String("labelHidden")) {
             p.labelHidden = value.toBool();
+        } else if (key == QLatin1String("color")) {
+            const QColor c(value.toString());
+            p.color = c.isValid() ? c.name() : QString();
         } else if (key == QLatin1String("roll") && !p.isCorner()) {
             // Its fixtures go round with it, about the middle of its section; those keeping their aim still point as they did.
             QVector3D along, across, up;
@@ -3769,6 +3907,17 @@ void Plan::updateSelectionInfo() {
                 return {};
         return first;
     };
+    // Its own color, when everything picked has the same (none: its layer's).
+    if (!fixtures.isEmpty() || !pipes.isEmpty() || !tapes.isEmpty()) {
+        QStringList colors;
+        for (const Fixture *f : std::as_const(fixtures)) colors.append(f->color);
+        for (const Pipe *p : std::as_const(pipes)) colors.append(p->color);
+        for (const Tape *t : std::as_const(tapes)) colors.append(t->color);
+        if (std::all_of(colors.cbegin(), colors.cend(), [&](const QString &c) { return c == colors.first(); }))
+            info.insert(QStringLiteral("color"), colors.first());
+        else
+            info.insert(QStringLiteral("color"), QVariant());
+    }
     if (!fixtures.isEmpty()) {
         info.insert(QStringLiteral("type"), common([](const Fixture &f) { return QVariant(f.type); }));
         info.insert(QStringLiteral("mode"), common([](const Fixture &f) { return QVariant(f.mode); }));
@@ -3785,7 +3934,6 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("fixedAim"), common([](const Fixture &f) { return QVariant(f.fixedAim); }));
         info.insert(QStringLiteral("onPipe"), std::any_of(fixtures.cbegin(), fixtures.cend(), [](const Fixture *f) { return !f->pipe.isEmpty(); }));
         info.insert(QStringLiteral("gel"), common([](const Fixture &f) { return QVariant(f.gel); }));
-        info.insert(QStringLiteral("color"), common([](const Fixture &f) { return QVariant(f.color); }));
         info.insert(QStringLiteral("purpose"), common([](const Fixture &f) { return QVariant(f.purpose); }));
         info.insert(QStringLiteral("footprint"), common([this](const Fixture &f) { return QVariant(footprint(f)); }));
         const Fixture *f = fixtures.first();
@@ -3990,6 +4138,7 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("venue"), m_venue},
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
+        {QStringLiteral("snapshots"), m_snapshots.isEmpty() ? QJsonValue() : QJsonValue(m_snapshots)},
         {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
         {QStringLiteral("sheetLabelUnits"), QStringLiteral("paper")},
         {QStringLiteral("freeScale"), m_freeScales.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList([this] {
@@ -4010,6 +4159,15 @@ QJsonObject Plan::toJson() const {
              for (qsizetype i = 1; i < m_sketchViews.size(); ++i)
                  more.append(sketchJson(m_sketchViews[i]));
              return QJsonValue(more);
+         }()},
+        {QStringLiteral("shots"), m_shots.isEmpty() ? QJsonValue() : [this] {
+             QJsonArray list;
+             for (const Shot &s : m_shots)
+                 list.append(QJsonObject{{QStringLiteral("id"), s.id},
+                                         {QStringLiteral("style"), s.style},
+                                         {QStringLiteral("strength"), s.strength},
+                                         {QStringLiteral("camera"), QJsonArray{s.eye.x(), s.eye.y(), s.eye.z(), s.look.x(), s.look.y(), s.look.z()}}});
+             return QJsonValue(list);
          }()},
         {QStringLiteral("sheetArea"), !m_sheetAreas.contains(QStringLiteral("top")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("top")))},
         {QStringLiteral("sheetAreaFront"), !m_sheetAreas.contains(QStringLiteral("front")) ? QJsonValue() : rectJson(m_sheetAreas.value(QStringLiteral("front")))},
@@ -4090,6 +4248,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_venue = json.value(QStringLiteral("venue")).toString();
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     m_sketchDetail = std::clamp(json.value(QStringLiteral("sketchDetail")).toInt(0), 0, 3);
+    m_snapshots = json.value(QStringLiteral("snapshots")).toArray();
     {
         const auto view = [](const QJsonValue &value) {
             const QJsonArray c = value.toArray();
@@ -4100,6 +4259,23 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_sketchViews = {view(json.value(QStringLiteral("sketchCamera")))};
         for (const QJsonValue &v : json.value(QStringLiteral("sketchViews")).toArray())
             m_sketchViews.append(view(v));
+        // The shots, their pictures from the file (or kept from before, undoing).
+        const QJsonObject pictures = json.value(QStringLiteral("shotImages")).toObject();
+        for (auto it = pictures.begin(); it != pictures.end(); ++it)
+            m_shotData.insert(it.key(), QByteArray::fromBase64(it.value().toString().toLatin1()));
+        m_shots.clear();
+        for (const QJsonValue &v : json.value(QStringLiteral("shots")).toArray()) {
+            const QJsonObject o = v.toObject();
+            const QJsonArray c = o.value(QStringLiteral("camera")).toArray();
+            Shot s{o.value(QStringLiteral("id")).toString(), o.value(QStringLiteral("style")).toString(),
+                   std::clamp(o.value(QStringLiteral("strength")).toInt(2), 1, 3)};
+            if (c.size() == 6) {
+                s.eye = QVector3D(float(c[0].toDouble()), float(c[1].toDouble()), float(c[2].toDouble()));
+                s.look = QVector3D(float(c[3].toDouble()), float(c[4].toDouble()), float(c[5].toDouble()));
+            }
+            if (m_shotData.contains(s.id))
+                m_shots.append(s);
+        }
         m_legendOrder.clear();
         for (const QJsonValue &k : json.value(QStringLiteral("legendOrder")).toArray())
             m_legendOrder.append(k.toString());
@@ -4205,7 +4381,9 @@ void Plan::clear() {
     m_title.clear();
     m_venue.clear();
     m_paper = QStringLiteral("A3");
-    m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report"), QStringLiteral("positions")};
+    // The 3D pages are pictures taken from the 3D view: none until one is.
+    m_sheetPages = {QStringLiteral("top"), QStringLiteral("report"), QStringLiteral("positions")};
+    m_shots.clear();
     fitSketchPages();
     m_sheetLabels = defaultSheetLabels();
     m_reportColumns = defaultReportColumns();
@@ -4234,8 +4412,8 @@ bool Plan::save(const QString &path) {
         fail(tr("Choose where to save the plan"));
         return false;
     }
-    const QJsonDocument doc(toJson());
-    const QByteArray state = doc.toJson(QJsonDocument::Compact);
+    const QByteArray state = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    const QJsonDocument doc(toFile());
     QSaveFile file(target);
     file.setDirectWriteFallback(false);
     const QByteArray pretty = doc.toJson(QJsonDocument::Indented);

@@ -9,15 +9,70 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QRectF>
+#include <QColor>
+#include <QHash>
 #include <QString>
+
+#include <algorithm>
 
 // What the plan needs from one .gdtf file: who makes it, its DMX modes and
 // their footprints, its physical data, and a top view drawn from the
 // bounding boxes of its parts, so even files with only .3ds models have a
 // symbol. Lengths are in meters, as GDTF writes them.
+// One step of a channel function: a named value ("Shutter open", a wheel's
+// "Deep red") from `from` on, in the channel's own resolution.
+struct GdtfChannelSet {
+    qint64 from = 0;
+    QString name;
+    int wheelSlot = 0;     // 1 on: the wheel's slot it shows, 0 for none
+    bool hasPhysical = false;
+    double physical = 0;
+};
+
+// What a channel does over a range of its values: an attribute ("Dimmer",
+// "Pan", "ColorAdd_R"...), from `from` (in the channel's resolution) up to
+// the next function's start, scaled from physicalFrom to physicalTo.
+struct GdtfFunction {
+    QString attribute;
+    QString name;
+    qint64 from = 0;
+    double physicalFrom = 0, physicalTo = 1;
+    qint64 defaultValue = 0;
+    QString wheel;         // a wheel's name, for a color or gobo wheel
+    QString emitter;       // an LED's name, for additive color
+    QList<GdtfChannelSet> sets;
+};
+
+// One DMX channel of a mode: its bytes (coarse first, 1 for the fixture's
+// first address), the geometry it acts on, and its functions in order.
+struct GdtfChannel {
+    QString geometry;
+    QList<int> offsets;
+    QList<GdtfFunction> functions;
+    qint64 initial = 0;    // its value at rest, in its own resolution
+    int bytes() const { return int(offsets.size()); }
+    qint64 maximum() const { return (qint64(1) << (8 * std::max(1, bytes()))) - 1; }
+    // The function that `value` falls in, and where it ends.
+    int functionAt(qint64 value) const;
+    qint64 functionEnd(int index) const;
+};
+
 struct GdtfMode {
     QString name;
     int footprint = 0;
+    QList<GdtfChannel> channels; // on the first DMX break
+};
+
+// A geometry that turns (a yoke, a head): where it sits at rest in the
+// fixture, and the one it turns with.
+struct GdtfJoint {
+    QString geometry;
+    int parent = -1;        // its joint, -1 for the fixture's body
+    QMatrix4x4 rest;        // in the fixture, meters
+    // Inside a geometry reference (one head of several): its channels are
+    // counted from the reference's offset.
+    int referenceOffset = 0;
+    bool inReference = false;
 };
 
 // One part of the fixture in 3D: where it sits in the fixture (GDTF's
@@ -33,12 +88,20 @@ struct GdtfPart {
     // The same with the body level: a body tipped on its yoke (a profile
     // focused down, say) set straight, as a plan draws it.
     QMatrix4x4 plan;
+    int joint = 0;      // the joint it turns with (0: the body)
 };
 
 struct GdtfBeam {
     QMatrix4x4 world;
     double angle = 25;  // the beam angle, degrees
     double radius = 0.05;
+    int joint = 0;
+    // The geometries it is in, itself first: a channel on any of them acts
+    // on it. Those before `referenceFrom` come from a referenced geometry,
+    // their channels counted from `referenceOffset`.
+    QStringList chain;
+    int referenceFrom = 0;
+    int referenceOffset = 0;
 };
 
 struct GdtfType {
@@ -68,6 +131,14 @@ struct GdtfType {
     QList<QPointF> emitters; // where the beams leave, in the same coordinates
     QList<GdtfPart> parts;
     QList<GdtfBeam> beams;
+    // Joint 0 is the body; the others turn on pan and tilt.
+    QList<GdtfJoint> joints;
+    // Color wheels' slots (1 on) and LEDs, as sRGB.
+    QHash<QString, QList<QColor>> wheels;
+    // The same slots' names and images (wheels/<media>.png in the file; empty
+    // for an open slot or a filter).
+    QHash<QString, QStringList> wheelNames, wheelMedia;
+    QHash<QString, QColor> emitterColors;
     double emitterRadius = 0;
     // Its plugs and sockets as the file names them: "POWER IN: PowerconTRUE1".
     // GDTF says what they are, not where on the body they sit.
@@ -89,4 +160,8 @@ namespace Gdtf {
 GdtfType load(const QString &path, QString *error = nullptr);
 // The same from its description.xml alone, for tests and for files inside an MVR.
 GdtfType parseDescription(const QByteArray &xml, QString *error = nullptr);
+// "128/1" in a channel `bytes` wide.
+qint64 dmxValue(const QString &text, int bytes);
+// CIE "x,y,Y" as an sRGB color at full brightness.
+QColor cieColor(const QString &xyY);
 }

@@ -9,7 +9,9 @@
         <file alias="PatchTable.qml">PatchTable.qml</file>
         <file alias="ShareDialog.qml">ShareDialog.qml</file>
         <file alias="Stage3D.qml">Stage3D.qml</file>
+        <file alias="SimulatorPanel.qml">SimulatorPanel.qml</file>
         <file alias="sketch.frag">sketch.frag</file>
+        <file alias="spot.png">spot.png</file>
         <file alias="ElevationPane.qml">ElevationPane.qml</file>
         <file alias="LayersPanel.qml">LayersPanel.qml</file>
         <file alias="ColorSwatches.qml">ColorSwatches.qml</file>

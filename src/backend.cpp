@@ -45,6 +45,7 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
     m_filter = new LibraryFilter(m_library, this);
     m_plan = new Plan(m_library, this);
     m_share = new GdtfShare(m_library, this);
+    m_simulator = new Simulator(m_plan, m_library, this);
     m_recovery = new Recovery(m_plan, QString(), this);
     {
         QFile file(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QStringLiteral("recent.json")));
