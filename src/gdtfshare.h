@@ -25,6 +25,9 @@ class GdtfShare : public QObject {
     Q_PROPERTY(bool statusIsError READ statusIsError NOTIFY stateChanged)
     Q_PROPERTY(bool hasSavedLogin READ hasSavedLogin NOTIFY stateChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY resultsChanged)
+    // Which files are listed: those the manufacturer made, those users made, or both.
+    Q_PROPERTY(bool showManufacturer READ showManufacturer WRITE setShowManufacturer NOTIFY resultsChanged)
+    Q_PROPERTY(bool showUser READ showUser WRITE setShowUser NOTIFY resultsChanged)
     Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
     Q_PROPERTY(int total READ total NOTIFY resultsChanged)
     Q_PROPERTY(int matches READ matches NOTIFY resultsChanged)
@@ -52,6 +55,10 @@ public:
     bool hasSavedLogin() const { return m_hasSavedLogin; }
     QString query() const { return m_query; }
     void setQuery(const QString &query);
+    bool showManufacturer() const { return m_showManufacturer; }
+    void setShowManufacturer(bool show);
+    bool showUser() const { return m_showUser; }
+    void setShowUser(bool show);
     QVariantList results() const { return m_results; }
     int total() const { return int(m_list.size()); }
     int matches() const { return m_matches; }
@@ -131,6 +138,8 @@ private:
     QString m_status;
     bool m_statusIsError = false;
     QString m_query;
+    bool m_showManufacturer = true;
+    bool m_showUser = true;
     QJsonArray m_list;
     QDateTime m_listTime;
     QVariantList m_results;

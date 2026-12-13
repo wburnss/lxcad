@@ -8,8 +8,8 @@ Popup {
     id: dialog
     objectName: "shareDialog"
     anchors.centerIn: Overlay.overlay
-    width: Math.min(820, win.width - 80)
-    height: Math.min(640, win.height - 80)
+    width: Math.min(1100, win.width - 80)
+    height: Math.min(760, win.height - 80)
     modal: true
     focus: true
     padding: 20
@@ -165,19 +165,43 @@ Popup {
             color: dialog.share.statusIsError ? win.danger : win.muted
         }
 
-        // Searching.
-        TextField {
-            id: query
-            objectName: "shareQuery"
+        // Searching, and whose files: the manufacturer's, users', or both.
+        RowLayout {
             Layout.fillWidth: true
             visible: dialog.share.total > 0
-            placeholderText: qsTr("Search %Ln fixture types by maker or name", "", dialog.share.total)
-            Material.roundedScale: theme.radius
-            onTextChanged: dialog.share.query = text
-            Keys.onDownPressed: results.incrementCurrentIndex()
-            Keys.onUpPressed: results.decrementCurrentIndex()
-            onAccepted: if (results.currentItem && !results.currentItem.modelData.inLibrary)
-                            dialog.share.download(results.currentItem.modelData.rid)
+            spacing: 8
+            TextField {
+                id: query
+                objectName: "shareQuery"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search %Ln fixture types by maker or name", "", dialog.share.total)
+                Material.roundedScale: theme.radius
+                onTextChanged: dialog.share.query = text
+                Keys.onDownPressed: results.incrementCurrentIndex()
+                Keys.onUpPressed: results.decrementCurrentIndex()
+                onAccepted: if (results.currentItem && !results.currentItem.modelData.inLibrary)
+                                dialog.share.download(results.currentItem.modelData.rid)
+            }
+            CheckBox {
+                objectName: "shareShowManufacturer"
+                text: qsTr("Manufacturer")
+                checked: dialog.share.showManufacturer
+                focusPolicy: Qt.NoFocus
+                onToggled: dialog.share.showManufacturer = checked
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("List files made by the manufacturer")
+            }
+            CheckBox {
+                objectName: "shareShowUser"
+                text: qsTr("User")
+                checked: dialog.share.showUser
+                focusPolicy: Qt.NoFocus
+                onToggled: dialog.share.showUser = checked
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("List files made by GDTF Share users")
+            }
         }
 
         // Ticked fixture types, downloaded together.
@@ -251,11 +275,12 @@ Popup {
                 required property var modelData
                 required property int index
                 width: ListView.view.width
-                height: 58
+                height: Math.max(58, row.implicitHeight + 8)
                 radius: Math.min(4, theme.radius)
                 color: ListView.isCurrentItem ? (theme.colors.selection || Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.2)) : "transparent"
                 TapHandler { onTapped: results.currentIndex = item.index }
                 RowLayout {
+                    id: row
                     anchors.fill: parent
                     anchors.leftMargin: 2
                     anchors.rightMargin: 10
@@ -273,15 +298,10 @@ Popup {
                         RowLayout {
                             spacing: 8
                             Layout.fillWidth: true
-                            Label {
-                                text: item.modelData.manufacturer + " · " + item.modelData.fixture
-                                font.bold: true
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                                Layout.maximumWidth: implicitWidth
-                            }
                             // The API's terms: say who made the file.
                             Rectangle {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 1
                                 radius: Math.min(4, theme.radius)
                                 color: item.modelData.byManufacturer ? theme.accent : "transparent"
                                 border.color: item.modelData.byManufacturer ? theme.accent : win.muted
@@ -295,7 +315,12 @@ Popup {
                                     color: item.modelData.byManufacturer ? theme.accentForeground : win.muted
                                 }
                             }
-                            Item { Layout.fillWidth: true }
+                            Label {
+                                text: item.modelData.manufacturer + " · " + item.modelData.fixture
+                                font.bold: true
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
                         }
                         Label {
                             Layout.fillWidth: true

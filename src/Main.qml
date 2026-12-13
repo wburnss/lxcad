@@ -2004,9 +2004,9 @@ ApplicationWindow {
                             Repeater {
                                 model: sheetView.kind === "3d" ? [
                                     { text: qsTr("Full"), detail: 0, tip: qsTr("Everything: every triangle of the models, every tube of the truss") },
-                                    { text: qsTr("Simplified"), detail: 1, tip: qsTr("Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds") },
-                                    { text: qsTr("Very simplified"), detail: 2, tip: qsTr("Models on a 25 mm grid, truss chords only, drapes in broad folds") },
-                                    { text: qsTr("Rough"), detail: 3, tip: qsTr("Models on a 40 mm grid, truss as blocks, flat drapes: quickest") }
+                                    { text: qsTr("Simplified"), detail: 1, tip: qsTr("Models on a 15 mm grid, drapes with fewer folds; truss kept whole") },
+                                    { text: qsTr("Very simplified"), detail: 2, tip: qsTr("Models on a 25 mm grid, drapes in broad folds; truss kept whole") },
+                                    { text: qsTr("Rough"), detail: 3, tip: qsTr("Models on a 40 mm grid, flat drapes; truss kept whole: quickest") }
                                 ] : []
                                 Button {
                                     required property var modelData

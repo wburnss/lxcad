@@ -620,7 +620,9 @@
   "Rough": "Grossier",
   "Very simplified": "Très simplifié",
   "Everything: every triangle of the models, every tube of the truss": "Tout : chaque triangle des modèles, chaque tube des structures",
-  "Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds": "Modèles sur une grille de 15 mm, structures avec une entretoise sur deux, rideaux avec moins de plis",
-  "Models on a 25 mm grid, truss chords only, drapes in broad folds": "Modèles sur une grille de 25 mm, structures réduites aux membrures, rideaux à larges plis",
-  "Models on a 40 mm grid, truss as blocks, flat drapes: quickest": "Modèles sur une grille de 40 mm, structures en blocs, rideaux à plat : le plus rapide"
+  "Models on a 15 mm grid, drapes with fewer folds; truss kept whole": "Modèles sur une grille de 15 mm, rideaux avec moins de plis ; structures complètes",
+  "Models on a 25 mm grid, drapes in broad folds; truss kept whole": "Modèles sur une grille de 25 mm, rideaux à larges plis ; structures complètes",
+  "Models on a 40 mm grid, flat drapes; truss kept whole: quickest": "Modèles sur une grille de 40 mm, rideaux à plat ; structures complètes : le plus rapide",
+  "List files made by the manufacturer": "Afficher les fichiers faits par le fabricant",
+  "List files made by GDTF Share users": "Afficher les fichiers faits par les utilisateurs de GDTF Share"
 }

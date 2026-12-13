@@ -505,22 +505,9 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                     all.append({a, b});
                     return;
                 }
-                if (m_sketchDetail >= 3) {
-                    // Rough: the truss as one block, its section along the run.
-                    const double w = truss->width / 2;
-                    box([&](double x, double y, double z) {
-                        return at(QVector3D(float((x + 1) / 2 * length), float(y * w), float((z + 1) / 2 * truss->height)));
-                    }, fill);
-                    all.append({at(QVector3D(0, 0, 0)), at(QVector3D(float(length), 0, float(truss->height)))});
-                    return;
-                }
-                int brace = 0;
+                // The truss keeps every bar at every detail: its structure is what
+                // the drawing is read by.
                 for (const TrussModel::Bar &bar : truss->mitred(length, parts, plate, clipAt, clipSlope)) {
-                    // Simplified: the chords (along the run) and one brace in two, or the chords only.
-                    const QVector3D span = bar.b - bar.a;
-                    const bool chord = std::abs(span.x()) > 0.95f * span.length();
-                    if (!chord && (m_sketchDetail >= 2 || (m_sketchDetail == 1 && brace++ % 2)))
-                        continue;
                     // Long tubes in pieces, so each is put in its right place far to near.
                     const QVector3D a = at(bar.a), b = at(bar.b);
                     const int pieces = std::max(1, int((b - a).length() / 400));

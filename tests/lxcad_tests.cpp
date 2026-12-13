@@ -2918,6 +2918,18 @@ private slots:
         QCOMPARE(share.matches(), 1);
         share.setQuery("acme zzz");
         QCOMPARE(share.matches(), 0);
+
+        // Who made the file: users' files hidden, then the manufacturer's.
+        share.setQuery("");
+        share.setShowUser(false);
+        QCOMPARE(share.matches(), 1);
+        QCOMPARE(share.results().first().toMap().value("rid").toInt(), 2);
+        share.setShowUser(true);
+        share.setShowManufacturer(false);
+        QCOMPARE(share.matches(), 2); // the Spot falls back on the user's older file
+        QCOMPARE(share.results().first().toMap().value("rid").toInt(), 1);
+        share.setShowUser(false);
+        QCOMPARE(share.matches(), 0);
     }
 
     void shareTicksEveryMatchForOneBatch() {
@@ -3769,8 +3781,24 @@ private slots:
 
         // The GDTF Share window opens on G.
         auto *share = window->findChild<QObject *>("shareDialog");
+        backend.share()->setList({
+            QJsonObject{{"rid", 901}, {"manufacturer", "Robert Juliat"}, {"uploader", "Manuf."}, {"revision", "1.0"},
+                        {"fixture", "Dalis 862 Profile Wide Angle Asymmetric Cyclorama Light With A Very Long Name"},
+                        {"lastModified", 1}, {"uuid", "a"}},
+            QJsonObject{{"rid", 902}, {"manufacturer", "Acme"}, {"fixture", "Spot"}, {"uploader", "User"},
+                        {"revision", "2"}, {"lastModified", 1}, {"uuid", "b"}}});
         QTest::keyClick(window, Qt::Key_G);
         QTRY_VERIFY(share->property("opened").toBool());
+        QTest::qWait(300);
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/share.png");
+        // The User box hides users' files.
+        auto *userBox = item(window->contentItem(), "shareShowUser");
+        QVERIFY(userBox);
+        QTest::mouseClick(window, Qt::LeftButton, {}, userBox->mapToScene(QPointF(12, userBox->height() / 2)).toPoint());
+        QTRY_COMPARE(backend.share()->matches(), 1);
+        QVERIFY(!backend.share()->showUser());
+        backend.share()->setShowUser(true);
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!share->property("visible").toBool());
 

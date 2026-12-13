@@ -588,7 +588,9 @@
   "Rough": "Rough",
   "Very simplified": "Very simplified",
   "Everything: every triangle of the models, every tube of the truss": "Everything: every triangle of the models, every tube of the truss",
-  "Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds": "Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds",
-  "Models on a 25 mm grid, truss chords only, drapes in broad folds": "Models on a 25 mm grid, truss chords only, drapes in broad folds",
-  "Models on a 40 mm grid, truss as blocks, flat drapes: quickest": "Models on a 40 mm grid, truss as blocks, flat drapes: quickest"
+  "Models on a 15 mm grid, drapes with fewer folds; truss kept whole": "Models on a 15 mm grid, drapes with fewer folds; truss kept whole",
+  "Models on a 25 mm grid, drapes in broad folds; truss kept whole": "Models on a 25 mm grid, drapes in broad folds; truss kept whole",
+  "Models on a 40 mm grid, flat drapes; truss kept whole: quickest": "Models on a 40 mm grid, flat drapes; truss kept whole: quickest",
+  "List files made by the manufacturer": "List files made by the manufacturer",
+  "List files made by GDTF Share users": "List files made by GDTF Share users"
 }

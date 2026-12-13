@@ -226,12 +226,31 @@ void GdtfShare::setQuery(const QString &query) {
     filter();
 }
 
+void GdtfShare::setShowManufacturer(bool show) {
+    if (show == m_showManufacturer)
+        return;
+    m_showManufacturer = show;
+    filter();
+}
+
+void GdtfShare::setShowUser(bool show) {
+    if (show == m_showUser)
+        return;
+    m_showUser = show;
+    filter();
+}
+
 void GdtfShare::filter() {
     // One entry per fixture: its latest revision.
     QHash<QString, QJsonObject> latest;
     const QStringList words = m_query.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     for (const QJsonValue &v : std::as_const(m_list)) {
         const QJsonObject o = v.toObject();
+        // Before picking the latest: with users' files hidden, the latest the
+        // manufacturer made is listed.
+        const bool byManufacturer = o.value(QStringLiteral("uploader")).toString().startsWith(QLatin1String("Manuf"));
+        if (!(byManufacturer ? m_showManufacturer : m_showUser))
+            continue;
         const QString haystack = o.value(QStringLiteral("manufacturer")).toString() + QLatin1Char(' ')
                                  + o.value(QStringLiteral("fixture")).toString();
         bool match = true;
