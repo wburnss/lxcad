@@ -11,6 +11,10 @@ ColumnLayout {
 
     // The layer whose name is being edited, if any.
     property string editing: ""
+    // The list's height set by dragging the handle above; -1 fits up to five rows.
+    property real listHeight: -1
+    readonly property real autoListHeight: Math.min(layerList.count, 5) * 34
+    readonly property real currentListHeight: layerList.height
 
     RowLayout {
         Layout.fillWidth: true
@@ -39,9 +43,9 @@ ColumnLayout {
         id: layerList
         objectName: "layerList"
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(count, 5) * 34
+        Layout.preferredHeight: panel.listHeight >= 0 ? panel.listHeight : panel.autoListHeight
         clip: true
-        interactive: count > 5
+        interactive: contentHeight > height
         model: plan.layers
         ScrollBar.vertical: ScrollBar {}
 

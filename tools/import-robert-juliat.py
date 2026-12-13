@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Makes GDTF files for Robert Juliat's tungsten profiles and Fresnels from the
-3D models in Robert Juliat's own CAD kit, for your Rig Plan library.
+3D models in Robert Juliat's own CAD kit, for your LXCAD library.
 
     tools/import-robert-juliat.py RJ_CAD_Files.zip [library folder]
 
 The kit is free to download from robertjuliat.fr (Téléchargements, "Fichiers
 CAO 2D & 3D"); its files are Robert Juliat's, so they are not shipped with Rig
 Plan: this turns your copy into fixtures in your library, by default
-~/.local/share/rigplan/library.
+~/.local/share/lxcad/library.
 
 Its .3ds models are read with assimp (the assimp command); the models only
 there as .STEP (the 700SX2 profiles, the 329H) need OpenCASCADE's Python
@@ -280,7 +280,7 @@ def conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r
     t = conv.text
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <GDTF DataVersion="1.2">
-  <FixtureType Name="{name}" ShortName="{name}" LongName="{long_name}" Manufacturer="Robert Juliat" Description="{long_name}. Made by Rig Plan from Robert Juliat's CAD model." FixtureTypeID="{type_id}" Thumbnail="thumbnail" RefFT="" CanHaveChildren="Yes">
+  <FixtureType Name="{name}" ShortName="{name}" LongName="{long_name}" Manufacturer="Robert Juliat" Description="{long_name}. Made by LXCAD from Robert Juliat's CAD model." FixtureTypeID="{type_id}" Thumbnail="thumbnail" RefFT="" CanHaveChildren="Yes">
     <AttributeDefinitions>
       <ActivationGroups/>
       <FeatureGroups>
@@ -329,7 +329,7 @@ def conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r
         <FTMacros/>
       </DMXMode>
     </DMXModes>
-    <Revisions><Revision Text="Made by Rig Plan from Robert Juliat's CAD kit" Date="2026-12-11T12:00:00" UserID="0"/></Revisions>
+    <Revisions><Revision Text="Made by LXCAD from Robert Juliat's CAD kit" Date="2026-12-11T12:00:00" UserID="0"/></Revisions>
     <FTPresets/>
     <Protocols/>
   </FixtureType>
@@ -342,7 +342,7 @@ def main():
         print(__doc__)
         return 1
     kit = sys.argv[1]
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/rigplan/library")
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/lxcad/library")
     only = set(sys.argv[3:])
     os.makedirs(out, exist_ok=True)
     with zipfile.ZipFile(kit) as z, tempfile.TemporaryDirectory() as tmp:

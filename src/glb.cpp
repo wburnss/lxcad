@@ -9,6 +9,9 @@
 #include <QMatrix4x4>
 #include <QMutex>
 #include <QQuaternion>
+#include <QSet>
+
+#include <cmath>
 
 #include <algorithm>
 #include <cstring>
@@ -109,7 +112,7 @@ QByteArray write(const Mesh &mesh, const QColor &color, bool flat) {
     }
     const QJsonObject gltf{
         {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")},
-                                              {QStringLiteral("generator"), QStringLiteral("rigplan")}}},
+                                              {QStringLiteral("generator"), QStringLiteral("lxcad")}}},
         {QStringLiteral("scene"), 0},
         {QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}}},
         {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("mesh"), 0}}}},
@@ -314,6 +317,62 @@ Mesh parse(const QByteArray &data) {
             addMesh(i, QMatrix4x4());
     }
     return out;
+}
+
+Mesh simplify(const Mesh &mesh, float cell) {
+    if (cell <= 0 || mesh.isEmpty())
+        return mesh;
+    // Each point's cube on the grid, and each cube's points summed.
+    auto cube = [cell](const QVector3D &p) {
+        const auto axis = [cell](float v) { return quint64(qint64(std::floor(v / cell)) + (1 << 20)) & 0x1fffff; };
+        return axis(p.x()) | axis(p.y()) << 21 | axis(p.z()) << 42;
+    };
+    QHash<quint64, int> ids;
+    QList<QVector3D> sums;
+    QList<int> counts;
+    QList<int> remap(mesh.points.size());
+    for (qsizetype i = 0; i < mesh.points.size(); ++i) {
+        const quint64 key = cube(mesh.points[i]);
+        auto it = ids.find(key);
+        if (it == ids.end()) {
+            it = ids.insert(key, int(sums.size()));
+            sums.append(QVector3D());
+            counts.append(0);
+        }
+        sums[*it] += mesh.points[i];
+        ++counts[*it];
+        remap[i] = *it;
+    }
+    Mesh out;
+    out.points.reserve(sums.size());
+    for (qsizetype i = 0; i < sums.size(); ++i)
+        out.points.append(sums[i] / float(counts[i]));
+    QSet<QByteArray> seen;
+    for (qsizetype t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+        const quint32 a = quint32(remap[mesh.triangles[t]]), b = quint32(remap[mesh.triangles[t + 1]]),
+                      c = quint32(remap[mesh.triangles[t + 2]]);
+        if (a == b || b == c || a == c)
+            continue;
+        quint32 key[3] = {a, b, c};
+        std::sort(key, key + 3);
+        if (!seen.contains(QByteArray(reinterpret_cast<const char *>(key), sizeof key))) {
+            seen.insert(QByteArray(reinterpret_cast<const char *>(key), sizeof key));
+            out.triangles << a << b << c;
+        }
+    }
+    return out;
+}
+
+const Mesh &loadSimplified(const QString &path, float cell) {
+    static QHash<QString, Mesh> cache;
+    static QMutex mutex;
+    const Mesh &full = load(path);
+    QMutexLocker lock(&mutex);
+    const QString key = path + QLatin1Char('|') + QString::number(cell);
+    auto it = cache.find(key);
+    if (it == cache.end())
+        it = cache.insert(key, simplify(full, cell));
+    return *it;
 }
 
 const Mesh &load(const QString &path) {

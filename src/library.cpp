@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QCryptographicHash>
@@ -32,13 +33,54 @@ QByteArray cacheKey(const QString &path) {
 }
 } // namespace
 
+namespace {
+QString uiSettingsPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/ui.ini");
+}
+} // namespace
+
+QString Library::chosenFolder() {
+    return QSettings(uiSettingsPath(), QSettings::IniFormat).value(QStringLiteral("Library/folder")).toString();
+}
+
+void Library::setChosenFolder(const QString &folder) {
+    QSettings settings(uiSettingsPath(), QSettings::IniFormat);
+    if (folder.isEmpty())
+        settings.remove(QStringLiteral("Library/folder"));
+    else
+        settings.setValue(QStringLiteral("Library/folder"), folder);
+}
+
+bool Library::folderChosen() const {
+    const QString chosen = chosenFolder();
+    return !chosen.isEmpty() && QDir(chosen).absolutePath() == QDir(m_folder).absolutePath();
+}
+
+QString Library::defaultFolder() {
+    const QString chosen = chosenFolder();
+    if (!chosen.isEmpty() && QFileInfo(chosen).isDir())
+        return chosen;
+    return standardFolder();
+}
+
+QString Library::standardFolder() {
+    QDir dir(QCoreApplication::applicationDirPath());
+    // LXCAD.app/Contents/MacOS: the library goes beside the bundle.
+    if (dir.path().endsWith(QLatin1String(".app/Contents/MacOS")))
+        dir.setPath(QDir::cleanPath(dir.filePath(QStringLiteral("../../.."))));
+    for (const char *name : {"LXCAD Library", "Rig Plan Library"}) { // the second from before the rename
+        const QString beside = dir.filePath(QLatin1String(name));
+        if (QFileInfo(beside).isDir())
+            return beside;
+    }
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/lxcad/library");
+}
+
 Library::Library(const QString &folder, QObject *parent)
     : QAbstractListModel(parent),
-      m_folder(folder.isEmpty()
-                   ? QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/rigplan/library")
-                   : folder) {
+      m_folder(folder.isEmpty() ? defaultFolder() : folder) {
     QDir().mkpath(m_folder);
-    m_modelCache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/rigplan/models");
+    m_modelCache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/lxcad/models");
     loadReplaced();
 }
 
@@ -315,9 +357,10 @@ void Library::loadAsync(const QStringList &paths) {
     if (m_pending == 1)
         emit loadingChanged();
     QPointer<Library> self(this);
+    const int generation = m_generation;
     // Parsing a few hundred files takes a moment; the window stays responsive
     // and the app waits for the work before quitting.
-    QThreadPool::globalInstance()->start([self, paths, locker = std::make_shared<QEventLoopLocker>()] {
+    QThreadPool::globalInstance()->start([self, paths, generation, locker = std::make_shared<QEventLoopLocker>()] {
         QList<GdtfType> types;
         QStringList errors;
         for (const QString &path : paths) {
@@ -328,17 +371,52 @@ void Library::loadAsync(const QStringList &paths) {
             else
                 errors.append(QFileInfo(path).fileName() + QStringLiteral(": ") + error);
         }
-        QMetaObject::invokeMethod(qApp, [self, types, errors] {
+        QMetaObject::invokeMethod(qApp, [self, types, errors, generation] {
             if (!self)
                 return;
+            // Read from a folder the library has since left.
+            const bool stale = generation != self->m_generation;
             for (const GdtfType &t : types)
-                self->insert(t);
-            if (!errors.isEmpty())
+                if (!stale)
+                    self->insert(t);
+            if (!errors.isEmpty() && !stale)
                 self->setError(tr("Could not read %1").arg(errors.join(QStringLiteral("; "))));
             if (--self->m_pending == 0)
                 emit self->loadingChanged();
         });
     });
+}
+
+int Library::setFolder(const QString &folder, QString *error) {
+    const QString target = QDir(folder).absolutePath();
+    if (folder.isEmpty() || !QDir().mkpath(target) || !QFileInfo(target).isWritable()) {
+        if (error)
+            *error = tr("%1 can't be written to").arg(folder);
+        return -1;
+    }
+    if (target == QDir(m_folder).absolutePath())
+        return 0;
+    // A new folder starts with what is here, so no plan loses its types.
+    int copied = 0;
+    const QStringList patterns{QStringLiteral("*.gdtf"), QStringLiteral("*.GDTF")};
+    if (QDir(target).entryList(patterns, QDir::Files).isEmpty()) {
+        for (const QFileInfo &file : QDir(m_folder).entryInfoList(patterns, QDir::Files))
+            if (QFile::copy(file.filePath(), QDir(target).filePath(file.fileName())))
+                ++copied;
+        const QString replaced = QDir(m_folder).filePath(QStringLiteral("replaced.json"));
+        if (QFile::exists(replaced))
+            QFile::copy(replaced, QDir(target).filePath(QStringLiteral("replaced.json")));
+    }
+    ++m_generation;
+    beginResetModel();
+    m_types.clear();
+    m_scenes.clear();
+    m_folder = target;
+    loadReplaced();
+    endResetModel();
+    emit countChanged();
+    emit folderChanged();
+    return copied;
 }
 
 void Library::reload() {

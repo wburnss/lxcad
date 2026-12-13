@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
-import Rigplan
+import Lxcad
 
 ApplicationWindow {
     id: win
@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 560
     visible: true
-    title: (plan.dirty ? "• " : "") + plan.displayName + " — Rig Plan"
+    title: (plan.dirty ? "• " : "") + plan.displayName + " — LXCAD"
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -57,6 +57,8 @@ ApplicationWindow {
                                   : turnView === "front" ? frontPane : turnView === "side" ? sidePane : null
     // In 3D the beams are an option, off at first.
     property bool showBeams: false
+    // The 3D views as a line drawing (lighter: fixtures as boxes, no models).
+    property bool sketch3d: false
     // On the preview: every page small, to put them in order or take some out.
     property bool sheetOverview: false
     // On a drawing's page: dragging moves the drawing in its frame (a double click there turns it on and off).
@@ -220,6 +222,7 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "B"; enabled: !win.typing; onActivated: win.showBeams = !win.showBeams }
+    Shortcut { sequence: "K"; enabled: !win.typing; onActivated: win.sketch3d = !win.sketch3d }
     Shortcut { sequences: ["+", "="]; enabled: !win.typing; onActivated: planView.zoomAt(1.25, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "L"; enabled: !win.typing; onActivated: planView.showPatch = !planView.showPatch }
@@ -1081,7 +1084,7 @@ ApplicationWindow {
                                 active: planPage.quad || item !== null
                                 source: "qrc:/Stage3D.qml"
                                 // No beams among the views; its buttons below its name.
-                                onLoaded: { item.showBeams = false; item.topReserve = 22 }
+                                onLoaded: { item.showBeams = false; item.topReserve = 22; item.sketch = Qt.binding(() => win.sketch3d) }
                             }
                             HoverHandler { onHoveredChanged: if (hovered) win.activeView = "3d" }
                             Label {
@@ -1220,6 +1223,7 @@ ApplicationWindow {
                             source: "qrc:/Stage3D.qml"
                             onLoaded: {
                                 item.showBeams = Qt.binding(() => win.showBeams)
+                                item.sketch = Qt.binding(() => win.sketch3d)
                                 item.rightReserve = Qt.binding(() => beamsRow.width + 10)
                             }
                         }
@@ -1232,7 +1236,7 @@ ApplicationWindow {
                             text: qsTr("Drag a fixture to move it, Shift to raise it · drag elsewhere to turn · right drag to pan · wheel to zoom · F back to the front")
                         }
 
-                        // The beams, on or off.
+                        // The sketch look and the beams, on or off.
                         Row {
                             id: beamsRow
                             anchors.top: parent.top
@@ -1241,6 +1245,7 @@ ApplicationWindow {
                             spacing: 6
                             Repeater {
                                 model: [
+                                    { text: qsTr("Sketch"), key: "K", on: win.sketch3d, toggle: () => win.sketch3d = !win.sketch3d },
                                     { text: qsTr("Beams"), key: "B", on: win.showBeams, toggle: () => win.showBeams = !win.showBeams }
                                 ]
                                 Button {
@@ -1987,6 +1992,43 @@ ApplicationWindow {
                                 bottomInset: 0
                                 onClicked: plan.setSheetArea(0, 0, 0, 0, sheetView.kind)
                             }
+                            // How much of the fixtures' models the sketch draws: less is quicker.
+                            Label {
+                                visible: sheetView.kind === "3d"
+                                height: 36
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Detail:")
+                                color: win.muted
+                                font.pixelSize: 12
+                            }
+                            Repeater {
+                                model: sheetView.kind === "3d" ? [
+                                    { text: qsTr("Full"), detail: 0, tip: qsTr("Everything: every triangle of the models, every tube of the truss") },
+                                    { text: qsTr("Simplified"), detail: 1, tip: qsTr("Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds") },
+                                    { text: qsTr("Very simplified"), detail: 2, tip: qsTr("Models on a 25 mm grid, truss chords only, drapes in broad folds") },
+                                    { text: qsTr("Rough"), detail: 3, tip: qsTr("Models on a 40 mm grid, truss as blocks, flat drapes: quickest") }
+                                ] : []
+                                Button {
+                                    required property var modelData
+                                    readonly property bool on: plan.sketchDetail === modelData.detail
+                                    objectName: "sketchDetail" + modelData.detail
+                                    text: modelData.text
+                                    checkable: true
+                                    checked: on
+                                    highlighted: on
+                                    flat: !on
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 12
+                                    implicitHeight: 36
+                                    topInset: 0
+                                    bottomInset: 0
+                                    Material.foreground: on ? theme.accentForeground : theme.foreground
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: modelData.tip
+                                    ToolTip.delay: 600
+                                    onClicked: { plan.sketchDetail = modelData.detail; checked = Qt.binding(() => on) }
+                                }
+                            }
                             Button {
                                 objectName: "sketchHouse"
                                 visible: sheetView.kind === "3d" && plan.revision >= 0 && plan.hasSketchCamera(sheetView.reportIndex)
@@ -2210,7 +2252,7 @@ ApplicationWindow {
         id: lastDialog
         objectName: "lastDialog"
         property string file
-        readonly property string name: file.replace(/^.*\//, "").replace(/\.rigplan$/, "")
+        readonly property string name: file.replace(/^.*\//, "").replace(/\.(lxcad|rigplan)$/, "")
         anchors.centerIn: Overlay.overlay
         modal: true
         title: qsTr("Open %1?").arg(name)
@@ -2230,7 +2272,7 @@ ApplicationWindow {
         }
     }
 
-    // Work left unsaved when Rig Plan last stopped (a crash, a power cut):
+    // Work left unsaved when LXCAD last stopped (a crash, a power cut):
     // brought back, thrown away, or kept for the next start. One at a time.
     readonly property var recoverable: backend.recovery.left.length > 0 ? backend.recovery.left[0] : null
     Timer {
@@ -2272,7 +2314,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 color: win.muted
                 text: win.recoverable
-                      ? qsTr("Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.", "", win.recoverable.fixtures)
+                      ? qsTr("LXCAD stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.", "", win.recoverable.fixtures)
                             .arg(win.recoverable.savedAt.toLocaleString(Qt.locale(), Locale.ShortFormat))
                       : ""
             }
@@ -2385,6 +2427,7 @@ ApplicationWindow {
                     { keys: "Tab", action: qsTr("Plot, 3D, preview or patch list") },
                     { keys: "3", action: qsTr("The rig in 3D") },
                     { keys: "B", action: qsTr("Show or hide the beams in 3D") },
+                    { keys: "K", action: qsTr("Sketch look in 3D: lines, fixtures as boxes") },
                     { keys: "F", action: qsTr("Fit the plan in the window") },
                     { keys: "/", action: qsTr("Search the library") },
                     { keys: "I", action: qsTr("Add .gdtf files") },

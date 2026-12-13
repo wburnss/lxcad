@@ -33,6 +33,13 @@ Mesh from3ds(const QByteArray &data, const QVector3D &size);
 
 // Read once, then kept; an empty mesh for a file it cannot read.
 const Mesh &load(const QString &path);
+
+// Fewer triangles, the same shape at a distance: the points within one cube
+// of `cell` (metres) on a grid become one, at their middle, and the
+// triangles that fold to a line or repeat another are left out.
+Mesh simplify(const Mesh &mesh, float cell);
+// load(path) simplified, kept too.
+const Mesh &loadSimplified(const QString &path, float cell);
 Mesh parse(const QByteArray &data);
 
 } // namespace Glb

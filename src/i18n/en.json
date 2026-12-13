@@ -174,7 +174,7 @@
   "Reading fixture types…": "Reading fixture types…",
   "Refresh": "Refresh",
   "Remember me on this computer": "Remember me on this computer",
-  "Rig Plan": "Rig Plan",
+  "LXCAD": "LXCAD",
   "Rotate 90°": "Rotate 90°",
   "Rotation": "Rotation",
   "Save": "Save",
@@ -210,7 +210,7 @@
   "The portal file picker failed: %1": "The portal file picker failed: %1",
   "The rig in 3D": "The rig in 3D",
   "The scene description is not valid XML: %1": "The scene description is not valid XML: %1",
-  "This is not a Rig Plan file": "This is not a Rig Plan file",
+  "This is not an LXCAD file": "This is not an LXCAD file",
   "Title": "Title",
   "Truss %1": "Truss %1",
   "Type": "Type",
@@ -437,9 +437,9 @@
   "Could not recover the plan: %1": "Could not recover the plan: %1",
   "Recent": "Recent",
   "Recover %1?": "Recover %1?",
-  "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.": {
-    "one": "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.",
-    "other": "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures."
+  "LXCAD stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.": {
+    "one": "LXCAD stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.",
+    "other": "LXCAD stopped before these changes were saved. The copy is from %1 and has %Ln fixtures."
   },
   "Saving it again writes over %1.": "Saving it again writes over %1.",
   "%1 · %2 m, not a standard length": "%1 · %2 m, not a standard length",
@@ -536,5 +536,59 @@
   "The plan you last worked on: %1": "The plan you last worked on: %1",
   "Drag the title block's inner edge to make it smaller or bigger; double-click it for its usual size": "Drag the title block's inner edge to make it smaller or bigger; double-click it for its usual size",
   "Drag to move the drawing in its frame · double click or Esc to stop": "Drag to move the drawing in its frame · double click or Esc to stop",
-  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole"
+  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole",
+  "Drag to resize the layers, double-click to fit": "Drag to resize the layers, double-click to fit",
+  "%1 MB": "%1 MB",
+  "%1 kB": "%1 kB",
+  "%Ln ticked · %1": {
+    "one": "%Ln ticked · %1",
+    "other": "%Ln ticked · %1"
+  },
+  "Tick all %Ln matches not in the library": {
+    "one": "Tick the match not in the library",
+    "other": "Tick all %Ln matches not in the library"
+  },
+  "Downloading %1 of %2…": "Downloading %1 of %2…",
+  "Stop": "Stop",
+  "Download %Ln": {
+    "one": "Download %Ln",
+    "other": "Download %Ln"
+  },
+  "Saved in %1": "Saved in %1",
+  "%Ln fixture types downloaded": {
+    "one": "%Ln fixture type downloaded",
+    "other": "%Ln fixture types downloaded"
+  },
+  "%Ln failed: still ticked": {
+    "one": "%Ln failed: still ticked",
+    "other": "%Ln failed: still ticked"
+  },
+  "%Ln left, still ticked": {
+    "one": "%Ln left, still ticked",
+    "other": "%Ln left, still ticked"
+  },
+  "Search a maker to tick all its fixture types at once": "Search a maker to tick all its fixture types at once",
+  "Library folder: %1": "Library folder: %1",
+  "Library folder…": "Library folder…",
+  "Library folder": "Library folder",
+  "Open the library folder": "Open the library folder",
+  "Back to the standard folder": "Back to the standard folder",
+  "Library in %1": "Library in %1",
+  "Choose": "Choose",
+  "%1 can't be written to": "%1 can't be written to",
+  "Library in %1 · %Ln fixture types copied there": {
+    "one": "Library in %1 · %Ln fixture type copied there",
+    "other": "Library in %1 · %Ln fixture types copied there"
+  },
+  "Sketch": "Sketch",
+  "Sketch look in 3D: lines, fixtures as boxes": "Sketch look in 3D: lines, fixtures as boxes",
+  "Detail:": "Detail:",
+  "Full": "Full",
+  "Simplified": "Simplified",
+  "Rough": "Rough",
+  "Very simplified": "Very simplified",
+  "Everything: every triangle of the models, every tube of the truss": "Everything: every triangle of the models, every tube of the truss",
+  "Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds": "Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds",
+  "Models on a 25 mm grid, truss chords only, drapes in broad folds": "Models on a 25 mm grid, truss chords only, drapes in broad folds",
+  "Models on a 40 mm grid, truss as blocks, flat drapes: quickest": "Models on a 40 mm grid, truss as blocks, flat drapes: quickest"
 }

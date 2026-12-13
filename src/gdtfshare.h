@@ -32,6 +32,14 @@ class GdtfShare : public QObject {
     // Newer revisions of the library's types: [{ fileName, label, from, to, rid, byManufacturer }].
     Q_PROPERTY(QVariantList updates READ updates NOTIFY updatesChanged)
     Q_PROPERTY(bool updating READ updating NOTIFY updatesChanged)
+    // Ticked entries (by rid) waiting to be downloaded together, and their total size in bytes.
+    Q_PROPERTY(int checkedCount READ checkedCount NOTIFY resultsChanged)
+    Q_PROPERTY(double checkedSize READ checkedSize NOTIFY resultsChanged)
+    // How many of the matches could be ticked: those not in the library yet.
+    Q_PROPERTY(int checkableMatches READ checkableMatches NOTIFY resultsChanged)
+    // A batch on its way: how many in all and how many are done.
+    Q_PROPERTY(int queueTotal READ queueTotal NOTIFY queueChanged)
+    Q_PROPERTY(int queueDone READ queueDone NOTIFY queueChanged)
 
 public:
     explicit GdtfShare(Library *library, QObject *parent = nullptr);
@@ -48,6 +56,11 @@ public:
     int total() const { return int(m_list.size()); }
     int matches() const { return m_matches; }
     QString downloading() const { return m_downloading; }
+    int checkedCount() const { return int(m_checked.size()); }
+    double checkedSize() const;
+    int checkableMatches() const;
+    int queueTotal() const { return m_queueTotal; }
+    int queueDone() const { return m_queueDone; }
 
     // Looks for a saved login and signs in with it; shows the cached list
     // meanwhile.
@@ -56,6 +69,13 @@ public:
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void download(int rid);
+    Q_INVOKABLE void setChecked(int rid, bool checked);
+    // Ticks every match of the search not in the library yet, shown or not; false clears every tick.
+    Q_INVOKABLE void checkAll(bool checked);
+    // Downloads the ticked entries one after the other.
+    Q_INVOKABLE void downloadChecked();
+    // Stops a batch after the file on its way.
+    Q_INVOKABLE void cancelDownloads();
     // Works out `updates` from the list and the library.
     Q_INVOKABLE void checkUpdates();
     // Downloads each update and retires the revisions it replaces.
@@ -71,6 +91,7 @@ signals:
     void resultsChanged();
     void downloaded(const QString &fileName);
     void updatesChanged();
+    void queueChanged();
     // Every update is in; `replaced` maps each retired file to its new one.
     void libraryUpdated(const QVariantMap &replaced);
 
@@ -86,6 +107,15 @@ private:
     // Downloads one entry into the library, then calls `done` with its file name (empty on failure).
     void fetch(int rid, std::function<void(const QString &)> done);
     void nextUpdate();
+    void nextDownload();
+    bool inLibrary(int rid) const;
+    QJsonObject entry(int rid) const;
+    QList<int> m_matchedRids; // every match of the search, latest revision of each fixture
+    QSet<int> m_checked;
+    QList<int> m_downloadQueue;
+    int m_queueTotal = 0;
+    int m_queueDone = 0;
+    int m_queueFailed = 0;
     QVariantList m_updates;
     QList<QVariantMap> m_updateQueue;
     QVariantMap m_replacedNow;

@@ -24,6 +24,7 @@
 
 namespace {
 const QString kApi = QStringLiteral("https://gdtf-share.com/apis/public/");
+// Named before the app was renamed LXCAD; kept so a saved login still works.
 const QString kKeyringService = QStringLiteral("rigplan-gdtf-share");
 // How long a downloaded list stays fresh: the API asks for about two hours.
 constexpr qint64 kListLifetime = 2 * 60 * 60;
@@ -60,7 +61,7 @@ void GdtfShare::endBusy() {
 }
 
 QString GdtfShare::cachePath() const {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/rigplan");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/lxcad");
 }
 
 void GdtfShare::loadCache() {
@@ -143,7 +144,7 @@ void GdtfShare::post(const QString &user, const QString &password, bool remember
         m_retried = false;
         setStatus(QString());
         if (remember) {
-            Keyring::store(this, kKeyringService, QStringLiteral("Rig Plan: GDTF Share"), user, password, [this](bool ok) {
+            Keyring::store(this, kKeyringService, QStringLiteral("LXCAD: GDTF Share"), user, password, [this](bool ok) {
                 if (ok) {
                     m_hasSavedLogin = true;
                     emit stateChanged();
@@ -255,6 +256,9 @@ void GdtfShare::filter() {
         return a.value(QStringLiteral("fixture")).toString().compare(b.value(QStringLiteral("fixture")).toString(), Qt::CaseInsensitive) < 0;
     });
     m_matches = int(sorted.size());
+    m_matchedRids.clear();
+    for (const QJsonObject &o : std::as_const(sorted))
+        m_matchedRids.append(o.value(QStringLiteral("rid")).toVariant().toInt());
     m_results.clear();
     for (const QJsonObject &o : std::as_const(sorted)) {
         if (m_results.size() >= kShown)
@@ -264,7 +268,6 @@ void GdtfShare::filter() {
             modes.append(QStringLiteral("%1 (%2)").arg(m.toObject().value(QStringLiteral("name")).toString())
                              .arg(m.toObject().value(QStringLiteral("dmxfootprint")).toInt()));
         const int rid = o.value(QStringLiteral("rid")).toVariant().toInt();
-        const QString downloaded = m_downloads.value(rid);
         m_results.append(QVariantMap{
             {QStringLiteral("rid"), rid},
             {QStringLiteral("manufacturer"), o.value(QStringLiteral("manufacturer")).toString()},
@@ -274,10 +277,125 @@ void GdtfShare::filter() {
             {QStringLiteral("byManufacturer"), o.value(QStringLiteral("uploader")).toString().startsWith(QLatin1String("Manuf"))},
             {QStringLiteral("rating"), o.value(QStringLiteral("rating")).toVariant().toDouble()},
             {QStringLiteral("modes"), modes.join(QStringLiteral(", "))},
-            {QStringLiteral("inLibrary"), !downloaded.isEmpty() && m_library && m_library->type(downloaded)},
+            {QStringLiteral("inLibrary"), inLibrary(rid)},
+            {QStringLiteral("checked"), m_checked.contains(rid)},
+            {QStringLiteral("size"), o.value(QStringLiteral("filesize")).toVariant().toDouble()},
         });
     }
     emit resultsChanged();
+}
+
+bool GdtfShare::inLibrary(int rid) const {
+    const QString name = m_downloads.value(rid);
+    return !name.isEmpty() && m_library && m_library->type(name);
+}
+
+QJsonObject GdtfShare::entry(int rid) const {
+    for (const QJsonValue &v : std::as_const(m_list))
+        if (v.toObject().value(QStringLiteral("rid")).toVariant().toInt() == rid)
+            return v.toObject();
+    return {};
+}
+
+double GdtfShare::checkedSize() const {
+    double size = 0;
+    for (const QJsonValue &v : std::as_const(m_list)) {
+        const QJsonObject o = v.toObject();
+        if (m_checked.contains(o.value(QStringLiteral("rid")).toVariant().toInt()))
+            size += o.value(QStringLiteral("filesize")).toVariant().toDouble();
+    }
+    return size;
+}
+
+int GdtfShare::checkableMatches() const {
+    return int(std::count_if(m_matchedRids.cbegin(), m_matchedRids.cend(), [this](int rid) { return !inLibrary(rid); }));
+}
+
+void GdtfShare::setChecked(int rid, bool checked) {
+    if (checked == m_checked.contains(rid) || (checked && inLibrary(rid)))
+        return;
+    if (checked)
+        m_checked.insert(rid);
+    else
+        m_checked.remove(rid);
+    filter();
+}
+
+void GdtfShare::checkAll(bool checked) {
+    if (!checked)
+        m_checked.clear();
+    else
+        for (int rid : std::as_const(m_matchedRids))
+            if (!inLibrary(rid))
+                m_checked.insert(rid);
+    filter();
+}
+
+void GdtfShare::downloadChecked() {
+    if (m_queueTotal > 0 || m_checked.isEmpty())
+        return;
+    if (!m_signedIn) {
+        setStatus(tr("Sign in to download"));
+        return;
+    }
+    // In the list's order: maker, then fixture.
+    QList<int> queue;
+    for (int rid : std::as_const(m_matchedRids))
+        if (m_checked.contains(rid))
+            queue.append(rid);
+    for (int rid : std::as_const(m_checked))
+        if (!queue.contains(rid))
+            queue.append(rid);
+    m_downloadQueue = queue;
+    m_queueTotal = int(queue.size());
+    m_queueDone = 0;
+    m_queueFailed = 0;
+    emit queueChanged();
+    nextDownload();
+}
+
+void GdtfShare::cancelDownloads() {
+    if (m_downloadQueue.size() > 1)
+        m_downloadQueue = {m_downloadQueue.first()};
+}
+
+void GdtfShare::nextDownload() {
+    if (m_downloadQueue.isEmpty()) {
+        const int done = m_queueDone - m_queueFailed;
+        const int failed = m_queueFailed;
+        const int skipped = m_queueTotal - m_queueDone;
+        m_queueTotal = m_queueDone = m_queueFailed = 0;
+        emit queueChanged();
+        QString message = tr("%Ln fixture types downloaded", "", done);
+        if (failed > 0)
+            message += QStringLiteral(" · ") + tr("%Ln failed: still ticked", "", failed);
+        if (skipped > 0)
+            message += QStringLiteral(" · ") + tr("%Ln left, still ticked", "", skipped);
+        setStatus(message, failed > 0);
+        filter();
+        return;
+    }
+    const int rid = m_downloadQueue.first();
+    if (inLibrary(rid)) {
+        m_downloadQueue.removeFirst();
+        m_checked.remove(rid);
+        ++m_queueDone;
+        emit queueChanged();
+        nextDownload();
+        return;
+    }
+    fetch(rid, [this, rid](const QString &name) {
+        if (!m_downloadQueue.isEmpty())
+            m_downloadQueue.removeFirst();
+        ++m_queueDone;
+        if (name.isEmpty())
+            ++m_queueFailed;
+        else
+            m_checked.remove(rid);
+        emit queueChanged();
+        // The next one after the event loop has had a turn.
+        QMetaObject::invokeMethod(this, &GdtfShare::nextDownload, Qt::QueuedConnection);
+    });
 }
 
 void GdtfShare::download(int rid) {
@@ -293,10 +411,7 @@ void GdtfShare::fetch(int rid, std::function<void(const QString &)> done) {
         done(QString());
         return;
     }
-    QJsonObject entry;
-    for (const QJsonValue &v : std::as_const(m_list))
-        if (v.toObject().value(QStringLiteral("rid")).toVariant().toInt() == rid)
-            entry = v.toObject();
+    const QJsonObject entry = this->entry(rid);
     QUrl url(kApi + QStringLiteral("downloadFile.php"));
     url.setQuery(QUrlQuery{{QStringLiteral("rid"), QString::number(rid)}});
     beginBusy();

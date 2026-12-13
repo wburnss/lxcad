@@ -48,3 +48,12 @@ void DialogFilePicker::save(const QString &purpose, const QString &title, const 
             emit saved(purpose, url);
     });
 }
+
+void DialogFilePicker::openFolder(const QString &purpose, const QString &title, const QString &startFolder) {
+    QTimer::singleShot(0, this, [this, purpose, title, startFolder] {
+        const QUrl url = QFileDialog::getExistingDirectoryUrl(
+            nullptr, title, QUrl::fromLocalFile(QDir(startFolder).exists() ? startFolder : documents()));
+        if (!url.isEmpty())
+            emit opened(purpose, {url});
+    });
+}

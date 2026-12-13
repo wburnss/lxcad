@@ -14,6 +14,9 @@ Popup {
     focus: true
     padding: 20
     readonly property var share: backend.share
+    function formatSize(bytes) {
+        return bytes >= 1e6 ? qsTr("%1 MB").arg(Math.round(bytes / 1e5) / 10) : qsTr("%1 kB").arg(Math.max(1, Math.round(bytes / 1e3)))
+    }
     background: Rectangle {
         color: theme.background
         border.color: win.line
@@ -144,7 +147,7 @@ Popup {
                 }
                 Button {
                     text: dialog.share.updating ? qsTr("Updating…") : qsTr("Update")
-                    enabled: dialog.share.signedIn && !dialog.share.updating
+                    enabled: dialog.share.signedIn && !dialog.share.updating && dialog.share.queueTotal === 0
                     highlighted: true
                     focusPolicy: Qt.NoFocus
                     Material.roundedScale: theme.radius
@@ -177,6 +180,63 @@ Popup {
                             dialog.share.download(results.currentItem.modelData.rid)
         }
 
+        // Ticked fixture types, downloaded together.
+        RowLayout {
+            objectName: "shareBatch"
+            Layout.fillWidth: true
+            visible: dialog.share.total > 0
+            spacing: 8
+            CheckBox {
+                id: allBox
+                objectName: "shareCheckAll"
+                // The whole of GDTF Share is some 15 GB: ticking all needs a search first.
+                readonly property bool searched: dialog.share.query.trim() !== ""
+                enabled: dialog.share.queueTotal === 0 && ((searched && dialog.share.checkableMatches > 0) || dialog.share.checkedCount > 0)
+                checkState: dialog.share.checkedCount === 0 ? Qt.Unchecked
+                          : dialog.share.checkedCount >= dialog.share.checkableMatches ? Qt.Checked : Qt.PartiallyChecked
+                nextCheckState: function() { return checkState === Qt.Unchecked ? Qt.Checked : Qt.Unchecked }
+                text: dialog.share.checkedCount > 0
+                      ? qsTr("%Ln ticked · %1", "", dialog.share.checkedCount).arg(dialog.formatSize(dialog.share.checkedSize))
+                      : searched ? qsTr("Tick all %Ln matches not in the library", "", dialog.share.checkableMatches)
+                      : qsTr("Search a maker to tick all its fixture types at once")
+                focusPolicy: Qt.NoFocus
+                onClicked: dialog.share.checkAll(checkState === Qt.Checked)
+            }
+            Item { Layout.fillWidth: true }
+            Label {
+                visible: dialog.share.queueTotal > 0
+                text: qsTr("Downloading %1 of %2…").arg(Math.min(dialog.share.queueDone + 1, dialog.share.queueTotal)).arg(dialog.share.queueTotal)
+                color: win.muted
+            }
+            ProgressBar {
+                visible: dialog.share.queueTotal > 0
+                Layout.preferredWidth: 120
+                from: 0
+                to: Math.max(1, dialog.share.queueTotal)
+                value: dialog.share.queueDone
+            }
+            Button {
+                visible: dialog.share.queueTotal > 0
+                text: qsTr("Stop")
+                flat: true
+                Material.roundedScale: theme.radius
+                focusPolicy: Qt.NoFocus
+                onClicked: dialog.share.cancelDownloads()
+            }
+            Button {
+                id: batchButton
+                objectName: "shareDownloadChecked"
+                visible: dialog.share.queueTotal === 0 && dialog.share.checkedCount > 0
+                enabled: dialog.share.signedIn && dialog.share.downloading === "" && !dialog.share.updating
+                text: qsTr("Download %Ln", "", dialog.share.checkedCount)
+                highlighted: true
+                Material.roundedScale: theme.radius
+                Material.foreground: theme.accentForeground
+                focusPolicy: Qt.NoFocus
+                onClicked: dialog.share.downloadChecked()
+            }
+        }
+
         ListView {
             id: results
             objectName: "shareResults"
@@ -197,9 +257,16 @@ Popup {
                 TapHandler { onTapped: results.currentIndex = item.index }
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: 2
                     anchors.rightMargin: 10
-                    spacing: 10
+                    spacing: 4
+                    CheckBox {
+                        objectName: "shareCheck"
+                        checked: item.modelData.checked || item.modelData.inLibrary
+                        enabled: !item.modelData.inLibrary && dialog.share.queueTotal === 0
+                        focusPolicy: Qt.NoFocus
+                        onClicked: dialog.share.setChecked(item.modelData.rid, checked)
+                    }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
@@ -232,7 +299,7 @@ Popup {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: item.modelData.revision
+                            text: item.modelData.size > 0 ? item.modelData.revision + " · " + dialog.formatSize(item.modelData.size) : item.modelData.revision
                             elide: Text.ElideRight
                             font.pixelSize: 11
                             color: win.muted
@@ -247,7 +314,7 @@ Popup {
                     }
                     Button {
                         text: item.modelData.inLibrary ? qsTr("In the library") : qsTr("Download")
-                        enabled: !item.modelData.inLibrary && dialog.share.signedIn && dialog.share.downloading === ""
+                        enabled: !item.modelData.inLibrary && dialog.share.signedIn && dialog.share.downloading === "" && dialog.share.queueTotal === 0
                         flat: true
                         Material.roundedScale: theme.radius
                         focusPolicy: Qt.NoFocus
@@ -271,7 +338,19 @@ Popup {
                 color: win.muted
                 font.pixelSize: 11
             }
-            Item { Layout.fillWidth: true }
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                text: qsTr("Saved in %1").arg(backend.library.folder)
+                elide: Text.ElideMiddle
+                color: win.muted
+                font.pixelSize: 11
+            }
+            Label {
+                text: "·"
+                color: win.muted
+                font.pixelSize: 11
+            }
             Label {
                 text: qsTr("Powered by GDTF")
                 color: win.muted

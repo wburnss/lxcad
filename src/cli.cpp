@@ -27,11 +27,11 @@ QTextStream &err() {
 
 const char *kUsage =
     "Usage:\n"
-    "  rigplan [file]                         open the window, with a .rigplan, .mvr or .gdtf\n"
-    "  rigplan info <file.gdtf>... [--json]   what a fixture type holds: modes, footprints, size\n"
-    "  rigplan convert <in> <out>             .rigplan or .mvr in; .rigplan, .mvr, .pdf or .csv out\n"
-    "  rigplan update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
-    "  rigplan --help | --version\n";
+    "  lxcad [file]                         open the window, with a .lxcad, .mvr or .gdtf\n"
+    "  lxcad info <file.gdtf>... [--json]   what a fixture type holds: modes, footprints, size\n"
+    "  lxcad convert <in> <out>             .lxcad or .mvr in; .lxcad, .mvr, .pdf or .csv out\n"
+    "  lxcad update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
+    "  lxcad --help | --version\n";
 
 int info(const QStringList &files, bool json) {
     QJsonArray all;
@@ -88,7 +88,7 @@ int convert(const QString &in, const QString &target) {
     if (suffix == QLatin1String("mvr")) ok = plan.exportMvr(target);
     else if (suffix == QLatin1String("pdf")) ok = plan.exportPdf(target);
     else if (suffix == QLatin1String("csv")) ok = plan.exportCsv(target);
-    else if (suffix == QLatin1String("rigplan")) ok = plan.save(target);
+    else if (suffix == QLatin1String("lxcad") || suffix == QLatin1String("rigplan")) ok = plan.save(target);
     else failure = QStringLiteral("Unknown output type: .%1").arg(suffix);
     if (!ok) {
         err() << failure << "\n";
@@ -169,7 +169,7 @@ bool isCommand(const QStringList &args) {
 int run(const QStringList &args) {
     const QString command = args.value(1);
     if (command == QLatin1String("--version")) {
-        out() << "rigplan " << QCoreApplication::applicationVersion() << "\n";
+        out() << "lxcad " << QCoreApplication::applicationVersion() << "\n";
         return 0;
     }
     if (command == QLatin1String("info")) {

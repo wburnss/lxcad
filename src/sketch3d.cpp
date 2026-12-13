@@ -15,6 +15,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <cmath>
 #include <thread>
@@ -193,7 +194,7 @@ QByteArray Plan::sketchGeometryKey() const {
     QJsonObject from = toJson();
     for (const QString &key : from.keys())
         if (key != QLatin1String("fixtures") && key != QLatin1String("pipes") && key != QLatin1String("tapes")
-            && key != QLatin1String("layers"))
+            && key != QLatin1String("layers") && key != QLatin1String("sketchDetail"))
             from.remove(key);
     for (const char *list : {"fixtures", "pipes", "tapes"}) {
         QJsonArray kept;
@@ -371,12 +372,34 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                 for (int i = 0; i < type->parts.size(); ++i) {
                     const GdtfPart &part = type->parts[i];
                     const QUrl url = models.value(i).toMap().value(QStringLiteral("model")).toUrl();
-                    const Glb::Mesh &mesh = url.isLocalFile() ? Glb::load(url.toLocalFile()) : Glb::Mesh();
+                    static const Glb::Mesh none;
+                    const QString modelPath = url.isLocalFile() ? url.toLocalFile() : QString();
+                    const Glb::Mesh &full = modelPath.isEmpty() ? none : Glb::load(modelPath);
+                    // glTF is in metres, but some makers' models are in millimetres
+                    // (Ayrton's Zonda 9 FX: 685 m wide): far bigger than the part's
+                    // size in the description, it is read as millimetres.
+                    float unit = 1;
+                    if (!full.isEmpty() && !part.size.isNull()) {
+                        QVector3D lo = full.points.first(), hi = lo;
+                        for (const QVector3D &g : full.points) {
+                            lo = QVector3D(std::min(lo.x(), g.x()), std::min(lo.y(), g.y()), std::min(lo.z(), g.z()));
+                            hi = QVector3D(std::max(hi.x(), g.x()), std::max(hi.y(), g.y()), std::max(hi.z(), g.z()));
+                        }
+                        const QVector3D extent = hi - lo;
+                        const float model = std::max({extent.x(), extent.y(), extent.z()});
+                        const float given = std::max({part.size.x(), part.size.y(), part.size.z()});
+                        if (model > 50 * given)
+                            unit = 0.001f;
+                    }
+                    // Simplified on a grid of 15, 25 or 40 mm, in the model's own units.
+                    static constexpr float kCells[] = {0, 0.015f, 0.025f, 0.04f};
+                    const float cell = kCells[std::clamp(m_sketchDetail, 0, 3)];
+                    const Glb::Mesh &mesh = cell > 0 && !full.isEmpty() ? Glb::loadSimplified(modelPath, cell / unit) : full;
                     if (!mesh.isEmpty()) {
                         QList<QVector3D> points;
                         points.reserve(mesh.points.size());
                         for (const QVector3D &g : mesh.points)
-                            points.append(world(part.world.map(QVector3D(g.x(), -g.z(), g.y()))));
+                            points.append(world(part.world.map(QVector3D(g.x(), -g.z(), g.y()) * unit)));
                         // Its triangles, and its edges: each with the triangles on either side.
                         QHash<QPair<int, int>, QList<int>> edges;
                         QHash<QPair<qint64, qint64>, int> ids;
@@ -445,7 +468,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             const QVector3D start = p.a3() + QVector3D(0, 0, float(half));
             // A stand's round base: a steel disc on the floor.
             if (const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr) {
-                const int n = 32;
+                const int n = (std::array<int, 4>{32, 16, 8, 6})[size_t(std::clamp(m_sketchDetail, 0, 3))];
                 const double r = base->diameter / 2, z1 = p.height, z0 = p.height - base->thickness;
                 const QVector3D middle(float(p.a.x()), float(p.a.y()), float((z0 + z1) / 2));
                 QList<QVector3D> top, bottom;
@@ -482,7 +505,22 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                     all.append({a, b});
                     return;
                 }
+                if (m_sketchDetail >= 3) {
+                    // Rough: the truss as one block, its section along the run.
+                    const double w = truss->width / 2;
+                    box([&](double x, double y, double z) {
+                        return at(QVector3D(float((x + 1) / 2 * length), float(y * w), float((z + 1) / 2 * truss->height)));
+                    }, fill);
+                    all.append({at(QVector3D(0, 0, 0)), at(QVector3D(float(length), 0, float(truss->height)))});
+                    return;
+                }
+                int brace = 0;
                 for (const TrussModel::Bar &bar : truss->mitred(length, parts, plate, clipAt, clipSlope)) {
+                    // Simplified: the chords (along the run) and one brace in two, or the chords only.
+                    const QVector3D span = bar.b - bar.a;
+                    const bool chord = std::abs(span.x()) > 0.95f * span.length();
+                    if (!chord && (m_sketchDetail >= 2 || (m_sketchDetail == 1 && brace++ % 2)))
+                        continue;
                     // Long tubes in pieces, so each is put in its right place far to near.
                     const QVector3D a = at(bar.a), b = at(bar.b);
                     const int pieces = std::max(1, int((b - a).length() / 400));
@@ -531,7 +569,9 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                 if (width < 1)
                     continue;
                 const QVector3D along = (b - a) / float(width), out(-along.y(), along.x(), 0);
-                const int strips = std::max(2, int(std::ceil(width / DrapeGeometry::kFold * 8)));
+                // Fewer strips a fold as the sketch is simpler; rough, flat.
+                const int perFold = (std::array<int, 4>{8, 4, 2, 0})[size_t(std::clamp(m_sketchDetail, 0, 3))];
+                const int strips = perFold ? std::max(2, int(std::ceil(width / DrapeGeometry::kFold * perFold))) : 1;
                 auto at = [&](int i, float z) {
                     const double x = width * i / strips;
                     return a + along * float(x) + out * float(DrapeGeometry::swing(x)) + QVector3D(0, 0, z);
@@ -730,6 +770,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         reach[size_t(i)] = shape.boundingRect().adjusted(-pen, -pen, pen, pen);
     });
     // Far to near, each piece over what is behind it.
+    const bool pixels = target && !target->isNull();
     auto paintAll = [&](QPainter &painter, double fromY = -1e18, double toY = 1e18) {
     painter.save();
     painter.setClipRect(area);
@@ -746,6 +787,16 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             continue;
         }
         if (prim.facet || prim.tile) {
+            if (pixels) {
+                // In pixels, filled without smoothing: two side by side leave no
+                // seam, and the black edges over them are smoothed anyway.
+                painter.setRenderHint(QPainter::Antialiasing, false);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(prim.fill);
+                painter.drawPolygon(shape);
+                painter.setRenderHint(QPainter::Antialiasing, true);
+                continue;
+            }
             // Its own color round it too, so no seam shows between two.
             painter.setPen(QPen(prim.fill, (prim.tile ? 0.15 : 0.05) * dpmm, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.setBrush(prim.fill);

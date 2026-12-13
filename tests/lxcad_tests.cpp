@@ -257,6 +257,11 @@ public:
         if (!nextSave.isEmpty())
             emit saved(purpose, QUrl::fromLocalFile(nextSave));
     }
+    void openFolder(const QString &purpose, const QString &, const QString &) override {
+        asked << purpose;
+        if (!nextOpen.isEmpty())
+            emit opened(purpose, nextOpen);
+    }
 };
 
 // A library holding the probe type, read synchronously.
@@ -269,7 +274,7 @@ struct Fixture_ {
 
 } // namespace
 
-class RigPlanTests : public QObject {
+class LxcadTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -402,6 +407,43 @@ private slots:
         f.plan.addFixture("Acme@Probe@1.gdtf", "", -4000, 1000);
         QVERIFY(f.plan.fixtures().last().pipe.isEmpty());
         QCOMPARE(f.plan.fixtures().last().z, 0.0);
+    }
+
+    void opensPlansFromBeforeTheRename() {
+        Fixture_ f;
+        f.plan.addPipe(-2000, 3000, 2000, 3000, 6000, "LX1");
+        QJsonObject json = f.plan.toJson();
+        QCOMPARE(json.value("format").toString(), QString("lxcad"));
+        json.insert("format", "rigplan"); // as Rig Plan saved it
+        Plan old(&f.library);
+        QVERIFY(old.fromJson(json));
+        QCOMPARE(old.pipeCount(), 1);
+        json.insert("format", "something else");
+        QVERIFY(!old.fromJson(json));
+    }
+
+    void sketchDetailSimplifiesModels() {
+        // A 1 m square in two triangles, with a sliver 5 mm off one corner: on
+        // a 15 mm grid the sliver's points join the corner's and it goes.
+        Glb::Mesh mesh;
+        mesh.points = {QVector3D(0, 0, 0), QVector3D(1, 0, 0), QVector3D(1, 1, 0), QVector3D(0, 1, 0),
+                       QVector3D(0.005f, 0.003f, 0), QVector3D(0.003f, 0.005f, 0)};
+        mesh.triangles = {0, 1, 2, 0, 2, 3, 0, 4, 5};
+        QCOMPARE(Glb::simplify(mesh, 0).triangles.size(), 9);
+        const Glb::Mesh simple = Glb::simplify(mesh, 0.015f);
+        QCOMPARE(simple.triangles.size(), 6);
+        QCOMPARE(simple.points.size(), 4);
+        // The level is the plan's, kept through a save, one undo step.
+        Fixture_ f;
+        QCOMPARE(f.plan.sketchDetail(), 0);
+        f.plan.setSketchDetail(2);
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.sketchDetail(), 2);
+        f.plan.setSketchDetail(9);
+        QCOMPARE(f.plan.sketchDetail(), 3);
+        f.plan.undo();
+        QCOMPARE(f.plan.sketchDetail(), 2);
     }
 
     void titleBlockGoesOnThePlan() {
@@ -828,7 +870,7 @@ private slots:
         f.plan.setSelected("color", "not a color");
         QCOMPARE(f.plan.selectionInfo().value("color").toString(), QString());
         f.plan.setSelected("color", "#0090ff");
-        const QString path = f.dir.path() + "/show.rigplan";
+        const QString path = f.dir.path() + "/show.lxcad";
         QVERIFY(f.plan.save(path));
         QVERIFY(!f.plan.dirty());
 
@@ -845,7 +887,7 @@ private slots:
         QVERIFY(!other.dirty());
 
         QSignalSpy failed(&other, &Plan::failed);
-        QVERIFY(!other.load(f.dir.path() + "/missing.rigplan"));
+        QVERIFY(!other.load(f.dir.path() + "/missing.lxcad"));
         QCOMPARE(failed.count(), 1);
     }
 
@@ -915,7 +957,7 @@ private slots:
         f.plan.renameLayer(spots, "Spots");
         f.plan.moveLayer(spots, -1);
         QCOMPARE(f.plan.layerList().at(0).name, QString("Spots"));
-        const QString path = f.dir.path() + "/layers.rigplan";
+        const QString path = f.dir.path() + "/layers.lxcad";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -1031,7 +1073,7 @@ private slots:
         QCOMPARE(f.plan.tapeCount(), 2);
         QCOMPARE(f.plan.tapes().at(1).a, QPointF(-5000, 3000));
         // Saved, printed, and hidden with its layer.
-        const QString path = f.dir.path() + "/tape.rigplan";
+        const QString path = f.dir.path() + "/tape.lxcad";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -1109,7 +1151,7 @@ private slots:
         f.plan.setSelected("truss", "asd-sz290");
 
         // Saved, printed, and back from MVR with its series and trim.
-        const QString path = f.dir.path() + "/truss.rigplan";
+        const QString path = f.dir.path() + "/truss.lxcad";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -1159,7 +1201,7 @@ private slots:
         QCOMPARE(f.plan.trussSnap(3600, 0, "asd-sx290", 1000, 0, 300).value("pipe").toString(), QString());
         QCOMPARE(f.plan.trussSnap(3600, 2000, "asd-sz290", 1000, 0, 300).value("pipe").toString(), QString());
         // Kept when saved and undone a section at a time.
-        const QString path = f.dir.path() + "/laid.rigplan";
+        const QString path = f.dir.path() + "/laid.lxcad";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -1225,7 +1267,7 @@ private slots:
         QVERIFY(f.plan.selectionInfo().value("trussParts").toString().contains("90"));
         QCOMPARE(f.plan.pipeAt(1, 0).value("legs").toList().size(), 2);
         // Saved, printed, and back from MVR as the same corner.
-        const QString path = f.dir.path() + "/corner.rigplan";
+        const QString path = f.dir.path() + "/corner.lxcad";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -2725,8 +2767,8 @@ private slots:
         const QStringList entries = Zip::list(path);
         // Each named for what it is and a mark of its shape: a desk that keeps the models of
         // a scene it read by their names takes a changed shape as a new one.
-        QVERIFY(!entries.filter(QRegularExpression("^rigplan_box_6000x2000x600_stage_[0-9a-f]{8}\\.glb$")).isEmpty());
-        QVERIFY(!entries.filter(QRegularExpression("^rigplan_drape_10000x7000_[0-9a-f]{8}\\.glb$")).isEmpty());
+        QVERIFY(!entries.filter(QRegularExpression("^lxcad_box_6000x2000x600_stage_[0-9a-f]{8}\\.glb$")).isEmpty());
+        QVERIFY(!entries.filter(QRegularExpression("^lxcad_drape_10000x7000_[0-9a-f]{8}\\.glb$")).isEmpty());
         // The truss as built: many more triangles than a box's twelve, inside its outline.
         const Glb::Mesh truss = Glb::parse(Zip::read(path, entries.filter(QRegularExpression("^asd-sz290_8000mm_")).value(0)));
         QVERIFY(truss.triangles.size() / 3 > 500);
@@ -2826,7 +2868,7 @@ private slots:
             QCOMPARE(object.count("<Geometry3D "), 1);
             QVERIFY(object.contains(QRegularExpression("_corner90x2_hub_[0-9a-f]{8}\\.glb\"/>")));
         }
-        QVERIFY(std::any_of(Zip::list(path).cbegin(), Zip::list(path).cend(), [](const QString &n) { return n.startsWith("rigplan_base_"); }));
+        QVERIFY(std::any_of(Zip::list(path).cbegin(), Zip::list(path).cend(), [](const QString &n) { return n.startsWith("lxcad_base_"); }));
         Plan plan(&f.library);
         QVERIFY(plan.importMvr(path));
         QCOMPARE(plan.pipeCount(), f.plan.pipeCount());
@@ -2878,6 +2920,68 @@ private slots:
         QCOMPARE(share.matches(), 0);
     }
 
+    void shareTicksEveryMatchForOneBatch() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        GdtfShare share(&library);
+        auto entry = [](int rid, const char *maker, const char *fixture, qint64 modified, double size) {
+            return QJsonObject{{"rid", rid}, {"manufacturer", maker}, {"fixture", fixture}, {"revision", "r"},
+                               {"lastModified", modified}, {"uploader", "Manuf."}, {"uuid", QString(fixture) + "-uuid"},
+                               {"filesize", size}, {"modes", QJsonArray{}}};
+        };
+        share.setList({entry(1, "Acme", "Spot", 100, 1000), entry(2, "Acme", "Spot", 200, 3000),
+                       entry(3, "Acme", "Wash", 150, 5000), entry(4, "Other", "Beam", 150, 7000)});
+        share.setQuery("acme");
+        QCOMPARE(share.checkableMatches(), 2);
+        // Every match, latest revisions only; the other maker stays out.
+        share.checkAll(true);
+        QCOMPARE(share.checkedCount(), 2);
+        QCOMPARE(share.checkedSize(), 8000.0);
+        QVERIFY(share.results().first().toMap().value("checked").toBool());
+        // A tick stays when the search moves on.
+        share.setQuery("beam");
+        share.setChecked(4, true);
+        QCOMPARE(share.checkedCount(), 3);
+        share.setChecked(2, false);
+        QCOMPARE(share.checkedCount(), 2);
+        share.checkAll(false);
+        QCOMPARE(share.checkedCount(), 0);
+        // Signed out, a batch goes nowhere.
+        share.setChecked(3, true);
+        share.downloadChecked();
+        QCOMPARE(share.queueTotal(), 0);
+        QCOMPARE(share.checkedCount(), 1);
+    }
+
+    void libraryMovesToAChosenFolder() {
+        QTemporaryDir dir;
+        auto *picker = new FakePicker;
+        auto *library = new Library(dir.path() + "/first");
+        Backend backend(picker, library);
+        library->loadNow(writeGdtf(library->folder()));
+        QCOMPARE(library->count(), 1);
+        // An empty folder gets what the library holds.
+        picker->nextOpen = {QUrl::fromLocalFile(dir.path() + "/second")};
+        backend.chooseLibraryFolder();
+        QCOMPARE(picker->asked.last(), QString("libraryFolder"));
+        QCOMPARE(library->folder(), dir.path() + "/second");
+        QVERIFY(QFile::exists(dir.path() + "/second/Acme@Probe@1.gdtf"));
+        QTRY_VERIFY(library->type("Acme@Probe@1.gdtf"));
+        QVERIFY(library->folderChosen());
+        QCOMPARE(Library::chosenFolder(), dir.path() + "/second");
+        QCOMPARE(Library::defaultFolder(), dir.path() + "/second");
+        // A folder with types of its own keeps just those, and the conventional ones.
+        QDir().mkpath(dir.path() + "/third");
+        writeGdtf(dir.path() + "/third", "Other@Thing@1.gdtf");
+        picker->nextOpen = {QUrl::fromLocalFile(dir.path() + "/third")};
+        backend.chooseLibraryFolder();
+        QVERIFY(!QFile::exists(dir.path() + "/third/Acme@Probe@1.gdtf"));
+        QTRY_VERIFY(!library->loading());
+        QVERIFY(!library->type("Acme@Probe@1.gdtf"));
+        Library::setChosenFolder(QString());
+        QCOMPARE(Library::defaultFolder(), Library::standardFolder());
+    }
+
     void backendSavesWhereThePickerSays() {
         QTemporaryDir dir;
         auto *picker = new FakePicker;
@@ -2890,7 +2994,7 @@ private slots:
         backend.save("quit");
         QCOMPARE(saved.count(), 1);
         QCOMPARE(saved.first().first().toString(), QString("quit"));
-        QVERIFY(QFile::exists(dir.path() + "/first.rigplan"));
+        QVERIFY(QFile::exists(dir.path() + "/first.lxcad"));
         QVERIFY(!backend.plan()->dirty());
         // Now it has a file, saving asks nothing.
         backend.save();
@@ -2942,7 +3046,7 @@ private slots:
         QVERIFY(recovery.left().isEmpty());
         QVERIFY(!QFile::exists(left));
         QVERIFY(QFile::exists(recovery.ownFile())); // kept again until saved
-        QVERIFY(after.save(dir.path() + "/saved.rigplan"));
+        QVERIFY(after.save(dir.path() + "/saved.lxcad"));
         QVERIFY(!QFile::exists(recovery.ownFile()));
     }
 
@@ -2954,22 +3058,22 @@ private slots:
         backend.forgetRecentFiles();
         library->loadNow(writeGdtf(library->folder()));
         backend.plan()->addFixture("Acme@Probe@1.gdtf", "", 0, 0);
-        QVERIFY(backend.plan()->save(dir.path() + "/a.rigplan"));
-        QVERIFY(backend.plan()->save(dir.path() + "/b.rigplan"));
-        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/b.rigplan", dir.path() + "/a.rigplan"}));
-        QVERIFY(backend.openPath(dir.path() + "/a.rigplan"));
-        QCOMPARE(backend.recentFiles().first(), dir.path() + "/a.rigplan");
+        QVERIFY(backend.plan()->save(dir.path() + "/a.lxcad"));
+        QVERIFY(backend.plan()->save(dir.path() + "/b.lxcad"));
+        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/b.lxcad", dir.path() + "/a.lxcad"}));
+        QVERIFY(backend.openPath(dir.path() + "/a.lxcad"));
+        QCOMPARE(backend.recentFiles().first(), dir.path() + "/a.lxcad");
         // A file gone since is said so, and dropped from the list.
-        QFile::remove(dir.path() + "/b.rigplan");
-        QVERIFY(!backend.openPath(dir.path() + "/b.rigplan"));
+        QFile::remove(dir.path() + "/b.lxcad");
+        QVERIFY(!backend.openPath(dir.path() + "/b.lxcad"));
         QVERIFY(backend.messageIsError());
-        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/a.rigplan"}));
+        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/a.lxcad"}));
         // And it is still there for the next start.
         Backend next(new FakePicker, new Library(dir.path() + "/library"));
-        QCOMPARE(next.recentFiles(), QStringList({dir.path() + "/a.rigplan"}));
+        QCOMPARE(next.recentFiles(), QStringList({dir.path() + "/a.lxcad"}));
         // Offered at the start: the last one still there.
-        QCOMPARE(next.lastFile(), dir.path() + "/a.rigplan");
-        QFile::remove(dir.path() + "/a.rigplan");
+        QCOMPARE(next.lastFile(), dir.path() + "/a.lxcad");
+        QFile::remove(dir.path() + "/a.lxcad");
         QVERIFY(next.lastFile().isEmpty());
         backend.forgetRecentFiles();
     }
@@ -3169,11 +3273,11 @@ private slots:
         auto *library = new Library(dir.path() + "/library");
         Backend backend(new FakePicker, library);
         library->loadNow(writeGdtf(library->folder()));
-        qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Rigplan", 1, 0, "DrapeGeometry");
-        qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
@@ -3231,11 +3335,11 @@ private slots:
         auto *library = new Library(dir.path() + "/library");
         Backend backend(new FakePicker, library);
         library->loadNow(writeGdtf(library->folder()));
-        qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Rigplan", 1, 0, "DrapeGeometry");
-        qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -3529,8 +3633,8 @@ private slots:
             auto *grid = item(window->contentItem(), "pageGrid");
             QTRY_VERIFY(grid->isVisible() && item(window->contentItem(), "pageTile_1"));
             QTest::qWait(100);
-            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/pages.png");
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/pages.png");
             const QStringList pagesBefore = backend.plan()->sheetPageList();
             auto *tile0 = item(window->contentItem(), "pageTile_0");
             auto *tile1 = item(window->contentItem(), "pageTile_1");
@@ -3541,8 +3645,8 @@ private slots:
             QTest::mousePress(window, Qt::LeftButton, {}, grab);
             for (int i = 1; i <= 16; ++i)
                 QTest::mouseMove(window, grab + (drop - grab) * i / 16, 5);
-            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/dragging.png");
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/dragging.png");
             QTest::mouseRelease(window, Qt::LeftButton, {}, drop);
             QStringList reordered = pagesBefore;
             reordered.move(0, 1);
@@ -3575,8 +3679,8 @@ private slots:
             auto *cell = item(window->contentItem(), "cell_0_patch");
             QTRY_VERIFY(cell && cell->isVisible() && cell->width() > 0);
             const QString first = backend.plan()->rows().first().toMap().value("uuid").toString();
-            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/patch.png");
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/patch.png");
             {
                 const QPoint at = cell->mapToScene(QPointF(cell->width() / 2, cell->height() / 2)).toPoint();
                 QTest::mouseMove(window, at);
@@ -3622,8 +3726,8 @@ private slots:
             // Numbered on and patched on from the bar above the list.
             auto *ids = item(window->contentItem(), "severalIds");
             QTRY_VERIFY(ids->isVisible());
-            if (!qEnvironmentVariableIsEmpty("RIGPLAN_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("RIGPLAN_SHOTS") + "/several.png");
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/several.png");
             ids->forceActiveFocus();
             for (const char ch : QByteArray("41"))
                 QTest::keyClick(window, ch);
@@ -3830,9 +3934,9 @@ private slots:
 
         // A saved plan shows under Recent; a copy left by a crash comes back
         // through the window as the plan, unsaved.
-        QVERIFY(backend.plan()->save(dir.path() + "/window.rigplan"));
+        QVERIFY(backend.plan()->save(dir.path() + "/window.lxcad"));
         QTRY_VERIFY(item(window->contentItem(), "recentButton")->isVisible());
-        const QString left = backend.recovery()->folder() + "/left.rigplan-recovery";
+        const QString left = backend.recovery()->folder() + "/left.lxcad-recovery";
         QJsonObject copy{{"of", ""}, {"name", "left"}, {"savedAt", "2026-12-12T05:40:00"}};
         Plan crashed(library);
         crashed.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
@@ -3848,5 +3952,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(RigPlanTests)
-#include "rigplan_tests.moc"
+QTEST_MAIN(LxcadTests)
+#include "lxcad_tests.moc"

@@ -555,6 +555,15 @@ void Plan::setPaper(const QString &paper) {
     commit();
 }
 
+void Plan::setSketchDetail(int detail) {
+    detail = std::clamp(detail, 0, 3);
+    if (detail == m_sketchDetail)
+        return;
+    checkpoint();
+    m_sketchDetail = detail;
+    commit();
+}
+
 void Plan::setBlockOnPlan(bool on, const QString &view) {
     if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
         return;
@@ -2057,7 +2066,7 @@ void Plan::duplicateSelection() {
 }
 
 namespace {
-constexpr auto kClipboardMime = "application/x-rigplan";
+constexpr auto kClipboardMime = "application/x-lxcad";
 }
 
 bool Plan::copySelection() {
@@ -2078,7 +2087,7 @@ bool Plan::copySelection() {
     if (pipes.isEmpty() && fixtures.isEmpty() && tapes.isEmpty())
         return false;
     const QByteArray data = QJsonDocument(QJsonObject{
-        {QStringLiteral("format"), QStringLiteral("rigplan-clipboard")},
+        {QStringLiteral("format"), QStringLiteral("lxcad-clipboard")},
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
         {QStringLiteral("tapes"), tapes},
@@ -2107,7 +2116,7 @@ bool Plan::paste(const QVariant &at) {
     const QByteArray data = mime->hasFormat(QString::fromLatin1(kClipboardMime))
         ? mime->data(QString::fromLatin1(kClipboardMime)) : mime->text().toUtf8();
     const QJsonObject json = QJsonDocument::fromJson(data).object();
-    if (json.value(QStringLiteral("format")).toString() != QLatin1String("rigplan-clipboard"))
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("lxcad-clipboard"))
         return false;
 
     QList<Pipe> pipes;
@@ -3975,11 +3984,12 @@ QJsonObject Plan::toJson() const {
             {QStringLiteral("visible"), l.visible}, {QStringLiteral("color"), l.color},
         });
     return {
-        {QStringLiteral("format"), QStringLiteral("rigplan")},
+        {QStringLiteral("format"), QStringLiteral("lxcad")},
         {QStringLiteral("version"), 1},
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
         {QStringLiteral("paper"), m_paper},
+        {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
         {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
         {QStringLiteral("sheetLabelUnits"), QStringLiteral("paper")},
         {QStringLiteral("freeScale"), m_freeScales.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList([this] {
@@ -4069,14 +4079,17 @@ int Plan::relinkTypes() {
 }
 
 bool Plan::fromJson(const QJsonObject &json, QString *error) {
-    if (json.value(QStringLiteral("format")).toString() != QLatin1String("rigplan")) {
+    // Plans saved while the app was called Rig Plan say "rigplan".
+    const QString format = json.value(QStringLiteral("format")).toString();
+    if (format != QLatin1String("lxcad") && format != QLatin1String("rigplan")) {
         if (error)
-            *error = tr("This is not a Rig Plan file");
+            *error = tr("This is not an LXCAD file");
         return false;
     }
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
+    m_sketchDetail = std::clamp(json.value(QStringLiteral("sketchDetail")).toInt(0), 0, 3);
     {
         const auto view = [](const QJsonValue &value) {
             const QJsonArray c = value.toArray();

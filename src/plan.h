@@ -238,6 +238,11 @@ class Plan : public QObject {
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
     Q_PROPERTY(QString venue READ venue WRITE setVenue NOTIFY changed)
     Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
+    // How much of the fixtures' models the 3D sketch draws (preview and PDF):
+    // 0 everything, 1 simplified, 2 very simplified, 3 rough: the fixtures'
+    // models on a grid of 15, 25 or 40 mm, truss with fewer tubes (rough: a
+    // block), drapes with fewer folds (rough: flat).
+    Q_PROPERTY(int sketchDetail READ sketchDetail WRITE setSketchDetail NOTIFY changed)
     // The title block on the plan, smaller, where it is put (the drawing then
     // takes the whole sheet), instead of beside it.
     // The sheet's pages, in the PDF and the preview, in this order: "top"
@@ -268,6 +273,7 @@ public:
     void setVenue(const QString &venue);
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
+    int sketchDetail() const { return m_sketchDetail; }
     // The title block over the drawing of that sheet view ("top", "front" or
     // "side"), each its own, and where in the room left (0 to 1 across and down).
     Q_INVOKABLE bool blockOnPlan(const QString &view = QStringLiteral("top")) const { return m_blockPlaces.contains(view); }
@@ -301,6 +307,7 @@ public:
     void paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int report = 0) const;
     Q_INVOKABLE void setBlockOnPlan(bool on, const QString &view = QStringLiteral("top"));
     void setPaper(const QString &paper);
+    void setSketchDetail(int detail);
     // Its size in millimetres, landscape.
     QSizeF paperSize() const;
     QString filePath() const { return m_filePath; }
@@ -793,6 +800,7 @@ private:
     QString m_title;
     QString m_venue;
     QString m_paper = QStringLiteral("A3");
+    int m_sketchDetail = 0;
     QString m_filePath;
     QList<Pipe> m_pipes;
     QList<Fixture> m_fixtures;

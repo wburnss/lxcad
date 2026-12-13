@@ -4,7 +4,7 @@ import QtQuick.Controls.Material as Style
 import QtQuick3D
 import QtQuick3D.AssetUtils
 import QtQuick3D.Helpers
-import Rigplan
+import Lxcad
 
 // The rig in 3D: the stage floor, the pipes, every fixture with its own
 // models (or boxes where its file has none), and the beams straight down.
@@ -12,6 +12,9 @@ import Rigplan
 Item {
     id: stage
     property bool showBeams: true
+    // A line drawing instead of a lit scene: washed-out faces with dark
+    // outlines, and every fixture as its GDTF boxes (no models to load).
+    property bool sketch: false
     // Room the page around keeps for its own buttons: on the right, and above.
     property real rightReserve: 0
     property real topReserve: 0
@@ -82,9 +85,25 @@ Item {
 
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Color
-            clearColor: theme.light ? Qt.darker(theme.background, 1.08) : "#2b2d33"
-            antialiasingMode: SceneEnvironment.MSAA
+            clearColor: stage.sketch ? "#f4f1ea" : theme.light ? Qt.darker(theme.background, 1.08) : "#2b2d33"
+            // The sketch draws its own lines from the depth: no need to smooth twice.
+            antialiasingMode: stage.sketch ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
+            effects: stage.sketch ? [sketchEffect] : []
+        }
+
+        Effect {
+            id: sketchEffect
+            readonly property color paper: "#f4f1ea"
+            readonly property color ink: "#23262d"
+            readonly property real wash: 0.45
+            readonly property real lineWidth: Math.max(1, Screen.devicePixelRatio)
+            passes: Pass {
+                shaders: Shader {
+                    stage: Shader.Fragment
+                    shader: "qrc:/sketch.frag"
+                }
+            }
         }
 
         Node {
@@ -125,7 +144,7 @@ Item {
             eulerRotation.x: -90
             scale: Qt.vector3d((stage.extent.width + 4000) / 1000, (stage.extent.height + 4000) / 1000, 1)
             materials: PrincipledMaterial {
-                baseColor: theme.light ? "#c9c9c9" : "#2a2a2e"
+                baseColor: stage.sketch ? "#e6e2d8" : theme.light ? "#c9c9c9" : "#2a2a2e"
                 roughness: 0.9
             }
         }
@@ -323,7 +342,8 @@ Item {
                             for (const o of originals)
                                 o.model.materials = fixtureNode.painted ? [paint] : o.materials
                         }
-                        onHasModelChanged: repaint()
+                        // A model unloaded (sketch) and loaded again is a new set of nodes.
+                        onHasModelChanged: { if (!hasModel) originals = []; repaint() }
                         Connections {
                             target: fixtureNode
                             function onPaintedChanged() { part.repaint() }
@@ -348,7 +368,7 @@ Item {
                         }
                         RuntimeLoader {
                             id: loader
-                            source: part.modelData.model
+                            source: stage.sketch ? "" : part.modelData.model
                             // glTF is in metres.
                             scale: Qt.vector3d(100, 100, 100)
                         }

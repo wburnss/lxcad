@@ -11,7 +11,7 @@
 class Plan;
 
 // Keeps a copy of unsaved work on disk, a few seconds after each change, so a
-// crash or a power cut loses nothing. Each running Rig Plan writes its own
+// crash or a power cut loses nothing. Each running LXCAD writes its own
 // copy in the recovery folder, locked while it runs; a copy left unlocked was
 // left by one that stopped without saving, and is offered back at the next
 // start. A plan saved, or with nothing to save, has no copy.

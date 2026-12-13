@@ -160,7 +160,7 @@ QByteArray meshGlb(const MeshOut &mesh, const QColor &color) {
 
 // A .gdtf as it goes in a scene: its .3ds models given as .glb too. Desks draw
 // glTF; some (grandMA3 2.5) put a plain box in place of a .3ds. Each is fitted
-// to its part as Rig Plan draws it, and the .3ds it replaces left out so a
+// to its part as LXCAD draws it, and the .3ds it replaces left out so a
 // reader cannot pick it. The file as it was when it has none, or on any failure.
 QByteArray gdtfForDesks(const GdtfType &type, const QByteArray &data) {
     QHash<QString, QVector3D> sizes; // a model file's name (no extension, lower case) -> its part's size
@@ -354,7 +354,7 @@ struct Reader {
     QList<Tape> tapes;
     QString layer; // the uuid of the layer being read
     QString group; // the outermost GroupObject being read, if any
-    // Rig Plan writes one GroupObject per layer a group has things in, under
+    // LXCAD writes one GroupObject per layer a group has things in, under
     // one name: read back from its own files, they are one group again.
     bool joinGroupsByName = false;
     QHash<QString, QString> groupByName;
@@ -479,11 +479,11 @@ struct Reader {
         fixtures.append(f);
     }
 
-    // One of our stages, risers or drapes, by its file's name: "rigplan_box_2000x1000x400_stage.glb",
-    // "rigplan_drape_6000x5000.glb". False for anything else.
+    // One of our stages, risers or drapes, by its file's name: "lxcad_box_2000x1000x400_stage.glb",
+    // "lxcad_drape_6000x5000.glb". False for anything else.
     bool readShape(const QDomElement &e, const Placement &at) {
-        static const QRegularExpression box(QStringLiteral("^rigplan_box_(\\d+)x(\\d+)x(\\d+)(_stage)?(_[0-9a-f]+)?\\.glb$"));
-        static const QRegularExpression drape(QStringLiteral("^rigplan_drape_(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
+        static const QRegularExpression box(QStringLiteral("^(?:lxcad|rigplan)_box_(\\d+)x(\\d+)x(\\d+)(_stage)?(_[0-9a-f]+)?\\.glb$"));
+        static const QRegularExpression drape(QStringLiteral("^(?:lxcad|rigplan)_drape_(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
         const QString file = e.firstChildElement(QStringLiteral("Geometries")).firstChildElement(QStringLiteral("Geometry3D"))
                                  .attribute(QStringLiteral("fileName"));
         const QRegularExpressionMatch b = box.match(file), d = drape.match(file);
@@ -576,7 +576,7 @@ struct Reader {
             setEnds(p, middle - along * len / 2, middle + along * len / 2);
             p.setAcross(at.v.normalized());
             p.group = group;
-            static const QRegularExpression base(QStringLiteral("^rigplan_base_(.+)_[0-9]+mm(_[0-9a-f]+)?\\.glb$"));
+            static const QRegularExpression base(QStringLiteral("^(?:lxcad|rigplan)_base_(.+)_[0-9]+mm(_[0-9a-f]+)?\\.glb$"));
             const QRegularExpressionMatch m = base.match(firstGeometry.nextSiblingElement(QStringLiteral("Geometry3D")).attribute(QStringLiteral("fileName")));
             if (m.hasMatch() && StandBase::find(m.captured(1)))
                 p.base = m.captured(1);
@@ -671,7 +671,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
 
     QString xml;
     xml += QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
-    xml += QStringLiteral("<GeneralSceneDescription verMajor=\"1\" verMinor=\"6\" provider=\"rigplan\" providerVersion=\"%1\">\n")
+    xml += QStringLiteral("<GeneralSceneDescription verMajor=\"1\" verMinor=\"6\" provider=\"lxcad\" providerVersion=\"%1\">\n")
                .arg(QCoreApplication::applicationVersion().toHtmlEscaped());
     xml += QStringLiteral("  <UserData/>\n  <Scene>\n    <AUXData/>\n    <Layers>\n");
 
@@ -776,7 +776,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 disc.disc(QVector3D(float(p.a.x()), float(p.a.y()), float(p.height - b->thickness)), float(b->diameter / 2),
                           float(b->thickness));
                 disc.toLocal(o, along, v, w);
-                const QString name = store(QStringLiteral("rigplan_base_%1_%2mm").arg(b->id).arg(length), meshGlb(disc, QColor(60, 60, 64)));
+                const QString name = store(QStringLiteral("lxcad_base_%1_%2mm").arg(b->id).arg(length), meshGlb(disc, QColor(60, 60, 64)));
                 base = QStringLiteral("              <Geometry3D fileName=\"%1\"/>\n").arg(name);
             }
             xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n"
@@ -796,7 +796,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 const QSizeF size = t.size();
                 if (size.width() <= 0 || size.height() <= 0)
                     continue;
-                key = QStringLiteral("rigplan_box_%1x%2x%3%4").arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall))
+                key = QStringLiteral("lxcad_box_%1x%2x%3%4").arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall))
                           .arg(t.stage ? QStringLiteral("_stage") : QString());
                 if (!models.contains(key))
                     models.insert(key, store(key, boxGlb(qRound(size.width()), qRound(size.height()), qRound(t.tall), t.stage)));
@@ -810,7 +810,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 const double length = t.length();
                 if (length <= 0)
                     continue;
-                key = QStringLiteral("rigplan_drape_%1x%2").arg(qRound(length)).arg(qRound(t.tall));
+                key = QStringLiteral("lxcad_drape_%1x%2").arg(qRound(length)).arg(qRound(t.tall));
                 if (!models.contains(key))
                     models.insert(key, store(key, drapeGlb(qRound(length), qRound(t.tall))));
                 const QPointF d = (t.b - t.a) / length, c = (t.a + t.b) / 2;
@@ -901,7 +901,8 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
         return false;
     }
     Reader reader{plan, path, {}, {}, {}, {}, {}, {}, {}, false, {}, 0, {}};
-    reader.joinGroupsByName = doc.documentElement().attribute(QStringLiteral("provider")) == QLatin1String("rigplan");
+    const QString provider = doc.documentElement().attribute(QStringLiteral("provider"));
+    reader.joinGroupsByName = provider == QLatin1String("lxcad") || provider == QLatin1String("rigplan"); // its name before
     QList<Layer> planLayers;
     const QDomElement aux = scene.firstChildElement(QStringLiteral("AUXData"));
     for (QDomElement s = aux.firstChildElement(QStringLiteral("Symdef")); !s.isNull(); s = s.nextSiblingElement(QStringLiteral("Symdef")))

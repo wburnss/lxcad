@@ -13,7 +13,7 @@
 #include "plan.h"
 
 namespace {
-constexpr auto kSuffix = ".rigplan-recovery";
+constexpr auto kSuffix = ".lxcad-recovery";
 
 QJsonObject readCopy(const QString &file) {
     QFile f(file);
@@ -87,7 +87,7 @@ void Recovery::scan() {
         const QString file = info.absoluteFilePath();
         if (file == ownFile())
             continue;
-        // Still locked: another Rig Plan is running and working on it.
+        // Still locked: another LXCAD is running and working on it.
         QLockFile lock(lockOf(file));
         lock.setStaleLockTime(0);
         if (!lock.tryLock(0))

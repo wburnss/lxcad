@@ -464,7 +464,7 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
     painter.setFont(font(2.6, false));
     painter.setPen(Qt::gray);
     painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
-                     QStringLiteral("Rig Plan"));
+                     QStringLiteral("LXCAD"));
     painter.restore();
 }
 
@@ -626,7 +626,7 @@ void Plan::paintPositionReport(QPainter &painter, const QRectF &page, double dpm
         painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width() * 0.8, 5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
                          tr("? no weight in its GDTF file or the truss catalogue · * a total without it"));
     painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
-                     QStringLiteral("Rig Plan"));
+                     QStringLiteral("LXCAD"));
     painter.restore();
 }
 
@@ -641,7 +641,7 @@ bool Plan::exportPdf(const QString &path) {
         pdf.setPageMargins(QMarginsF(10, 10, 10, 10), QPageLayout::Millimeter);
         pdf.setResolution(300);
         pdf.setTitle(m_title.isEmpty() ? displayName() : m_title);
-        pdf.setCreator(QStringLiteral("Rig Plan"));
+        pdf.setCreator(QStringLiteral("LXCAD"));
 
         QPainter painter(&pdf);
         const double dpmm = 300 / 25.4; // device pixels per millimetre of paper

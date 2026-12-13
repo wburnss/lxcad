@@ -12,7 +12,9 @@
 // read on a worker thread. MVR files and GDTF Share downloads add theirs here.
 class Library : public QAbstractListModel {
     Q_OBJECT
-    Q_PROPERTY(QString folder READ folder CONSTANT)
+    Q_PROPERTY(QString folder READ folder NOTIFY folderChanged)
+    // The user picked the folder (Library folder…), rather than LXCAD.
+    Q_PROPERTY(bool folderChosen READ folderChosen NOTIFY folderChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
@@ -37,10 +39,24 @@ public:
     // and "Chauvet" are the same brand to whoever looks for them.
     static QString brand(const QString &manufacturer);
 
-    // `folder` defaults to ~/.local/share/rigplan/library.
+    // With no folder: the one the user chose (chosenFolder); else a "LXCAD
+    // Library" folder beside the application (beside the .app on macOS) when
+    // there is one, so the library can travel with it; else the user's data
+    // folder (~/.local/share/lxcad/library).
     explicit Library(const QString &folder = QString(), QObject *parent = nullptr);
+    static QString defaultFolder();
+    // Where LXCAD keeps it when the user has chosen nothing.
+    static QString standardFolder();
+    // The folder the user chose, kept in the config folder's ui.ini; empty for none.
+    static QString chosenFolder();
+    static void setChosenFolder(const QString &folder);
+    bool folderChosen() const;
+    // Moves to another folder, empty until reload(). An empty or new folder gets a copy
+    // of the fixture types here first, so the open plan keeps them. Returns how
+    // many were copied, or -1 when the folder can't be used.
+    int setFolder(const QString &folder, QString *error = nullptr);
     // Copies the fixture types in `from` (a folder, or one in the resources)
-    // the library hasn't got yet: the conventional fixtures Rig Plan comes with.
+    // the library hasn't got yet: the conventional fixtures LXCAD comes with.
     void addMissing(const QString &from);
     // Where 3D models are unpacked; tests point it at a temp folder.
     void setModelCache(const QString &folder) { m_modelCache = folder; }
@@ -89,6 +105,7 @@ public:
 signals:
     void loadingChanged();
     void countChanged();
+    void folderChanged();
     void lastErrorChanged();
     void typeAdded(const QString &fileName);
 
@@ -104,6 +121,7 @@ private:
     QHash<QString, QVariantMap> m_scenes;
     QString m_modelCache;
     int m_pending = 0;
+    int m_generation = 0; // bumped on a folder change: loads still running for the old one are dropped
     QString m_lastError;
 };
 

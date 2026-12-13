@@ -21,6 +21,8 @@ public:
 
     virtual void open(const QString &purpose, const QString &title, const QList<FileFilter> &filters, bool multiple) = 0;
     virtual void save(const QString &purpose, const QString &title, const QString &suggestedPath, const FileFilter &filter) = 0;
+    // A folder; the answer comes through `opened` with one URL.
+    virtual void openFolder(const QString &purpose, const QString &title, const QString &startFolder) = 0;
 
 signals:
     void opened(const QString &purpose, const QList<QUrl> &urls);

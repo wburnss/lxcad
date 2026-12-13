@@ -44,10 +44,15 @@ public:
     bool magnet() const { return m_magnet; }
     void setMagnet(bool on);
 
-    // Opens a .rigplan, an .mvr, or adds .gdtf files to the library.
+    // Opens a .lxcad, an .mvr, or adds .gdtf files to the library.
     Q_INVOKABLE bool openPath(const QString &path);
     Q_INVOKABLE void chooseOpen();
     Q_INVOKABLE void chooseGdtf();
+    // Picks another folder for the library, kept for the next start.
+    Q_INVOKABLE void chooseLibraryFolder();
+    // Back to the folder LXCAD uses when none is chosen.
+    Q_INVOKABLE void useStandardLibraryFolder();
+    Q_INVOKABLE QString standardLibraryFolder() const;
     // Saves to the plan's own file, or asks where first. `then` comes back
     // through saved() once it is written, so the window can carry on
     // (quit, start a new plan) only when the work is safe.
@@ -81,6 +86,7 @@ public:
 
 private:
     void onOpened(const QString &purpose, const QList<QUrl> &urls);
+    void moveLibrary(const QString &folder, bool chosen);
     void onSaved(const QString &purpose, const QUrl &url);
     QString suggested(const QString &extension) const;
     void remember(const QString &path);

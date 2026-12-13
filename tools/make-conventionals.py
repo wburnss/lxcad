@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the generic conventional fixtures Rig Plan ships with: PAR 64s,
+"""Writes the generic conventional fixtures LXCAD ships with: PAR 64s,
 profiles of the 614 and 714 kind, and PCs, as GDTF 1.2 files in
 resources/conventional/.
 
@@ -231,7 +231,7 @@ def glb(mesh, color):
     indices = struct.pack(f"<{count}I", *range(count))
     blob = bytes(positions) + bytes(normals) + indices
     doc = {
-        "asset": {"version": "2.0", "generator": "Rig Plan"},
+        "asset": {"version": "2.0", "generator": "LXCAD"},
         "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
         "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0, "mode": 4}]}],
         "materials": [{"pbrMetallicRoughness": {"baseColorFactor": list(color) + [1], "metallicFactor": 0.4, "roughnessFactor": 0.5}}],
@@ -320,7 +320,7 @@ def build(f):
     model = lambda n, f, s: f'<Model Name="{n}" Length="{s[0]:.4f}" Width="{s[1]:.4f}" Height="{s[2]:.4f}" PrimitiveType="Undefined" File="{f}"/>'
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <GDTF DataVersion="1.2">
-  <FixtureType Name="{name}" ShortName="{name}" LongName="{long_name}" Manufacturer="Generic" Description="{long_name}, made by Rig Plan" FixtureTypeID="{type_id}" Thumbnail="thumbnail" RefFT="" CanHaveChildren="Yes">
+  <FixtureType Name="{name}" ShortName="{name}" LongName="{long_name}" Manufacturer="Generic" Description="{long_name}, made by LXCAD" FixtureTypeID="{type_id}" Thumbnail="thumbnail" RefFT="" CanHaveChildren="Yes">
     <AttributeDefinitions>
       <ActivationGroups/>
       <FeatureGroups>
@@ -372,7 +372,7 @@ def build(f):
         <FTMacros/>
       </DMXMode>
     </DMXModes>
-    <Revisions><Revision Text="Made by Rig Plan" Date="2026-12-11T12:00:00" UserID="0"/></Revisions>
+    <Revisions><Revision Text="Made by LXCAD" Date="2026-12-11T12:00:00" UserID="0"/></Revisions>
     <FTPresets/>
     <Protocols/>
   </FixtureType>

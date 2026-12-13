@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Rigplan
+import Lxcad
 
 // The rig seen square on: from the front (the audience's side), the back,
 // or either side. Click to pick, drag to move across and up, a band to pick

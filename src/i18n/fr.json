@@ -189,7 +189,7 @@
   "Reading fixture types…": "Lecture des types de projecteurs…",
   "Refresh": "Actualiser",
   "Remember me on this computer": "Se souvenir de moi sur cet ordinateur",
-  "Rig Plan": "Rig Plan",
+  "LXCAD": "LXCAD",
   "Rotate 90°": "Tourner de 90°",
   "Rotation": "Rotation",
   "Save": "Enregistrer",
@@ -226,7 +226,7 @@
   "The portal file picker failed: %1": "Le sélecteur de fichiers a échoué : %1",
   "The rig in 3D": "L’implantation en 3D",
   "The scene description is not valid XML: %1": "La description de la scène n’est pas un XML valide : %1",
-  "This is not a Rig Plan file": "Ce n’est pas un fichier Rig Plan",
+  "This is not an LXCAD file": "Ce n’est pas un fichier LXCAD",
   "Title": "Titre",
   "Truss %1": "Pont %1",
   "Type": "Type",
@@ -458,10 +458,10 @@
   "Could not recover the plan: %1": "Impossible de récupérer le plan : %1",
   "Recent": "Récents",
   "Recover %1?": "Récupérer %1 ?",
-  "Rig Plan stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.": {
-    "one": "Rig Plan s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln projecteur.",
-    "many": "Rig Plan s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln de projecteurs.",
-    "other": "Rig Plan s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln projecteurs."
+  "LXCAD stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.": {
+    "one": "LXCAD s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln projecteur.",
+    "many": "LXCAD s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln de projecteurs.",
+    "other": "LXCAD s’est arrêté avant que ces modifications soient enregistrées. La copie date du %1 et contient %Ln projecteurs."
   },
   "Saving it again writes over %1.": "L’enregistrer remplacera %1.",
   "%1 · %2 m, not a standard length": "%1 · %2 m, longueur non standard",
@@ -561,5 +561,66 @@
   "The plan you last worked on: %1": "Le dernier plan sur lequel vous avez travaillé : %1",
   "Drag the title block's inner edge to make it smaller or bigger; double-click it for its usual size": "Fais glisser le bord intérieur du cartouche pour le réduire ou l'agrandir ; double-clic dessus pour revenir à sa taille normale",
   "Drag to move the drawing in its frame · double click or Esc to stop": "Fais glisser pour déplacer le dessin dans son cadre · double-clic ou Échap pour arrêter",
-  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole": "Fais glisser une étiquette pour la déplacer sur la feuille seulement, clic droit pour sa taille (ou une entrée de légende pour la monter ou la descendre) · double-clic sur le dessin pour le déplacer dans son cadre · molette pour zoomer, double-clic à côté de la feuille pour la voir en entier"
+  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole": "Fais glisser une étiquette pour la déplacer sur la feuille seulement, clic droit pour sa taille (ou une entrée de légende pour la monter ou la descendre) · double-clic sur le dessin pour le déplacer dans son cadre · molette pour zoomer, double-clic à côté de la feuille pour la voir en entier",
+  "Drag to resize the layers, double-click to fit": "Glisse pour agrandir les calques, double-clic pour l'ajuster",
+  "%1 MB": "%1 Mo",
+  "%1 kB": "%1 ko",
+  "%Ln ticked · %1": {
+    "one": "%Ln coché · %1",
+    "many": "%Ln de cochés · %1",
+    "other": "%Ln cochés · %1"
+  },
+  "Tick all %Ln matches not in the library": {
+    "one": "Cocher le résultat absent de la bibliothèque",
+    "many": "Cocher les %Ln de résultats absents de la bibliothèque",
+    "other": "Cocher les %Ln résultats absents de la bibliothèque"
+  },
+  "Downloading %1 of %2…": "Téléchargement %1 sur %2…",
+  "Stop": "Arrêter",
+  "Download %Ln": {
+    "one": "Télécharger %Ln",
+    "many": "Télécharger %Ln",
+    "other": "Télécharger %Ln"
+  },
+  "Saved in %1": "Enregistrés dans %1",
+  "%Ln fixture types downloaded": {
+    "one": "%Ln type de projecteur téléchargé",
+    "many": "%Ln de types de projecteurs téléchargés",
+    "other": "%Ln types de projecteurs téléchargés"
+  },
+  "%Ln failed: still ticked": {
+    "one": "%Ln en échec, toujours coché",
+    "many": "%Ln de fichiers en échec, toujours cochés",
+    "other": "%Ln en échec, toujours cochés"
+  },
+  "%Ln left, still ticked": {
+    "one": "%Ln restant, toujours coché",
+    "many": "%Ln de restants, toujours cochés",
+    "other": "%Ln restants, toujours cochés"
+  },
+  "Search a maker to tick all its fixture types at once": "Cherche une marque pour cocher tous ses projecteurs d'un coup",
+  "Library folder: %1": "Dossier de la bibliothèque : %1",
+  "Library folder…": "Dossier de la bibliothèque…",
+  "Library folder": "Dossier de la bibliothèque",
+  "Open the library folder": "Ouvrir le dossier de la bibliothèque",
+  "Back to the standard folder": "Revenir au dossier par défaut",
+  "Library in %1": "Bibliothèque dans %1",
+  "Choose": "Choisir",
+  "%1 can't be written to": "Impossible d'écrire dans %1",
+  "Library in %1 · %Ln fixture types copied there": {
+    "one": "Bibliothèque dans %1 · %Ln type de projecteur copié",
+    "many": "Bibliothèque dans %1 · %Ln de types de projecteurs copiés",
+    "other": "Bibliothèque dans %1 · %Ln types de projecteurs copiés"
+  },
+  "Sketch": "Croquis",
+  "Sketch look in 3D: lines, fixtures as boxes": "Vue croquis en 3D : traits, projecteurs en boîtes",
+  "Detail:": "Détail :",
+  "Full": "Complet",
+  "Simplified": "Simplifié",
+  "Rough": "Grossier",
+  "Very simplified": "Très simplifié",
+  "Everything: every triangle of the models, every tube of the truss": "Tout : chaque triangle des modèles, chaque tube des structures",
+  "Models on a 15 mm grid, truss with one brace in two, drapes with fewer folds": "Modèles sur une grille de 15 mm, structures avec une entretoise sur deux, rideaux avec moins de plis",
+  "Models on a 25 mm grid, truss chords only, drapes in broad folds": "Modèles sur une grille de 25 mm, structures réduites aux membrures, rideaux à larges plis",
+  "Models on a 40 mm grid, truss as blocks, flat drapes: quickest": "Modèles sur une grille de 40 mm, structures en blocs, rideaux à plat : le plus rapide"
 }

@@ -16,6 +16,7 @@ public:
 
     void open(const QString &purpose, const QString &title, const QList<FileFilter> &filters, bool multiple) override;
     void save(const QString &purpose, const QString &title, const QString &suggestedPath, const FileFilter &filter) override;
+    void openFolder(const QString &purpose, const QString &title, const QString &startFolder) override;
 
 private slots:
     void handleResponse(uint response, const QVariantMap &results);

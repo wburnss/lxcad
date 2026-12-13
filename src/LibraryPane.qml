@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtCore
 
 // The fixture types: a search, the list, the mode new fixtures get, and
 // the ways to add more.
@@ -15,12 +16,12 @@ Rectangle {
     readonly property var currentModes: currentInfo.modes || []
     readonly property string currentMode: modeBox.currentIndex >= 0 && modeBox.currentIndex < currentModes.length
                                           ? currentModes[modeBox.currentIndex].name : ""
-    // Brands folded away by a click on their heading; a search shows everything.
+    // Brands start folded and open with a click on their heading; a search shows everything.
     property var folded: ({})
-    function isFolded(brand) { return backend.libraryFilter.query.trim() === "" && folded[brand] === true }
+    function isFolded(brand) { return backend.libraryFilter.query.trim() === "" && folded[brand] !== false }
     function toggleFolded(brand) {
         const next = Object.assign({}, folded)
-        next[brand] = !next[brand]
+        next[brand] = !isFolded(brand)
         folded = next
     }
     signal placeRequested()
@@ -33,10 +34,38 @@ Rectangle {
         anchors.margins: 10
         spacing: 8
 
-        Label {
-            text: qsTr("Fixture types")
-            font.bold: true
-            font.pixelSize: 14
+        RowLayout {
+            Layout.fillWidth: true
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Fixture types")
+                font.bold: true
+                font.pixelSize: 14
+            }
+            ToolButton {
+                objectName: "libraryMenuButton"
+                text: "⋯"
+                implicitWidth: 32
+                implicitHeight: 28
+                focusPolicy: Qt.NoFocus
+                ToolTip.visible: hovered && !libraryMenu.visible
+                ToolTip.text: qsTr("Library folder: %1").arg(backend.library.folder)
+                ToolTip.delay: 600
+                onClicked: libraryMenu.popup()
+                Menu {
+                    id: libraryMenu
+                    MenuItem { text: qsTr("Library folder…"); onTriggered: backend.chooseLibraryFolder() }
+                    MenuItem {
+                        text: qsTr("Open the library folder")
+                        onTriggered: Qt.openUrlExternally("file://" + backend.library.folder)
+                    }
+                    MenuItem {
+                        text: qsTr("Back to the standard folder")
+                        enabled: backend.library.folderChosen
+                        onTriggered: backend.useStandardLibraryFolder()
+                    }
+                }
+            }
         }
 
         TextField {
@@ -65,7 +94,7 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             model: backend.libraryFilter
-            spacing: 2
+            spacing: 0  // rows of a folded brand are 0 high: spacing would still add up
             currentIndex: -1
             highlightMoveDuration: 0
             ScrollBar.vertical: ScrollBar {}
@@ -124,7 +153,7 @@ Rectangle {
                 required property string brand
                 readonly property bool isFolded: pane.isFolded(brand)
                 width: ListView.view.width
-                height: isFolded ? 0 : 52
+                height: isFolded ? 0 : 54
                 visible: !isFolded
                 radius: Math.min(4, theme.radius)
                 color: ListView.isCurrentItem ? theme.colors.selection || Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.25)
@@ -258,7 +287,55 @@ Rectangle {
             }
         }
 
-        Rectangle { Layout.fillWidth: true; Layout.topMargin: 4; implicitHeight: 1; color: win.line }
-        LayersPanel { Layout.fillWidth: true }
+        // Drag up to give the layers more room, double-click for the fitted size.
+        Item {
+            id: layersHandle
+            objectName: "layersHandle"
+            Layout.fillWidth: true
+            Layout.topMargin: -2
+            implicitHeight: 9
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                height: handleArea.containsMouse || handleArea.pressed ? 2 : 1
+                color: handleArea.containsMouse || handleArea.pressed ? theme.accent : win.line
+            }
+            MouseArea {
+                id: handleArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.SizeVerCursor
+                property real startY: 0
+                property real startHeight: 0
+                onPressed: (mouse) => {
+                    startY = mapToItem(pane, mouse.x, mouse.y).y
+                    startHeight = layers.currentListHeight
+                }
+                onPositionChanged: (mouse) => {
+                    if (!pressed) return
+                    const dy = mapToItem(pane, mouse.x, mouse.y).y - startY
+                    // Keep room for the fixture list above.
+                    const most = Math.max(34, pane.height - 380)
+                    layers.listHeight = Math.round(Math.max(34, Math.min(most, startHeight - dy)))
+                }
+                onReleased: uiSettings.layersHeight = layers.listHeight
+                onDoubleClicked: { layers.listHeight = -1; uiSettings.layersHeight = -1 }
+            }
+            ToolTip.visible: handleArea.containsMouse && !handleArea.pressed
+            ToolTip.text: qsTr("Drag to resize the layers, double-click to fit")
+            ToolTip.delay: 800
+        }
+        LayersPanel {
+            id: layers
+            Layout.fillWidth: true
+            listHeight: uiSettings.layersHeight
+        }
+    }
+
+    Settings {
+        id: uiSettings
+        location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/ui.ini"
+        category: "LibraryPane"
+        property real layersHeight: -1
     }
 }

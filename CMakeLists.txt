@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(rigplan VERSION 0.2.0 LANGUAGES CXX)
+project(lxcad VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,71 +22,71 @@ endif()
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
-file(GLOB rigplan_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
-list(REMOVE_ITEM rigplan_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
+file(GLOB lxcad_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
+list(REMOVE_ITEM lxcad_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
 if(APPLE)
-  list(REMOVE_ITEM rigplan_sources ${CMAKE_SOURCE_DIR}/src/portalfilepicker.cpp ${CMAKE_SOURCE_DIR}/src/portalfilepicker.h)
-  list(APPEND rigplan_sources src/platform/keyring_keychain.cpp src/platform/dialogfilepicker.cpp src/platform/dialogfilepicker.h)
+  list(REMOVE_ITEM lxcad_sources ${CMAKE_SOURCE_DIR}/src/portalfilepicker.cpp ${CMAKE_SOURCE_DIR}/src/portalfilepicker.h)
+  list(APPEND lxcad_sources src/platform/keyring_keychain.cpp src/platform/dialogfilepicker.cpp src/platform/dialogfilepicker.h)
 else()
-  list(APPEND rigplan_sources src/platform/keyring_secret.cpp)
+  list(APPEND lxcad_sources src/platform/keyring_secret.cpp)
 endif()
-add_library(rigplan_core STATIC ${rigplan_sources})
-target_include_directories(rigplan_core PUBLIC src src/platform)
-target_link_libraries(rigplan_core PUBLIC
+add_library(lxcad_core STATIC ${lxcad_sources})
+target_include_directories(lxcad_core PUBLIC src src/platform)
+target_link_libraries(lxcad_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Xml
   PkgConfig::LibArchive)
 if(APPLE)
-  target_link_libraries(rigplan_core PUBLIC Qt6::Widgets "-framework Security" "-framework CoreFoundation")
+  target_link_libraries(lxcad_core PUBLIC Qt6::Widgets "-framework Security" "-framework CoreFoundation")
   # Before anything else in every file: Qt's headers call __yield on arm64,
   # which recent Apple clang no longer declares (as in RDM Wizard).
-  target_compile_options(rigplan_core PUBLIC -include ${CMAKE_SOURCE_DIR}/src/platform/macos_prefix.h)
+  target_compile_options(lxcad_core PUBLIC -include ${CMAKE_SOURCE_DIR}/src/platform/macos_prefix.h)
 else()
-  target_link_libraries(rigplan_core PUBLIC Qt6::DBus)
+  target_link_libraries(lxcad_core PUBLIC Qt6::DBus)
 endif()
-target_compile_options(rigplan_core PUBLIC -Wall -Wextra)
+target_compile_options(lxcad_core PUBLIC -Wall -Wextra)
 
 if(APPLE)
-  # Rig Plan.app: its icon (share/rigplan.svg made into an .icns once, so a
+  # LXCAD.app: its icon (share/lxcad.svg made into an .icns once, so a
   # Mac needs no SVG tools) and its Info.plist.
-  set(rigplan_icon ${CMAKE_SOURCE_DIR}/packaging/macos/rigplan.icns)
-  set_source_files_properties(${rigplan_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  add_executable(rigplan MACOSX_BUNDLE src/main.cpp src/resources.qrc ${rigplan_icon})
-  set_target_properties(rigplan PROPERTIES
-    OUTPUT_NAME "Rig Plan"
+  set(lxcad_icon ${CMAKE_SOURCE_DIR}/packaging/macos/lxcad.icns)
+  set_source_files_properties(${lxcad_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  add_executable(lxcad MACOSX_BUNDLE src/main.cpp src/resources.qrc ${lxcad_icon})
+  set_target_properties(lxcad PROPERTIES
+    OUTPUT_NAME "LXCAD"
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/packaging/macos/Info.plist.in
-    MACOSX_BUNDLE_GUI_IDENTIFIER org.rigplan.RigPlan
-    MACOSX_BUNDLE_BUNDLE_NAME "Rig Plan"
+    MACOSX_BUNDLE_GUI_IDENTIFIER org.lxcad.LXCAD
+    MACOSX_BUNDLE_BUNDLE_NAME "LXCAD"
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
-    MACOSX_BUNDLE_ICON_FILE rigplan.icns)
+    MACOSX_BUNDLE_ICON_FILE lxcad.icns)
 else()
-  add_executable(rigplan src/main.cpp src/resources.qrc)
+  add_executable(lxcad src/main.cpp src/resources.qrc)
 endif()
-target_link_libraries(rigplan PRIVATE rigplan_core)
+target_link_libraries(lxcad PRIVATE lxcad_core)
 # The version, set once in project() above.
-target_compile_definitions(rigplan PRIVATE RIGPLAN_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(lxcad PRIVATE LXCAD_VERSION="${PROJECT_VERSION}")
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
-add_executable(rigplan_tests tests/rigplan_tests.cpp src/resources.qrc)
-target_link_libraries(rigplan_tests PRIVATE rigplan_core Qt6::Test)
-add_test(NAME rigplan_tests COMMAND rigplan_tests)
-set_tests_properties(rigplan_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+add_executable(lxcad_tests tests/lxcad_tests.cpp src/resources.qrc)
+target_link_libraries(lxcad_tests PRIVATE lxcad_core Qt6::Test)
+add_test(NAME lxcad_tests COMMAND lxcad_tests)
+set_tests_properties(lxcad_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
 if(APPLE)
-  install(TARGETS rigplan BUNDLE DESTINATION .)
+  install(TARGETS lxcad BUNDLE DESTINATION .)
 else()
-  install(TARGETS rigplan RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-  install(FILES share/rigplan.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-  install(FILES share/rigplan.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-  install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/rigplan)
+  install(TARGETS lxcad RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES share/lxcad.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES share/lxcad.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+  install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/lxcad)
 endif()
 
 # A developer's tool that prints what the parser reads; not installed.
 add_executable(gdtfprobe tools/gdtfprobe.cpp)
-target_link_libraries(gdtfprobe PRIVATE rigplan_core)
+target_link_libraries(gdtfprobe PRIVATE lxcad_core)
 add_executable(mvrprobe tools/mvrprobe.cpp)
-target_link_libraries(mvrprobe PRIVATE rigplan_core)
+target_link_libraries(mvrprobe PRIVATE lxcad_core)

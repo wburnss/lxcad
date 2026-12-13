@@ -1,6 +1,9 @@
-// rigplan: lighting plans from GDTF fixture types, exported to MVR, PDF and CSV.
+// lxcad: lighting plans from GDTF fixture types, exported to MVR, PDF and CSV.
 
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QStandardPaths>
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
@@ -26,6 +29,32 @@
 #include "theme.h"
 #include "translator.h"
 
+namespace {
+// The app was called Rig Plan: its settings, library, recovery copies and
+// caches move to LXCAD's folders once, the first time it starts.
+void moveFromLXCAD() {
+    const QList<QPair<QStandardPaths::StandardLocation, QStandardPaths::StandardLocation>> places = {
+        {QStandardPaths::GenericConfigLocation, QStandardPaths::AppConfigLocation},
+        {QStandardPaths::GenericDataLocation, QStandardPaths::AppLocalDataLocation},
+        {QStandardPaths::GenericCacheLocation, QStandardPaths::GenericCacheLocation},
+    };
+    for (const auto &[generic, own] : places) {
+        const QString from = QStandardPaths::writableLocation(generic) + QStringLiteral("/rigplan");
+        const QString to = own == generic ? QStandardPaths::writableLocation(generic) + QStringLiteral("/lxcad")
+                                          : QStandardPaths::writableLocation(own);
+        if (from == to || !QFileInfo(from).isDir() || QFileInfo::exists(to))
+            continue;
+        QDir().mkpath(QFileInfo(to).path());
+        if (!QDir().rename(from, to))
+            continue;
+        // Unsaved work left by LXCAD, under LXCAD's name.
+        QDir recovery(to + QStringLiteral("/recovery"));
+        for (const QFileInfo &f : recovery.entryInfoList({QStringLiteral("*.rigplan-recovery")}, QDir::Files))
+            recovery.rename(f.fileName(), f.completeBaseName() + QStringLiteral(".lxcad-recovery"));
+    }
+}
+} // namespace
+
 int main(int argc, char *argv[]) {
     // QGuiApplication needs a display unless told otherwise; commands run without one.
     QStringList rawArgs;
@@ -41,15 +70,16 @@ int main(int argc, char *argv[]) {
 #else
     QGuiApplication app(argc, argv);
 #endif
-    app.setApplicationName("rigplan");
-    app.setApplicationVersion(QStringLiteral(RIGPLAN_VERSION));
+    app.setApplicationName("lxcad");
+    app.setApplicationVersion(QStringLiteral(LXCAD_VERSION));
 
-    // Matches the window to rigplan.desktop, so the compositor (Wayland app_id)
+    // Matches the window to lxcad.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("rigplan");
-    app.setWindowIcon(QIcon::fromTheme("rigplan", QIcon(":/rigplan.svg")));
+    app.setDesktopFileName("lxcad");
+    app.setWindowIcon(QIcon::fromTheme("lxcad", QIcon(":/lxcad.svg")));
 
+    moveFromLXCAD();
     if (command)
         return Cli::run(app.arguments());
 
@@ -71,11 +101,11 @@ int main(int argc, char *argv[]) {
 #endif
     backend.library()->reload();
     backend.share()->start();
-    qmlRegisterType<PlanView>("Rigplan", 1, 0, "PlanView");
-    qmlRegisterType<SheetView>("Rigplan", 1, 0, "SheetView");
-    qmlRegisterType<TrussGeometry>("Rigplan", 1, 0, "TrussGeometry");
-    qmlRegisterType<DrapeGeometry>("Rigplan", 1, 0, "DrapeGeometry");
-    qmlRegisterUncreatableType<Plan>("Rigplan", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
+    qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+    qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+    qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+    qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+    qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Rig Plan.app and Rig-Plan-<version>-<arch>.dmg on a Mac.
+# Builds LXCAD.app and LXCAD-<version>-<arch>.dmg on a Mac.
 #
 #   brew install libarchive pkg-config cmake
 #   Qt 6.10 with Qt Quick 3D, from Qt's installer or aqtinstall (Homebrew's
@@ -14,7 +14,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 build="$root/build-macos"
 # The version set in CMakeLists.txt's project().
-version="$(sed -n 's/^project(rigplan VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
+version="$(sed -n 's/^project(lxcad VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
 arch="$(uname -m)"
 
 brew_prefix() { brew --prefix "$1" 2>/dev/null || { echo "Missing: brew install $1" >&2; exit 1; }; }
@@ -33,7 +33,7 @@ if [[ "${1:-}" == "--test" ]]; then
   QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure
 fi
 
-app="$build/Rig Plan.app"
+app="$build/LXCAD.app"
 # Qt, its QML modules (Quick 3D among them) and libarchive into the app.
 "$qt/bin/macdeployqt" "$app" -qmldir="$root/src" -verbose=1
 codesign --force --deep --sign - "$app"
@@ -44,7 +44,7 @@ rm -rf "$stage"
 mkdir -p "$stage"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-dmg="$build/Rig-Plan-$version-$arch.dmg"
+dmg="$build/LXCAD-$version-$arch.dmg"
 rm -f "$dmg"
-hdiutil create -volname "Rig Plan" -srcfolder "$stage" -ov -format UDZO "$dmg"
+hdiutil create -volname "LXCAD" -srcfolder "$stage" -ov -format UDZO "$dmg"
 echo "$dmg"

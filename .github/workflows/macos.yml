@@ -1,4 +1,4 @@
-# Rig Plan for macOS: the app and its disk image, for Apple silicon and Intel.
+# LXCAD for macOS: the app and its disk image, for Apple silicon and Intel.
 name: macOS
 
 on:
@@ -27,5 +27,5 @@ jobs:
         run: packaging/macos/build.sh --test
       - uses: actions/upload-artifact@v4
         with:
-          name: rig-plan-${{ matrix.runner }}
-          path: build-macos/Rig-Plan-*.dmg
+          name: lxcad-${{ matrix.runner }}
+          path: build-macos/LXCAD-*.dmg

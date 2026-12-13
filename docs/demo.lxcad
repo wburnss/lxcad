@@ -369,7 +369,7 @@
             "z": 7200
         }
     ],
-    "format": "rigplan",
+    "format": "lxcad",
     "layers": [
         {
             "color": "",

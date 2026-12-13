@@ -177,7 +177,7 @@ bool Backend::openPath(const QString &path) {
 
 void Backend::chooseOpen() {
     m_picker->open(QStringLiteral("open"), tr("Open a Plan"),
-                   {{tr("Plans and MVR scenes"), {QStringLiteral("*.rigplan"), QStringLiteral("*.mvr")}}}, false);
+                   {{tr("Plans and MVR scenes"), {QStringLiteral("*.lxcad"), QStringLiteral("*.rigplan"), QStringLiteral("*.mvr")}}}, false);
 }
 
 void Backend::chooseGdtf() {
@@ -196,8 +196,8 @@ void Backend::save(const QString &then) {
 
 void Backend::saveAs(const QString &then) {
     m_pendingThen = then;
-    m_picker->save(QStringLiteral("save"), tr("Save the Plan"), suggested(QStringLiteral("rigplan")),
-                   {tr("Rig Plan"), {QStringLiteral("*.rigplan")}});
+    m_picker->save(QStringLiteral("save"), tr("Save the Plan"), suggested(QStringLiteral("lxcad")),
+                   {tr("LXCAD"), {QStringLiteral("*.lxcad")}});
 }
 
 void Backend::chooseExport(const QString &kind) {
@@ -225,7 +225,37 @@ void Backend::onOpened(const QString &purpose, const QList<QUrl> &urls) {
         say(tr("Adding %Ln fixture types to the library", "", added));
     } else if (purpose == QLatin1String("open")) {
         openPath(urls.first().toLocalFile());
+    } else if (purpose == QLatin1String("libraryFolder")) {
+        moveLibrary(urls.first().toLocalFile(), true);
     }
+}
+
+void Backend::chooseLibraryFolder() {
+    m_picker->openFolder(QStringLiteral("libraryFolder"), tr("Library folder"), m_library->folder());
+}
+
+QString Backend::standardLibraryFolder() const {
+    return Library::standardFolder();
+}
+
+void Backend::useStandardLibraryFolder() {
+    moveLibrary(Library::standardFolder(), false);
+}
+
+void Backend::moveLibrary(const QString &folder, bool chosen) {
+    QString error;
+    const int copied = m_library->setFolder(folder, &error);
+    if (copied < 0) {
+        say(error, true);
+        return;
+    }
+    Library::setChosenFolder(chosen ? m_library->folder() : QString());
+    emit m_library->folderChanged();
+    // The conventional fixtures it comes with, wherever it is.
+    m_library->addMissing(QStringLiteral(":/conventional"));
+    m_library->reload();
+    say(copied > 0 ? tr("Library in %1 · %Ln fixture types copied there", "", copied).arg(m_library->folder())
+                   : tr("Library in %1").arg(m_library->folder()));
 }
 
 void Backend::onSaved(const QString &purpose, const QUrl &url) {
@@ -235,7 +265,9 @@ void Backend::onSaved(const QString &purpose, const QUrl &url) {
             path += QLatin1Char('.') + QLatin1String(suffix);
     };
     if (purpose == QLatin1String("save")) {
-        withSuffix("rigplan");
+        // A plan from before the rename keeps its .rigplan name.
+        if (!path.endsWith(QLatin1String(".rigplan"), Qt::CaseInsensitive))
+            withSuffix("lxcad");
         if (m_plan->save(path)) {
             say(tr("Saved %1").arg(QFileInfo(path).fileName()));
             emit saved(std::exchange(m_pendingThen, QString()));

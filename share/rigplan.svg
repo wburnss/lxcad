@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <!-- A pipe seen from above with three fixtures hung on it and their light below. -->
-  <rect width="64" height="64" rx="14" fill="#1d2330"/>
-  <path d="M14 26 L6 58 H26 Z M32 26 L24 58 H40 Z M50 26 L38 58 H58 Z" fill="#FFD60A" opacity="0.28"/>
-  <rect x="6" y="15" width="52" height="4" rx="2" fill="#e8eaed"/>
-  <rect x="9" y="19" width="10" height="9" rx="2" fill="#FFD60A"/>
-  <rect x="27" y="19" width="10" height="9" rx="2" fill="#FFD60A"/>
-  <rect x="45" y="19" width="10" height="9" rx="2" fill="#FFD60A"/>
-</svg>

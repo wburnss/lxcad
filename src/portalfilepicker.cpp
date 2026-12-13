@@ -126,7 +126,7 @@ PortalFileFilter toPortal(const FileFilter &filter) {
 }
 
 QString portalToken() {
-    return QStringLiteral("rigplan_%1").arg(QRandomGenerator::global()->generate());
+    return QStringLiteral("lxcad_%1").arg(QRandomGenerator::global()->generate());
 }
 
 QByteArray portalPathBytes(const QString &path) {
@@ -179,6 +179,17 @@ void PortalFilePicker::save(const QString &purpose, const QString &title, const 
     options.insert(QStringLiteral("current_filter"), QVariant::fromValue(toPortal(filter)));
     m_pendingPurposeNext = purpose;
     requestFile(QStringLiteral("SaveFile"), title, options, Action::Export);
+}
+
+void PortalFilePicker::openFolder(const QString &purpose, const QString &title, const QString &startFolder) {
+    QVariantMap options;
+    options.insert(QStringLiteral("accept_label"), tr("Choose"));
+    options.insert(QStringLiteral("modal"), true);
+    options.insert(QStringLiteral("directory"), true);
+    options.insert(QStringLiteral("current_folder"),
+                   portalPathBytes(QDir(startFolder).exists() ? startFolder : documentsFolder()));
+    m_pendingPurposeNext = purpose;
+    requestFile(QStringLiteral("OpenFile"), title, options, Action::Open);
 }
 
 bool PortalFilePicker::connectToRequestPath(const QString &path) {

@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
         plan.autoNumber(101);
         plan.exportMvr(base + ".mvr");
         plan.exportPdf(base + ".pdf");
-        plan.save(base + ".rigplan");
+        plan.save(base + ".lxcad");
         out << "written\n";
     }
 }
