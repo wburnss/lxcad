@@ -524,6 +524,90 @@ private slots:
         QVERIFY(t.emitterColors.value("Red").redF() > 0.9);
     }
 
+    void simulatorLightsAWideBlinder() {
+        // A 2-lite blinder: two 90° floods, the dimmer given as 0 to 100.
+        QByteArray xml(kMovingHead);
+        xml.replace(R"(PhysicalFrom="0" PhysicalTo="1"/></LogicalChannel>)", R"(PhysicalFrom="0" PhysicalTo="100"/></LogicalChannel>)");
+        xml.replace(R"(BeamAngle="20" BeamRadius="0.05"/>)", R"(BeamAngle="90" BeamRadius="0.05" LuminousFlux="25000"/>)");
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        QDir().mkpath(library.folder());
+        const QString path = library.folder() + "/Acme@Blinder@1.gdtf";
+        QVERIFY(Zip::write(path, {{"description.xml", xml}}));
+        QVERIFY(library.loadNow(path));
+        Plan plan(&library);
+        Simulator sim(&plan, &library);
+        const QString uuid = plan.addFixture("Acme@Blinder@1.gdtf", "Standard", 0, 0);
+        plan.select(uuid);
+        plan.setSelected("standing", false);
+        plan.setSelected("z", 8000);
+        sim.setActive(true);
+        sim.set("dimmer", 1.0);
+        // Full is 255, not 1 % of it.
+        QCOMPARE(quint8(sim.dmx(uuid)[4]), quint8(255));
+        const QVariantMap beam = sim.pose(uuid, sim.revision()).value("beams").toList().first().toMap();
+        QCOMPARE(beam.value("intensity").toDouble(), 1.0);
+        QVERIFY(beam.value("punch").toDouble() > 1.4);
+        // Spread over meters of floor, its pool still shows.
+        const QVariantList spots = sim.spots(sim.revision());
+        QCOMPARE(spots.size(), 1);
+        QVERIFY2(spots.first().toMap().value("intensity").toDouble() > 0.15,
+                 qPrintable(QString::number(spots.first().toMap().value("intensity").toDouble())));
+    }
+
+    void libraryDeletesATypeToTheTrash() {
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        QDir().mkpath(library.folder());
+        const QString path = library.folder() + "/Acme@Mover@1.gdtf";
+        QVERIFY(Zip::write(path, {{"description.xml", kMovingHead}}));
+        QVERIFY(library.loadNow(path));
+        Plan plan(&library);
+        QCOMPARE(plan.fixturesOfType("Acme@Mover@1.gdtf"), 0);
+        plan.addFixture("Acme@Mover@1.gdtf", "Standard", 0, 0);
+        QCOMPARE(plan.fixturesOfType("Acme@Mover@1.gdtf"), 1);
+        QVERIFY(library.remove("Acme@Mover@1.gdtf"));
+        QCOMPARE(library.count(), 0);
+        QVERIFY(!library.type("Acme@Mover@1.gdtf"));
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(!library.remove("Acme@Mover@1.gdtf"));
+    }
+
+    void namesGroups() {
+        Fixture_ f;
+        const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 0, 0);
+        const QString b = f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 1000, 0);
+        QVERIFY(!a.isEmpty() && !b.isEmpty());
+        f.plan.select(a);
+        QVERIFY(!f.plan.setGroupName("Front wash")); // in no group
+        f.plan.selectFixtures({a, b});
+        QCOMPARE(f.plan.selection().size(), 2);
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.selectionInfo().value("oneGroup").toBool());
+        QVERIFY(f.plan.setGroupName("  Front wash "));
+        QCOMPARE(f.plan.selectionInfo().value("groupName").toString(), QString("Front wash"));
+        // The patch list shows it, and the report can.
+        for (const QVariant &row : f.plan.rows())
+            QCOMPARE(row.toMap().value("group").toString(), QString("Front wash"));
+        // Kept in the file, and undone like the rest.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.groupName(copy.groupId(a)), QString("Front wash"));
+        f.plan.undo();
+        QCOMPARE(f.plan.groupName(f.plan.groupId(a)), QString());
+        f.plan.redo();
+        QCOMPARE(f.plan.groupName(f.plan.groupId(a)), QString("Front wash"));
+        // A duplicate is a group of its own, its name told apart.
+        f.plan.select(a);
+        f.plan.duplicateSelection();
+        const QString copyGroup = f.plan.groupId(f.plan.selection().first());
+        QVERIFY(copyGroup != f.plan.groupId(a));
+        QCOMPARE(f.plan.groupName(copyGroup), QString("Front wash copy"));
+        QVERIFY(!f.plan.reportColumnShown("group"));
+        f.plan.setReportColumn("group", true);
+        QVERIFY(f.plan.reportColumnShown("group"));
+    }
+
     void simulatorProgramsAndAims() {
         QTemporaryDir dir;
         Library library(dir.path() + "/library");
@@ -3866,11 +3950,11 @@ private slots:
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(window->property("mode").toInt(), 2);
         QTRY_VERIFY(stage->property("item").value<QObject *>());
-        // The beams start off; B turns them on and off.
+        // The beams show only while simulating.
         QVERIFY(!window->property("showBeams").toBool());
-        QTest::keyClick(window, Qt::Key_B);
+        backend.simulator()->setActive(true);
         QVERIFY(window->property("showBeams").toBool());
-        QTest::keyClick(window, Qt::Key_B);
+        backend.simulator()->setActive(false);
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(window->property("mode").toInt(), 0);
 

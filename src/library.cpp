@@ -109,6 +109,28 @@ QString Library::current(const QString &fileName) const {
     return name;
 }
 
+bool Library::remove(const QString &fileName) {
+    int row = -1;
+    for (int i = 0; i < m_types.size(); ++i)
+        if (m_types[i].fileName == fileName)
+            row = i;
+    if (row < 0)
+        return false;
+    const QString path = m_types[row].path;
+    // Only a file of the library's own folder: one read from elsewhere stays.
+    if (!path.isEmpty() && QFileInfo(path).absolutePath() == QDir(m_folder).absolutePath() && QFile::exists(path)
+        && !QFile::moveToTrash(path) && !QFile::remove(path)) {
+        setError(tr("Could not delete %1").arg(fileName));
+        return false;
+    }
+    beginRemoveRows(QModelIndex(), row, row);
+    m_types.removeAt(row);
+    endRemoveRows();
+    m_scenes.clear();
+    emit countChanged();
+    return true;
+}
+
 bool Library::retire(const QString &oldName, const QString &newName, QString *error) {
     if (oldName == newName || !type(newName))
         return false;

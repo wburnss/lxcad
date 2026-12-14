@@ -860,7 +860,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             for (const QString &line : grouped.value(g).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
                 members += QStringLiteral("    ") + line + QLatin1Char('\n');
             xml += QStringLiteral("          <GroupObject uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <ChildList>\n")
-                       .arg(uuid, escape(Plan::tr("Group %1").arg(groupOrder.indexOf(g) + 1)),
+                       .arg(uuid, escape(plan.groupName(g).isEmpty() ? Plan::tr("Group %1").arg(groupOrder.indexOf(g) + 1) : plan.groupName(g)),
                             formatPlacement({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}));
             xml += members;
             xml += QStringLiteral("            </ChildList>\n          </GroupObject>\n");

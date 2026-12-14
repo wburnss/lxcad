@@ -76,12 +76,13 @@ Item {
         { title: qsTr("ID"), width: 46, key: "fixtureId" },
         { title: qsTr("Unit"), width: 42, key: "unit" },
         { title: qsTr("Patch"), width: 104, key: "patch" },
-        { title: qsTr("Name"), width: Math.max(60, spare * 0.15), key: "name" },
-        { title: qsTr("Type"), width: Math.max(90, spare * 0.25), key: "type" },
-        { title: qsTr("Mode"), width: Math.max(70, spare * 0.18), key: "mode" },
+        { title: qsTr("Name"), width: Math.max(60, spare * 0.13), key: "name" },
+        { title: qsTr("Type"), width: Math.max(90, spare * 0.22), key: "type" },
+        { title: qsTr("Mode"), width: Math.max(70, spare * 0.16), key: "mode" },
         { title: qsTr("Ch"), width: 36, key: "footprint" },
-        { title: qsTr("Position"), width: Math.max(60, spare * 0.14), key: "pipe" },
-        { title: qsTr("Layer"), width: Math.max(70, spare * 0.17), key: "layer" },
+        { title: qsTr("Position"), width: Math.max(60, spare * 0.12), key: "pipe" },
+        { title: qsTr("Group name"), width: Math.max(60, spare * 0.12), key: "group" },
+        { title: qsTr("Layer"), width: Math.max(70, spare * 0.14), key: "layer" },
         { title: qsTr("Gel"), width: Math.max(44, spare * 0.11), key: "gel" }
     ]
     function cell(row, key) {

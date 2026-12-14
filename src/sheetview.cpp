@@ -156,6 +156,7 @@ QVariantMap SheetView::labelAt(double x, double y) const {
     PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_plan->paper() == QLatin1String("A4"));
     style.showIds = m_plan->sheetLabelShown(view, QStringLiteral("id"));
     style.showPatch = m_plan->sheetLabelShown(view, QStringLiteral("patch"));
+    style.showDirections = m_plan->sheetLabelShown(view, QStringLiteral("directions"));
     if (view == QLatin1String("top"))
         PlanRenderer::paint(painter, *m_plan, t, drawing, style, &labels);
     else

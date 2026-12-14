@@ -29,6 +29,67 @@ Rectangle {
 
     function focusSearch() { search.forceActiveFocus(); search.selectAll() }
 
+    // A fixture type's own menu, from a right click on it in the list.
+    Menu {
+        id: typeMenu
+        objectName: "libraryTypeMenu"
+        property string fileName: ""
+        property string label: ""
+        // Fixtures of the open plan that are of it: those keep it in the library.
+        readonly property int used: fileName !== "" && opened ? backend.plan.fixturesOfType(fileName) : 0
+        MenuItem {
+            text: qsTr("Place in the plan")
+            onTriggered: pane.placeRequested()
+        }
+        MenuSeparator {}
+        MenuItem {
+            objectName: "deleteTypeItem"
+            text: typeMenu.used > 0 ? qsTr("In use by %Ln fixtures of this plan", "", typeMenu.used)
+                                    : qsTr("Delete from the library…")
+            enabled: typeMenu.used === 0
+            onTriggered: {
+                deleteTypeDialog.fileName = typeMenu.fileName
+                deleteTypeDialog.label = typeMenu.label
+                deleteTypeDialog.open()
+            }
+        }
+    }
+
+    Dialog {
+        id: deleteTypeDialog
+        objectName: "deleteTypeDialog"
+        property string fileName: ""
+        property string label: ""
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Delete %1?").arg(label)
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
+        Label {
+            width: 340
+            wrapMode: Text.Wrap
+            color: win.muted
+            font.pixelSize: 12
+            text: qsTr("Its file goes to the trash, out of the library folder:\n%1").arg(deleteTypeDialog.fileName)
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Cancel")
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                objectName: "deleteTypeConfirm"
+                text: qsTr("Delete")
+                highlighted: true
+                Material.accent: win.danger
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: backend.library.remove(fileName)
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 10
@@ -203,6 +264,16 @@ Rectangle {
                 TapHandler {
                     onTapped: list.currentIndex = row.index
                     onDoubleTapped: { list.currentIndex = row.index; pane.placeRequested() }
+                }
+                // Right click: what can be done with the type, deleting it included.
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: {
+                        list.currentIndex = row.index
+                        typeMenu.fileName = row.fileName
+                        typeMenu.label = row.name
+                        typeMenu.popup()
+                    }
                 }
             }
 

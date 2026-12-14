@@ -108,6 +108,7 @@ PlanStyle PlanView::style() const {
     style.symbolFill = fill;
     style.labelPx = std::clamp(m_pxPerMeter * 0.22, 10.0, 15.0);
     style.showPatch = m_showPatch;
+    style.showDirections = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("directions"));
     return style;
 }
 

@@ -104,6 +104,7 @@ public:
         QHash<QString, QStringList> wheelNames, wheelMedia;
         QHash<QString, QColor> emitters;
         QString file;          // the type whose wheels these are, for its gobo images
+        double punch = 1;      // how bright its beams look, from its luminous flux
     };
     const Rig &rig(const QString &type, const QString &modeName);
 

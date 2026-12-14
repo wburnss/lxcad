@@ -636,6 +636,44 @@ PlanStyle sheetStyle(double dpmm, bool small) {
     return style;
 }
 
+} // namespace PlanRenderer
+
+namespace {
+// The stage directions round a drawing, faint, in the middle of its edges:
+// `left` and `right` written up the sides.
+void paintDirections(QPainter &painter, const QRectF &viewport, const PlanStyle &style, const QString &top,
+                     const QString &bottom, const QString &left, const QString &right) {
+    painter.save();
+    QFont font = painter.font();
+    font.setPixelSize(int(std::max(8.0, style.labelPx * 0.95)));
+    font.setBold(true);
+    font.setCapitalization(QFont::AllUppercase);
+    font.setLetterSpacing(QFont::PercentageSpacing, 112);
+    painter.setFont(font);
+    painter.setPen(style.muted);
+    const double h = style.labelPx * 1.8, m = style.labelPx * 0.4;
+    if (!top.isEmpty())
+        painter.drawText(QRectF(viewport.left(), viewport.top() + m, viewport.width(), h), Qt::AlignHCenter | Qt::AlignTop, top);
+    if (!bottom.isEmpty())
+        painter.drawText(QRectF(viewport.left(), viewport.bottom() - m - h, viewport.width(), h), Qt::AlignHCenter | Qt::AlignBottom, bottom);
+    auto side = [&](const QString &text, bool atLeft) {
+        if (text.isEmpty())
+            return;
+        painter.save();
+        // Read from the bottom up on the left, from the top down on the right.
+        painter.translate(atLeft ? viewport.left() + m : viewport.right() - m, viewport.center().y());
+        painter.rotate(atLeft ? -90 : 90);
+        painter.drawText(QRectF(-viewport.height() / 2, 0, viewport.height(), h), Qt::AlignHCenter | Qt::AlignTop, text);
+        painter.restore();
+    };
+    side(left, true);
+    side(right, false);
+    painter.restore();
+}
+} // namespace
+
+namespace PlanRenderer {
+
 void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style,
            QList<LabelBox> *labels) {
     auto record = [labels](const QString &uuid, const char *part, const QRectF &rect) {
@@ -932,6 +970,10 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QRectF box = note.isNote() ? paintNote(painter, t, note, ink, style) : paintDimension(painter, t, note, ink, style);
         record(note.uuid, note.isNote() ? "note" : "dimension", box);
     }
+    // The audience below the plan: its right, stage left, on the right.
+    if (style.showDirections)
+        paintDirections(painter, viewport, style, Plan::tr("Upstage"), Plan::tr("Downstage"), Plan::tr("Stage right"),
+                        Plan::tr("Stage left"));
     painter.restore();
 }
 
@@ -1111,6 +1153,28 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
             else
                 paintShape(painter, t, shape, ink, style);
         }
+    // Which way is which, in the bottom corners (the heights run up the left edge).
+    if (style.showDirections) {
+        const bool front = view == QLatin1String("front"), back = view == QLatin1String("back");
+        const bool fromRight = view == QLatin1String("side");
+        const QString left = front ? Plan::tr("Stage right") : back ? Plan::tr("Stage left")
+                           : fromRight ? Plan::tr("Downstage") : Plan::tr("Upstage");
+        const QString right = front ? Plan::tr("Stage left") : back ? Plan::tr("Stage right")
+                            : fromRight ? Plan::tr("Upstage") : Plan::tr("Downstage");
+        painter.save();
+        QFont font = painter.font();
+        font.setPixelSize(int(std::max(8.0, style.labelPx * 0.95)));
+        font.setBold(true);
+        font.setCapitalization(QFont::AllUppercase);
+        font.setLetterSpacing(QFont::PercentageSpacing, 112);
+        painter.setFont(font);
+        painter.setPen(style.muted);
+        const double m = style.labelPx * 0.5;
+        const QRectF corner = viewport.adjusted(m, m, -m, -m);
+        painter.drawText(corner, Qt::AlignLeft | Qt::AlignBottom, left);
+        painter.drawText(corner, Qt::AlignRight | Qt::AlignBottom, right);
+        painter.restore();
+    }
     painter.restore();
 }
 

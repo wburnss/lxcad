@@ -86,6 +86,9 @@ public:
     // A newer revision has replaced `oldName`: the old file goes to old/ and
     // is no longer listed, and lookups of its name find `newName`.
     bool retire(const QString &oldName, const QString &newName, QString *error = nullptr);
+    // Takes a fixture type out of the library: its file goes to the trash
+    // (or, where there is none, is deleted). False when it can't be.
+    Q_INVOKABLE bool remove(const QString &fileName);
     // The name a file goes by now, after any replacements.
     QString current(const QString &fileName) const;
     // The type to draw and total up for `fileName`. Files trimmed down by

@@ -546,6 +546,15 @@ public:
     // Everything in the same group as `uuid`, itself included.
     QStringList groupOf(const QString &uuid) const;
     QString groupId(const QString &uuid) const; // empty when it is in none
+    // A group's name, given by the user; empty when it has none.
+    QString groupName(const QString &group) const { return m_groupNames.value(group); }
+    // Every group as lists show it: its name, or "Group 1", "Group 2"… in
+    // the order they come, for those without one.
+    QHash<QString, QString> groupLabels() const;
+    // Names the one group the selection is (or is in); false when it is in none or several.
+    Q_INVOKABLE bool setGroupName(const QString &name);
+    // How many fixtures of the plan are of this type.
+    Q_INVOKABLE int fixturesOfType(const QString &fileName) const;
 
     // Labels moved by hand: `part` is "name" (a pipe's), "id" or "patch" (a
     // fixture's). Begin once, move by the total offset since then, end once.
@@ -688,11 +697,11 @@ public:
     Q_INVOKABLE int addSketchView(const QVector3D &eye, const QVector3D &look);
     Q_INVOKABLE void removeSketchView(int sketch);
     // Pictures of the 3D view taken for the PDF, a "shot" page each: as it is
-    // lit ("normal") or in the sketch look ("sketch", strength 1 light to 3
-    // strong). The picture is kept in the plan's file; the undo steps carry
+    // lit ("normal") or in the sketch look ("sketch", strength 0.5 very light
+    // to 4 very strong, 2 medium). The picture is kept in the plan's file; the undo steps carry
     // only its id.
-    struct Shot { QString id, style; int strength = 2; QVector3D eye, look; };
-    Q_INVOKABLE int addShot(const QImage &image, const QString &style, int strength,
+    struct Shot { QString id, style; double strength = 2; QVector3D eye, look; };
+    Q_INVOKABLE int addShot(const QImage &image, const QString &style, double strength,
                             const QVector3D &eye = {}, const QVector3D &look = {});
     Q_INVOKABLE int shotCount() const { return int(m_shots.size()); }
     Q_INVOKABLE QString shotStyle(int shot) const { return m_shots.value(shot).style; }
@@ -825,6 +834,7 @@ private:
     QString m_paper = QStringLiteral("A3");
     int m_sketchDetail = 0;
     QJsonArray m_snapshots;
+    QHash<QString, QString> m_groupNames; // group id -> its name
     QString m_filePath;
     QList<Pipe> m_pipes;
     QList<Fixture> m_fixtures;

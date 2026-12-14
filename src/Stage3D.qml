@@ -18,9 +18,9 @@ Item {
     // A line drawing instead of a lit scene: washed-out faces with dark
     // outlines over the fixtures' own models.
     property bool sketch: false
-    // How strong the sketch is: 1 light (fine lines, more color) to 3 strong
-    // (thick lines over paler faces). A page for the PDF takes it as shown.
-    property int sketchStrength: 2
+    // How detailed the sketch is, 0.5 (outlines only) to 4 (every crease);
+    // colors and lines stay the same. A page for the PDF takes it as shown.
+    property real sketchStrength: 2
     // Text over the view: the theme's, or ink on the sketch's paper.
     readonly property color ink: sketch ? "#23262d" : theme.foreground
     // What only the screen shows (the selection, conflicts, the front's mark),
@@ -107,8 +107,17 @@ Item {
             id: sketchEffect
             readonly property color paper: "#ffffff" // white: spares ink when printed
             readonly property color ink: "#23262d"
-            readonly property real wash: [0.62, 0.45, 0.3][stage.sketchStrength - 1]
-            readonly property real lineWidth: [1, 1.4, 1.9][stage.sketchStrength - 1] * Math.max(1, Screen.devicePixelRatio)
+            // How much of their own color faces keep against the paper, and the
+            // lines' ink: the same at any detail.
+            readonly property real wash: 0.8 // for greys; colors keep all of theirs
+            // Finer as the detail grows, so many lines don't clog: 1.6 px for
+            // outlines only, 0.5 px with every crease.
+            readonly property real lineWidth: (1.6 - 1.1 * (Math.max(0.5, Math.min(4, stage.sketchStrength)) - 0.5) / 3.5)
+                                              * Math.max(1, Screen.devicePixelRatio)
+            readonly property real inkAmount: 1
+            // The detail: how small a change of shade or slope is inked, from
+            // outlines only (3) to the finest creases (0.3), evenly along the slider.
+            readonly property real crease: 3 * Math.pow(0.3 / 3, (Math.max(0.5, Math.min(4, stage.sketchStrength)) - 0.5) / 3.5)
             passes: Pass {
                 shaders: Shader {
                     stage: Shader.Fragment
@@ -155,7 +164,7 @@ Item {
             eulerRotation.x: -90
             scale: Qt.vector3d((stage.extent.width + 4000) / 1000, (stage.extent.height + 4000) / 1000, 1)
             materials: PrincipledMaterial {
-                baseColor: stage.sketch || (shooter.active && shooter.style === "sketch") ? "#ebebeb" : theme.light ? "#c9c9c9" : "#2a2a2e"
+                baseColor: stage.sketch || (shooter.active && shooter.style === "sketch") ? "#9fa2a8" : theme.light ? "#c9c9c9" : "#2a2a2e"
                 roughness: 0.9
             }
         }
@@ -434,8 +443,8 @@ Item {
                                              : fixtureNode.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 1)
                                              : fixtureNode.colored ? fixtureNode.f.color : "#fff6d8"
                                     // Many-celled fixtures overlap their beams; together they stay as bright as one.
-                                    // Simulated, a wide beam spreads its light thinner.
-                                opacity: (beam.live ? (0.06 + 0.16 * beam.live.intensity) / (1 + Math.pow(beam.spread / 150, 2))
+                                    // Simulated, a wide beam spreads its light thinner, a strong lamp less so.
+                                opacity: (beam.live ? (0.06 + 0.16 * beam.live.intensity) * (beam.live.punch || 1) / (1 + beam.spread / 300)
                                               : fixtureNode.colored || fixtureNode.selected ? 0.15 : 0.09)
                                              / Math.sqrt(Math.max(1, (fixtureNode.scene.beams || []).length))
                                     alphaMode: PrincipledMaterial.Blend
@@ -598,7 +607,7 @@ Item {
         id: shooter
         objectName: "shooter"
         property string style: "normal"
-        property int strength: 2
+        property real strength: 2
         active: false
         // Out of sight: still drawn, at its own size.
         x: -width - 100
@@ -633,6 +642,8 @@ Item {
                 readonly property color ink: sketchEffect.ink
                 // As on the screen: its lines as thick for the picture's height.
                 readonly property real wash: sketchEffect.wash
+                readonly property real crease: sketchEffect.crease
+                readonly property real inkAmount: sketchEffect.inkAmount
                 readonly property real lineWidth: sketchEffect.lineWidth * stage.shotSize.height / Math.max(1, view.height)
                 passes: Pass {
                     shaders: Shader {
@@ -651,10 +662,7 @@ Item {
         onTriggered: {
             const style = shooter.style, strength = shooter.strength
             const at = camera.scenePosition, f = camera.forward
-            console.warn("SHOTSIZE item", shooter.item.width, shooter.item.height, "screen", Screen.devicePixelRatio)
-            shooter.item.grabToImage(r2 => r2.saveToFile("/tmp/claude-1000/s/353330466492/scratchpad/simshot/rawT-" + Date.now() + ".png"), Qt.size(3508, 2480))
             const taken = shooter.item.grabToImage(result => {
-                result.saveToFile("/tmp/claude-1000/s/353330466492/scratchpad/simshot/raw-" + Date.now() + ".png")
                 plan.addShot(result.image, style, strength,
                              Qt.vector3d(at.x * 10, -at.z * 10, at.y * 10), Qt.vector3d(f.x, -f.z, f.y))
                 shooter.active = false

@@ -55,12 +55,12 @@ ApplicationWindow {
     readonly property string turnView: (win.mode === 4 || win.soloElevation) && elevationActive ? activeView : "top"
     readonly property var turnPane: turnView === "top" ? null : win.soloElevation ? soloPane
                                   : turnView === "front" ? frontPane : turnView === "side" ? sidePane : null
-    // In 3D the beams are an option, off at first.
-    property bool showBeams: false
+    // The beams show in 3D only as the simulator lights them.
+    readonly property bool showBeams: backend.simulator.active
     // The 3D views as a line drawing (lighter: fixtures as boxes, no models).
     property bool sketch3d: false
-    // The sketch's strength, 1 light to 3 strong.
-    property int sketchStrength: 2
+    // The sketch's detail, 0.5 outlines only to 4 every crease.
+    property real sketchStrength: 2
     // Text over the 3D view: ink on the sketch's paper, else the theme's.
     readonly property color overInk: sketch3d ? "#23262d" : theme.foreground
     readonly property color overMuted: sketch3d ? "#6b6a66" : muted
@@ -227,7 +227,6 @@ ApplicationWindow {
             stage.look(order[(order.indexOf(stage.viewpoint) + 1) % order.length])
         }
     }
-    Shortcut { sequence: "B"; enabled: !win.typing; onActivated: win.showBeams = !win.showBeams }
     Shortcut { sequence: "K"; enabled: !win.typing; onActivated: win.sketch3d = !win.sketch3d }
     // The simulator: the rig lit as its programmer sets it, in 3D.
     Shortcut {
@@ -795,6 +794,14 @@ ApplicationWindow {
                             MenuItem { objectName: "groupItem"; text: qsTr("Group"); enabled: plan.selectionInfo.canGroup === true; onTriggered: plan.groupSelection() }
                                 MenuItem { text: qsTr("Ungroup"); enabled: plan.selectionInfo.inGroup === true; onTriggered: plan.ungroupSelection() }
                                 MenuItem { text: qsTr("Put the labels back"); enabled: plan.selectionInfo.labelsMoved === true; onTriggered: plan.resetLabels() }
+                                // Upstage, downstage, stage left and right round the plan, here and in the PDF.
+                                MenuItem {
+                                    objectName: "directionsItem"
+                                    text: qsTr("Stage directions")
+                                    checkable: true
+                                    checked: plan.revision >= 0 && plan.sheetLabelShown("top", "directions")
+                                    onTriggered: plan.setSheetLabelShown("top", "directions", checked)
+                                }
                                 // A note's or a dimension's text, bigger or smaller.
                                 MenuItem {
                                     readonly property bool annotation: plan.selectionInfo.shape === "note" || plan.selectionInfo.shape === "dimension"
@@ -1261,7 +1268,7 @@ ApplicationWindow {
                             text: qsTr("Drag a fixture to move it, Shift to raise it · drag elsewhere to turn · right drag to pan · wheel to zoom · F back to the front")
                         }
 
-                        // The sketch look and the beams, on or off; under them, the
+                        // The sketch look and the simulator, on or off; under them, the
                         // sketch's strength while it is on.
                         Column {
                             id: beamsRow
@@ -1275,7 +1282,6 @@ ApplicationWindow {
                                 Repeater {
                                     model: [
                                         { text: qsTr("Sketch"), key: "K", on: win.sketch3d, toggle: () => win.sketch3d = !win.sketch3d },
-                                        { text: qsTr("Beams"), key: "B", on: win.showBeams, toggle: () => win.showBeams = !win.showBeams },
                                         { text: qsTr("Simulate"), key: "O", on: backend.simulator.active,
                                           toggle: () => backend.simulator.active = !backend.simulator.active }
                                     ]
@@ -1300,32 +1306,36 @@ ApplicationWindow {
                                     }
                                 }
                             }
-                            Row {
+                            // The sketch's detail, seen as it will go in the PDF: from
+                            // outlines only to every crease.
+                            RowLayout {
                                 anchors.right: parent.right
                                 visible: win.sketch3d
-                                // The sketch's strength, seen as it will go in the PDF.
-                                Repeater {
-                                    model: win.sketch3d ? [
-                                        { text: qsTr("Light"), strength: 1 },
-                                        { text: qsTr("Medium"), strength: 2 },
-                                        { text: qsTr("Strong"), strength: 3 }
-                                    ] : []
-                                    Button {
-                                        required property var modelData
-                                        readonly property bool on: win.sketchStrength === modelData.strength
-                                        objectName: "sketchStrength" + modelData.strength
-                                        text: modelData.text
-                                        flat: true
-                                        focusPolicy: Qt.NoFocus
-                                        font.pixelSize: 12
-                                        font.bold: on
-                                        implicitHeight: 36
-                                        topInset: 0
-                                        bottomInset: 0
-                                        Material.roundedScale: theme.radius
-                                        Material.foreground: on ? theme.accent : win.overMuted
-                                        onClicked: win.sketchStrength = modelData.strength
-                                    }
+                                spacing: 4
+                                Label {
+                                    text: qsTr("Simple")
+                                    font.pixelSize: 12
+                                    color: win.overMuted
+                                }
+                                Slider {
+                                    id: strengthSlider
+                                    objectName: "sketchStrength"
+                                    Layout.preferredWidth: 140
+                                    from: 0.5
+                                    to: 4
+                                    stepSize: 0.1
+                                    snapMode: Slider.SnapAlways
+                                    value: win.sketchStrength
+                                    focusPolicy: Qt.NoFocus
+                                    onMoved: win.sketchStrength = Math.round(value * 10) / 10
+                                    ToolTip.visible: hovered || pressed
+                                    ToolTip.text: qsTr("Detail %1").arg(win.sketchStrength.toLocaleString(Qt.locale(), "f", 1))
+                                    ToolTip.delay: 300
+                                }
+                                Label {
+                                    text: qsTr("Detailed")
+                                    font.pixelSize: 12
+                                    color: win.overMuted
                                 }
                             }
                         }
@@ -1348,10 +1358,9 @@ ApplicationWindow {
                                 height: implicitHeight
                                 Connections {
                                     target: backend.simulator
-                                    // Lit, the beams show; off, no aiming.
+                                    // Off, no aiming.
                                     function onActiveChanged() {
-                                        if (backend.simulator.active) win.showBeams = true
-                                        else simPanel.aiming = false
+                                        if (!backend.simulator.active) simPanel.aiming = false
                                     }
                                 }
                             }
@@ -1936,7 +1945,8 @@ ApplicationWindow {
                             Repeater {
                                 model: [
                                     { text: qsTr("Fixture IDs"), what: "id" },
-                                    { text: qsTr("Patch"), what: "patch" }
+                                    { text: qsTr("Patch"), what: "patch" },
+                                    { text: qsTr("Stage directions"), what: "directions" }
                                 ]
                                 CheckBox {
                                     required property var modelData
@@ -1970,7 +1980,7 @@ ApplicationWindow {
                                     { text: qsTr("Patch"), key: "patch" }, { text: qsTr("X"), key: "x" },
                                     { text: qsTr("Y"), key: "y" }, { text: qsTr("Z"), key: "z" },
                                     { text: qsTr("Layer"), key: "layer" }, { text: qsTr("Pipe"), key: "pipe" },
-                                    { text: qsTr("Gel"), key: "gel" }, { text: qsTr("Purpose"), key: "purpose" },
+                                    { text: qsTr("Group name"), key: "group" }, { text: qsTr("Gel"), key: "gel" }, { text: qsTr("Purpose"), key: "purpose" },
                                     { text: qsTr("Power"), key: "power" }, { text: qsTr("Weight"), key: "weight" }
                                 ]
                                 CheckBox {
@@ -2512,7 +2522,6 @@ ApplicationWindow {
                     { keys: "L", action: qsTr("Show or hide addresses") },
                     { keys: "Tab", action: qsTr("Plot, 3D, preview or patch list") },
                     { keys: "3", action: qsTr("The rig in 3D") },
-                    { keys: "B", action: qsTr("Show or hide the beams in 3D") },
                     { keys: "K", action: qsTr("Sketch look in 3D: lines, fixtures as boxes") },
                     { keys: "O", action: qsTr("Simulate: light the rig from the programmer") },
                     { keys: "W", action: qsTr("Aim the selected fixtures with a click in 3D") },

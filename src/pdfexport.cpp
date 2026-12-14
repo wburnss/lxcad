@@ -100,6 +100,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4"));
     style.showIds = sheetLabelShown(view, QStringLiteral("id"));
     style.showPatch = sheetLabelShown(view, QStringLiteral("patch"));
+    style.showDirections = sheetLabelShown(view, QStringLiteral("directions"));
     if (view == QLatin1String("top"))
         PlanRenderer::paint(painter, *this, t, drawing, style);
     else {
@@ -242,6 +243,7 @@ QList<ReportColumn> reportColumnsOf(const QStringList &keys) {
         {QStringLiteral("patch"), Plan::tr("Patch"), 0.08, Qt::AlignRight}, {QStringLiteral("x"), Plan::tr("X"), 0.09, Qt::AlignRight},
         {QStringLiteral("y"), Plan::tr("Y"), 0.09, Qt::AlignRight}, {QStringLiteral("z"), Plan::tr("Z"), 0.09, Qt::AlignRight},
         {QStringLiteral("layer"), Plan::tr("Layer"), 0.14, Qt::AlignLeft}, {QStringLiteral("pipe"), Plan::tr("Pipe"), 0.14, Qt::AlignLeft},
+        {QStringLiteral("group"), Plan::tr("Group name"), 0.14, Qt::AlignLeft},
         {QStringLiteral("gel"), Plan::tr("Gel"), 0.08, Qt::AlignLeft}, {QStringLiteral("purpose"), Plan::tr("Purpose"), 0.16, Qt::AlignLeft},
         {QStringLiteral("power"), Plan::tr("Power"), 0.08, Qt::AlignRight}, {QStringLiteral("weight"), Plan::tr("Weight"), 0.08, Qt::AlignRight},
     };
@@ -393,6 +395,7 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
     // Never "-0.00".
     const auto metres = [&](double mm) { return locale.toString(std::abs(mm) < 5 ? 0.0 : mm / 1000.0, 'f', 2); };
     const QHash<QString, int> heads = structureHeads();
+    const QHash<QString, QString> groups = groupLabels();
     // Shaded every other line of a type, its first one plain.
     int stripe = 0;
     for (int line = 0; line < lines.size(); ++line) {
@@ -436,6 +439,8 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
                 const auto it = heads.constFind(f.pipe);
                 return it != heads.cend() ? m_pipes[*it].name : QString();
             }
+            if (key == QLatin1String("group"))
+                return groups.value(f.group);
             if (key == QLatin1String("gel"))
                 return f.gel;
             if (key == QLatin1String("purpose"))

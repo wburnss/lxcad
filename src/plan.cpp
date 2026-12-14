@@ -631,7 +631,8 @@ const QStringList &reportKeys() {
     static const QStringList keys{QStringLiteral("id"),     QStringLiteral("type"),    QStringLiteral("mode"),
                                   QStringLiteral("channels"), QStringLiteral("patch"), QStringLiteral("x"),
                                   QStringLiteral("y"),      QStringLiteral("z"),       QStringLiteral("layer"),
-                                  QStringLiteral("pipe"),   QStringLiteral("gel"),     QStringLiteral("purpose"),
+                                  QStringLiteral("pipe"),   QStringLiteral("group"),   QStringLiteral("gel"),
+                                  QStringLiteral("purpose"),
                                   QStringLiteral("power"),  QStringLiteral("weight")};
     return keys;
 }
@@ -892,7 +893,7 @@ int Plan::addSketchView(const QVector3D &eye, const QVector3D &look) {
     return int(m_sketchViews.size()) - 1;
 }
 
-int Plan::addShot(const QImage &image, const QString &style, int strength, const QVector3D &eye, const QVector3D &look) {
+int Plan::addShot(const QImage &image, const QString &style, double strength, const QVector3D &eye, const QVector3D &look) {
     if (image.isNull())
         return -1;
     // A sketch's flat colors keep best as PNG; a lit view is a photograph.
@@ -907,7 +908,7 @@ int Plan::addShot(const QImage &image, const QString &style, int strength, const
     const QString id = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex().left(16));
     m_shotData.insert(id, data);
     checkpoint();
-    m_shots.append({id, sketch ? QStringLiteral("sketch") : QStringLiteral("normal"), std::clamp(strength, 1, 3), eye, look});
+    m_shots.append({id, sketch ? QStringLiteral("sketch") : QStringLiteral("normal"), std::clamp(strength, 0.5, 4.0), eye, look});
     fitSketchPages();
     commit();
     return int(m_shots.size()) - 1;
@@ -2145,11 +2146,15 @@ void Plan::duplicateSelection() {
     QHash<QString, QString> pipeCopies;
     // Copies of a group make a group of their own.
     QHash<QString, QString> groups;
-    auto regroup = [&groups](const QString &g) {
+    auto regroup = [&](const QString &g) {
         if (g.isEmpty())
             return QString();
-        if (!groups.contains(g))
+        if (!groups.contains(g)) {
             groups.insert(g, newUuid());
+            // The copy keeps its name, told apart from the original.
+            if (const QString name = m_groupNames.value(g); !name.isEmpty())
+                m_groupNames.insert(groups.value(g), name + QStringLiteral(" ") + tr("copy"));
+        }
         return groups.value(g);
     };
     for (const Pipe &p : QList<Pipe>(m_pipes)) {
@@ -2218,11 +2223,19 @@ bool Plan::copySelection() {
             tapes.append(tapeToJson(t));
     if (pipes.isEmpty() && fixtures.isEmpty() && tapes.isEmpty())
         return false;
+    QJsonObject names;
+    for (const QJsonArray &list : {pipes, fixtures, tapes})
+        for (const QJsonValue &v : list) {
+            const QString g = v.toObject().value(QStringLiteral("group")).toString();
+            if (!g.isEmpty() && m_groupNames.contains(g))
+                names.insert(g, m_groupNames.value(g));
+        }
     const QByteArray data = QJsonDocument(QJsonObject{
         {QStringLiteral("format"), QStringLiteral("lxcad-clipboard")},
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
         {QStringLiteral("tapes"), tapes},
+        {QStringLiteral("groupNames"), names.isEmpty() ? QJsonValue() : QJsonValue(names)},
     }).toJson(QJsonDocument::Compact);
     auto *mime = new QMimeData;
     mime->setData(QString::fromLatin1(kClipboardMime), data);
@@ -2295,11 +2308,21 @@ bool Plan::paste(const QVariant &at) {
     checkpoint();
     QHash<QString, QString> pipeCopies;
     QHash<QString, QString> groups;
-    auto regroup = [&groups](const QString &g) {
+    // Names the copied groups had, kept with them.
+    const QJsonObject names = json.value(QStringLiteral("groupNames")).toObject();
+    auto regroup = [&](const QString &g) {
         if (g.isEmpty())
             return QString();
-        if (!groups.contains(g))
+        if (!groups.contains(g)) {
             groups.insert(g, newUuid());
+            QString name = names.value(g).toString();
+            if (!name.isEmpty()) {
+                const QList<QString> taken = m_groupNames.values();
+                if (taken.contains(name))
+                    name += QStringLiteral(" ") + tr("copy");
+                m_groupNames.insert(groups.value(g), name);
+            }
+        }
         return groups.value(g);
     };
     QStringList copies;
@@ -3493,6 +3516,12 @@ bool Plan::groupSelection() {
         return false;
     checkpoint();
     const QString group = newUuid();
+    // Groups joined into one: it keeps the first name among them.
+    for (const QString &uuid : std::as_const(m_selection))
+        if (const QString name = m_groupNames.value(groupId(uuid)); !name.isEmpty()) {
+            m_groupNames.insert(group, name);
+            break;
+        }
     for (Fixture &f : m_fixtures)
         if (m_selection.contains(f.uuid)) f.group = group;
     for (Pipe &p : m_pipes)
@@ -3502,6 +3531,47 @@ bool Plan::groupSelection() {
     commit();
     updateSelectionInfo();
     return true;
+}
+
+bool Plan::setGroupName(const QString &name) {
+    QSet<QString> groups;
+    for (const QString &uuid : std::as_const(m_selection))
+        if (const QString g = groupId(uuid); !g.isEmpty())
+            groups.insert(g);
+    if (groups.size() != 1)
+        return false;
+    const QString group = *groups.cbegin(), trimmed = name.trimmed();
+    if (m_groupNames.value(group) == trimmed)
+        return true;
+    checkpoint();
+    if (trimmed.isEmpty())
+        m_groupNames.remove(group);
+    else
+        m_groupNames.insert(group, trimmed);
+    commit();
+    return true;
+}
+
+QHash<QString, QString> Plan::groupLabels() const {
+    QHash<QString, QString> out;
+    int unnamed = 0;
+    auto add = [&](const QString &g) {
+        if (g.isEmpty() || out.contains(g))
+            return;
+        const QString name = m_groupNames.value(g);
+        out.insert(g, name.isEmpty() ? tr("Group %1").arg(++unnamed) : name);
+    };
+    for (const Fixture &f : m_fixtures) add(f.group);
+    for (const Pipe &p : m_pipes) add(p.group);
+    for (const Tape &t : m_tapes) add(t.group);
+    return out;
+}
+
+int Plan::fixturesOfType(const QString &fileName) const {
+    const QString now = m_library ? m_library->current(fileName) : fileName;
+    return int(std::count_if(m_fixtures.cbegin(), m_fixtures.cend(), [&](const Fixture &f) {
+        return f.type == fileName || (m_library && m_library->current(f.type) == now);
+    }));
 }
 
 bool Plan::ungroupSelection() {
@@ -3838,6 +3908,9 @@ void Plan::updateSelectionInfo() {
         }
         info.insert(QStringLiteral("grouped"), !loose && groups.size() == 1 && m_selection.size() > 1);
         info.insert(QStringLiteral("inGroup"), !groups.isEmpty());
+        // One group (all of it or part of it): its name can be given.
+        info.insert(QStringLiteral("oneGroup"), groups.size() == 1);
+        info.insert(QStringLiteral("groupName"), groups.size() == 1 ? m_groupNames.value(*groups.cbegin()) : QString());
         info.insert(QStringLiteral("canGroup"), m_selection.size() > 1 && (loose || groups.size() > 1));
         bool moved = false;
         for (const Fixture *f : std::as_const(fixtures))
@@ -4088,6 +4161,7 @@ void Plan::updateRows() {
         return a->address < b->address;
     });
     m_rows.clear();
+    const QHash<QString, QString> groups = groupLabels();
     for (const Fixture *f : sorted) {
         const GdtfType *t = m_library ? m_library->type(f->type) : nullptr;
         const Pipe *p = pipe(f->pipe);
@@ -4105,6 +4179,7 @@ void Plan::updateRows() {
             {QStringLiteral("address"), f->address},
             {QStringLiteral("end"), f->address > 0 ? f->address + size - 1 : 0},
             {QStringLiteral("pipe"), p ? p->name : QString()},
+            {QStringLiteral("group"), groups.value(f->group)},
             {QStringLiteral("gel"), f->gel},
             {QStringLiteral("layer"), l ? l->name : QString()},
             {QStringLiteral("layerColor"), l ? l->color : QString()},
@@ -4139,6 +4214,18 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
         {QStringLiteral("snapshots"), m_snapshots.isEmpty() ? QJsonValue() : QJsonValue(m_snapshots)},
+        {QStringLiteral("groupNames"), [this] {
+             // Only the groups that are still there.
+             QSet<QString> live;
+             for (const Fixture &f : m_fixtures) live.insert(f.group);
+             for (const Pipe &p : m_pipes) live.insert(p.group);
+             for (const Tape &t : m_tapes) live.insert(t.group);
+             QJsonObject o;
+             for (auto it = m_groupNames.cbegin(); it != m_groupNames.cend(); ++it)
+                 if (live.contains(it.key()))
+                     o.insert(it.key(), it.value());
+             return o.isEmpty() ? QJsonValue() : QJsonValue(o);
+         }()},
         {QStringLiteral("sheetPages"), QJsonArray::fromStringList(m_sheetPages)},
         {QStringLiteral("sheetLabelUnits"), QStringLiteral("paper")},
         {QStringLiteral("freeScale"), m_freeScales.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList([this] {
@@ -4249,6 +4336,12 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     m_sketchDetail = std::clamp(json.value(QStringLiteral("sketchDetail")).toInt(0), 0, 3);
     m_snapshots = json.value(QStringLiteral("snapshots")).toArray();
+    m_groupNames.clear();
+    {
+        const QJsonObject names = json.value(QStringLiteral("groupNames")).toObject();
+        for (auto it = names.constBegin(); it != names.constEnd(); ++it)
+            m_groupNames.insert(it.key(), it.value().toString());
+    }
     {
         const auto view = [](const QJsonValue &value) {
             const QJsonArray c = value.toArray();
@@ -4268,7 +4361,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
             const QJsonObject o = v.toObject();
             const QJsonArray c = o.value(QStringLiteral("camera")).toArray();
             Shot s{o.value(QStringLiteral("id")).toString(), o.value(QStringLiteral("style")).toString(),
-                   std::clamp(o.value(QStringLiteral("strength")).toInt(2), 1, 3)};
+                   std::clamp(o.value(QStringLiteral("strength")).toDouble(2), 0.5, 4.0)};
             if (c.size() == 6) {
                 s.eye = QVector3D(float(c[0].toDouble()), float(c[1].toDouble()), float(c[2].toDouble()));
                 s.look = QVector3D(float(c[3].toDouble()), float(c[4].toDouble()), float(c[5].toDouble()));
@@ -4390,6 +4483,7 @@ void Plan::clear() {
     m_blockPlaces.clear();
     m_blockSizes.clear();
     m_sheetOffsets.clear();
+    m_groupNames.clear();
     m_pipes.clear();
     m_fixtures.clear();
     m_tapes.clear();

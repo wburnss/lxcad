@@ -182,6 +182,33 @@ double angleOf(const GdtfChannel &c, const QByteArray &frame, const QList<int> &
     return from + std::clamp(fraction, 0.0, 1.0) * (to - from);
 }
 
+// A level attribute's physical top: files give the dimmer or an LED as 0 to
+// 1, or else as 0 to 100.
+double levelTop(const GdtfChannel &c, const QString &attribute) {
+    for (const GdtfFunction &f : c.functions)
+        if (f.attribute == attribute) {
+            const double top = std::max(std::abs(f.physicalFrom), std::abs(f.physicalTo));
+            return top > 1.5 ? top : 1;
+        }
+    return 1;
+}
+
+// A level (0 to 1) as the channel's value, whichever scale the file uses.
+qint64 encodeLevel(const GdtfChannel &c, const QString &attribute, double level) {
+    return encodePhysical(c, [&](const GdtfFunction &f) { return f.attribute == attribute; }, level * levelTop(c, attribute));
+}
+
+double levelOf(const Reading &r) {
+    const double top = std::max(std::abs(r.function->physicalFrom), std::abs(r.function->physicalTo));
+    return std::clamp(top > 1.5 ? r.physical / top : r.physical, 0.0, 1.0);
+}
+
+// How bright a beam looks for its luminous flux, about 1 for a 10,000 lm
+// light: a blinder's 25,000 lm stands out, a small LED's 1,000 does not.
+double punchOf(double flux) {
+    return flux > 0 ? std::clamp(std::sqrt(flux / 10000), 0.6, 1.8) : 1;
+}
+
 QVariantMap range(double lo, double hi) {
     return {{QStringLiteral("min"), std::min(lo, hi)}, {QStringLiteral("max"), std::max(lo, hi)}};
 }
@@ -280,6 +307,7 @@ const Simulator::Rig &Simulator::rig(const QString &type, const QString &modeNam
         r.wheelNames = t->wheelNames;
         r.wheelMedia = t->wheelMedia;
         r.file = t->fileName;
+        r.punch = punchOf(t->luminousFlux > 0 ? t->luminousFlux : v->luminousFlux);
         r.emitters = t->emitterColors;
         QSet<QString> names;
         for (const GdtfJoint &j : v->joints)
@@ -409,7 +437,7 @@ QByteArray Simulator::encode(const Fixture &f, const Rig &rig) const {
         };
         auto is = [](const QString &a) { return [a](const GdtfFunction &f) { return f.attribute == a; }; };
         if (values.contains(QStringLiteral("dimmer")) && hasFunction(c, QStringLiteral("Dimmer"))) {
-            put(encodePhysical(c, is(QStringLiteral("Dimmer")), dimmer));
+            put(encodeLevel(c, QStringLiteral("Dimmer"), dimmer));
         } else if (values.contains(QStringLiteral("pan")) && hasFunction(c, QStringLiteral("Pan"))) {
             const double deg = values.value(QStringLiteral("pan")).toDouble();
             for (const GdtfFunction &fn : c.functions)
@@ -458,12 +486,12 @@ QByteArray Simulator::encode(const Fixture &f, const Rig &rig) const {
         } else if (isAdditive(main) && (colored || (!hasDimmer && values.contains(QStringLiteral("dimmer"))))) {
             const int p = primary(main);
             const double level = (colored ? (p >= 0 ? rgbw[p] : 0.0) : 1.0) * (hasDimmer ? 1.0 : dimmer);
-            put(encodePhysical(c, is(main), level));
+            put(encodeLevel(c, main, level));
         } else if (colored && main.startsWith(QLatin1String("ColorSub_"))) {
             const QString k = main.section(QLatin1Char('_'), -1);
             const double v = k == QLatin1String("C") ? 1 - color.redF() : k == QLatin1String("M") ? 1 - color.greenF()
                            : k == QLatin1String("Y") ? 1 - color.blueF() : 0;
-            put(encodePhysical(c, is(main), v));
+            put(encodeLevel(c, main, v));
         } else if (colored && isWheelColor(c.functions.first())) {
             // The nearest filter on the wheel, or none where the light mixes its own.
             const QList<QColor> filters = rig.wheels.value(c.functions.first().wheel);
@@ -545,7 +573,7 @@ Simulator::FixtureState Simulator::evaluate(const Fixture &f) {
                 continue;
             const QString &a = rd.function->attribute;
             if (a == QLatin1String("Dimmer")) {
-                dimmer *= std::clamp(rd.physical, 0.0, 1.0);
+                dimmer *= levelOf(rd);
             } else if (a.startsWith(QLatin1String("Shutter"))) {
                 if (a.contains(QLatin1String("Strobe"))) {
                     const double hz = rd.physical > 0 ? std::min(rd.physical, 25.0) : 5;
@@ -557,10 +585,10 @@ Simulator::FixtureState Simulator::evaluate(const Fixture &f) {
             } else if (isAdditive(a)) {
                 additive = true;
                 const QColor e = r.emitters.value(rd.function->emitter, emitterGuess(a));
-                add += QVector3D(float(e.redF()), float(e.greenF()), float(e.blueF())) * float(std::clamp(rd.physical, 0.0, 1.0));
+                add += QVector3D(float(e.redF()), float(e.greenF()), float(e.blueF())) * float(levelOf(rd));
             } else if (a.startsWith(QLatin1String("ColorSub_"))) {
                 const QString k = a.section(QLatin1Char('_'), -1);
-                const float v = 1 - float(std::clamp(rd.physical, 0.0, 1.0));
+                const float v = 1 - float(levelOf(rd));
                 if (k == QLatin1String("C")) filter.setX(filter.x() * v);
                 else if (k == QLatin1String("M")) filter.setY(filter.y() * v);
                 else if (k == QLatin1String("Y")) filter.setZ(filter.z() * v);
@@ -673,6 +701,7 @@ QVariantMap Simulator::pose(const QString &uuid, int) {
             {QStringLiteral("intensity"), b.intensity},
             {QStringLiteral("angle"), b.angle},
             {QStringLiteral("length"), std::max(0.5, t) * 100},
+            {QStringLiteral("punch"), r.punch},
         });
     }
     return {{QStringLiteral("joints"), joints}, {QStringLiteral("beams"), beams}};
@@ -716,8 +745,10 @@ QVariantList Simulator::spots(int revision) {
                 {QStringLiteral("gobo"), b.gobo},
                 // As light on a floor: the same light over a bigger pool is dimmer.
                 // A gobo lets through only its pattern, which carries the light then.
+                // Spread wide, it fades, but less than the area grows: the eye
+                // sees a blinder's flood still bright.
                 {QStringLiteral("intensity"), std::min(b.gobo.isEmpty() ? 0.8 : 0.95,
-                                                       (b.gobo.isEmpty() ? 0.9 : 3.5) * b.intensity / (1 + std::pow(radius / 1.5, 2) / across))
+                                                       (b.gobo.isEmpty() ? 0.9 : 3.5) * r.punch * b.intensity / (1 + radius / 2.5 / across))
                                                   / std::sqrt(std::max(1.0, double(it->beams.size())))},
             });
         }

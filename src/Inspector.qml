@@ -131,7 +131,9 @@ Rectangle {
                     wrapMode: Text.Wrap
                     font.pixelSize: 12
                     color: win.muted
-                    text: inspector.info.grouped === true ? qsTr("A group: picked and moved together. Alt+click picks one of it.")
+                    text: inspector.info.grouped === true
+                          ? (inspector.info.groupName ? qsTr("“%1”, a group: picked and moved together. Alt+click picks one of it.").arg(inspector.info.groupName)
+                                                      : qsTr("A group: picked and moved together. Alt+click picks one of it."))
                           : inspector.info.inGroup === true ? qsTr("Part of it is grouped.")
                           : qsTr("Group them to pick and move them together.")
                 }
@@ -153,6 +155,15 @@ Rectangle {
                     Material.roundedScale: theme.radius
                     onClicked: plan.ungroupSelection()
                 }
+            }
+            // A group's name, for the one group the selection is or is in.
+            InspectorField {
+                objectName: "groupNameField"
+                Layout.fillWidth: true
+                visible: inspector.info.oneGroup === true
+                label: qsTr("Group name")
+                value: inspector.info.groupName || ""
+                onCommitted: (t) => plan.setGroupName(t)
             }
 
             // Nothing selected: the plan itself.
