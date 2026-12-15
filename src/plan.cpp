@@ -2018,21 +2018,32 @@ QList<Plan::Rail> Plan::rails(const Pipe &p, bool every) {
     QVector3D along, across, up;
     p.frame(&along, &across, &up);
     const double mid = truss->height / 2;
-    QList<QPair<QVector3D, double>> tubes; // offset from the middle line, and its height there
-    double lowest = 1e18;
+    struct Tube {
+        QVector3D off; // from the middle line
+        double z;      // its height there
+        double side;   // across its own section, toward the sky: its top chords highest
+    };
+    QList<Tube> tubes;
+    double lowest = 1e18, lowestSide = 1e18;
+    // A truss rolled over has its top toward the floor; on its side, none.
+    const double sky = std::abs(up.z()) < 0.02 ? 0 : (up.z() > 0 ? 1 : -1);
     for (const auto &[y, z] : truss->chords()) {
         const QVector3D off = across * float(y) + up * float(z - mid);
-        tubes.append({off, off.z()});
+        tubes.append({off, off.z(), sky * (z - mid)});
         lowest = std::min(lowest, double(off.z()));
+        lowestSide = std::min(lowestSide, sky * (z - mid));
     }
     // The lowest first: seen from above, a chord over another gives way to it.
-    std::stable_sort(tubes.begin(), tubes.end(), [](const auto &x, const auto &y) { return x.second < y.second; });
+    std::stable_sort(tubes.begin(), tubes.end(), [](const Tube &x, const Tube &y) { return x.z < y.z; });
     QList<Rail> out;
-    for (const auto &[off, z] : tubes)
-        if (every || z <= lowest + truss->chord / 2 + 1) {
-            const QVector3D from = p.a3() + QVector3D(0, 0, float(mid)) + off, to = p.b3() + QVector3D(0, 0, float(mid)) + off;
+    for (const Tube &t : std::as_const(tubes))
+        if (every || t.z <= lowest + truss->chord / 2 + 1) {
+            const QVector3D from = p.a3() + QVector3D(0, 0, float(mid)) + t.off, to = p.b3() + QVector3D(0, 0, float(mid)) + t.off;
+            // Upper by its own section, not by height: a tilted truss's back chord
+            // may be higher than its front one, and is still a lower chord.
+            const bool upper = sky != 0 && t.side > lowestSide + truss->chord / 2 + 1;
             out.append({QPointF(from.x(), from.y()), QPointF(to.x(), to.y()), from.z() - truss->chord / 2 - kClampDrop,
-                        to.z() - truss->chord / 2 - kClampDrop, z > lowest + truss->chord / 2 + 1, truss->chord + kClampDrop});
+                        to.z() - truss->chord / 2 - kClampDrop, upper, truss->chord + kClampDrop});
         }
     return out;
 }

@@ -2642,6 +2642,33 @@ private slots:
         QVERIFY(!t.plan.fixtures().first().standing);
     }
 
+    void aTiltedTrianglesBackChordStillHangs() {
+        // A triangle tilted 20° on its length: its back chord is higher than its
+        // front one, yet a lower chord; only its top one takes a fixture standing.
+        // (At 30° its top chord is straight over its back one from above.)
+        Fixture_ t;
+        const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        t.plan.select(truss);
+        t.plan.setSelected("truss", "asd-sx290");
+        t.plan.rotateSelection(20, "side");
+        const QList<Plan::Rail> rails = Plan::rails(t.plan.pipes().first(), true);
+        QCOMPARE(rails.size(), 3);
+        int uppers = 0;
+        double x = -2000;
+        for (const Plan::Rail &r : rails) {
+            uppers += r.upper;
+            const QPointF at = (r.a + r.b) / 2 + QPointF(x - (r.a + r.b).x() / 2, 0);
+            const QString lamp = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", at.x(), at.y(), true);
+            for (const Fixture &f : t.plan.fixtures())
+                if (f.uuid == lamp) {
+                    QCOMPARE(f.pipe, truss);
+                    QCOMPARE(f.standing, r.upper);
+                }
+            x += 2000;
+        }
+        QCOMPARE(uppers, 1);
+    }
+
     void trussesRollAndTheirFixturesFollowOrNot() {
         Fixture_ t;
         const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
