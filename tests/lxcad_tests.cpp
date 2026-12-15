@@ -1861,10 +1861,10 @@ private slots:
         QCOMPARE(s.fixtures, 1);
         f.plan.setSheetPage("loads", true);
         QVERIFY(f.plan.sheetPageList().contains("loads"));
-        QCOMPARE(f.plan.sheetPageList().count("loads"), 1);
-        // Again in French, each page followed by its copy.
+        QCOMPARE(f.plan.sheetPageList().count("loads"), 2); // its results, its method
+        // Again in French: both, then both again.
         f.plan.setLoadsInFrench(true);
-        QCOMPARE(f.plan.sheetPageList().count("loads"), 2);
+        QCOMPARE(f.plan.sheetPageList().count("loads"), 4);
         QImage page(1200, 850, QImage::Format_RGB32);
         page.fill(Qt::white);
         QPainter painter(&page);
@@ -1879,7 +1879,7 @@ private slots:
         QImage copy(1200, 850, QImage::Format_RGB32);
         copy.fill(Qt::white);
         QPainter copyPainter(&copy);
-        f.plan.paintSheetPage(copyPainter, QRectF(0, 0, 1200, 850), 1200 / 400.0, "loads", 1);
+        f.plan.paintSheetPage(copyPainter, QRectF(0, 0, 1200, 850), 1200 / 400.0, "loads", 2);
         copyPainter.end();
         QVERIFY(copy != page);
         QCOMPARE(QLocale().decimalPoint(), QLocale(QLocale::English).decimalPoint()); // the app's numbers as they were

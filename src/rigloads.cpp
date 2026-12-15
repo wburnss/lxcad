@@ -55,7 +55,7 @@ constexpr double kStep = 500;
 // to their anchors each time. The last pass is the answer; how far it moved,
 // in `moved` (mm).
 Structure::Result hangStill(QList<Structure::Node> &nodes, const QList<Structure::Element> &elements,
-                         const QHash<int, QStringList> &hoistsAt, double *moved) {
+                         const QHash<int, QStringList> &hoistsAt, double *moved, int *passes) {
     QList<QVector3D> anchors(nodes.size());
     for (auto it = hoistsAt.cbegin(); it != hoistsAt.cend(); ++it)
         anchors[it.key()] = nodes[it.key()].at + nodes[it.key()].chain;
@@ -63,20 +63,28 @@ Structure::Result hangStill(QList<Structure::Node> &nodes, const QList<Structure
     Structure::Result r;
     *moved = 0;
     for (int pass = 0; pass < 25; ++pass) {
+        *passes = pass + 1;
         r = Structure::solve(nodes, elements);
         if (!r.ok)
             return r;
-        // Its movement as a whole: the translation and turn closest to it.
+        // Its movement as a whole: the translation and turn closest to how its
+        // hoists' points move (they do not bend: the rest's sag stays out of it).
+        QList<int> held;
+        for (int i = 0; i < nodes.size(); ++i)
+            if (nodes[i].support && !r.slack.value(i))
+                held.append(i);
+        if (held.isEmpty())
+            break;
         QVector3D centre;
-        for (const Structure::Node &n : std::as_const(nodes))
-            centre += n.at;
-        centre /= float(nodes.size());
+        for (int i : std::as_const(held))
+            centre += nodes[i].at;
+        centre /= float(held.size());
         QVector3D t;
-        for (const QVector3D &u : std::as_const(r.displacement))
-            t += u;
-        t /= float(nodes.size());
+        for (int i : std::as_const(held))
+            t += r.displacement[i];
+        t /= float(held.size());
         double J[3][3] = {}, m[3] = {};
-        for (int i = 0; i < nodes.size(); ++i) {
+        for (int i : std::as_const(held)) {
             const QVector3D p = nodes[i].at - centre, u = r.displacement[i] - t;
             const QVector3D c = QVector3D::crossProduct(p, u);
             const double pv[3] = {p.x(), p.y(), p.z()}, pp = QVector3D::dotProduct(p, p);
@@ -104,9 +112,9 @@ Structure::Result hangStill(QList<Structure::Node> &nodes, const QList<Structure
         const QVector3D omega{float(w[0]), float(w[1]), float(w[2])};
         // Still where it is, its elastic sag aside: settled.
         double step = t.length();
-        for (const Structure::Node &n : std::as_const(nodes))
-            step = std::max(step, double((t + QVector3D::crossProduct(omega, n.at - centre)).length()));
-        if (step < 2)
+        for (int i : std::as_const(held))
+            step = std::max(step, double(r.displacement[i].length()));
+        if (step < 1)
             break;
         // Moved so, as a rigid body; its chains turned to their anchors.
         const float angle = omega.length();
@@ -515,7 +523,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
         Structure::Result r;
         QList<Structure::Node> hung = nodes; // as it hangs still, once settled
         if (loose.isNull())
-            r = hangStill(hung, elements, hoistsAt, &load.settle);
+            r = hangStill(hung, elements, hoistsAt, &load.settle, &load.settlePasses);
         else
             r.problem = Structure::Problem::Floating;
         load.ok = r.ok;
@@ -543,6 +551,9 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                         hl.kg = r.reactions[k.key()] / g / k.value().size();
                         hl.slack = r.slack[k.key()];
                         const QVector3D d = hung[k.key()].chain.normalized();
+                        hl.node = k.key();
+                        hl.anchor = h->anchor;
+                        hl.chain = hung[k.key()].chain.length();
                         hl.angle = qRadiansToDegrees(std::acos(std::clamp(double(d.z()), -1.0, 1.0)));
                         hl.sideKg = hl.kg * std::hypot(d.x(), d.y());
                     }
@@ -556,7 +567,8 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                 const double moment = r.moment[e] / 1e6, shear = r.shear[e] / 1000;
                 const TrussModel *model = elementModel[e];
                 const QVector3D a = nodes[elements[e].a].at, b = nodes[elements[e].b].at;
-                load.segments.append({a, b, moment, model && model->allowMoment > 0 ? moment / model->allowMoment : -1});
+                load.segments.append({a, b, moment, model && model->allowMoment > 0 ? moment / model->allowMoment : -1,
+                                      elements[e].a, elements[e].b});
                 if (moment > load.moment)
                     load.momentAt = (a + b) / 2;
                 load.moment = std::max(load.moment, moment);
@@ -575,6 +587,21 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
             }
             for (const QVector3D &d : r.displacement)
                 load.sag = std::max(load.sag, double(-d.z()));
+            // Its nodes, for the drawing of it moved and bent.
+            load.elements = int(firstTie);
+            for (int k = 0; k < nodes.size(); ++k) {
+                load.drawnNodes.append(nodes[k].at);
+                load.hungNodes.append(hung[k].at);
+                load.bend.append(r.displacement.value(k));
+            }
+            for (PointLoad &p : load.points) {
+                double best = 1e18;
+                for (int k = 0; k < nodes.size(); ++k)
+                    if (const double d = (nodes[k].at - p.at).lengthSquared(); d < best) {
+                        best = d;
+                        p.node = k;
+                    }
+            }
         }
         m_loads.append(load);
     }

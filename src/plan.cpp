@@ -772,7 +772,7 @@ QList<int> Plan::sheetPageUnits() const {
         const QString &kind = m_sheetPages[u];
         const int n = kind == QLatin1String("report") ? reportPageCount()
                       : kind == QLatin1String("positions") ? positionReportPageCount()
-                      : kind == QLatin1String("loads") ? std::max(1, loadSheetCount()) * (loadsFrenchCopies() ? 2 : 1) : 1;
+                      : kind == QLatin1String("loads") ? (loadSheetCount() == 0 ? 1 : loadSheetCount() * 2 * (loadsFrenchCopies() ? 2 : 1)) : 1;
         for (int i = 0; i < n; ++i)
             out.append(u);
     }

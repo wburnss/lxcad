@@ -37,6 +37,80 @@ QColor ratioColor(double ratio) {
     const double r = std::clamp(ratio, 0.0, 1.0);
     return QColor::fromHsvF(float((1 - r) * 0.33), 0.85f, r > 0.9 ? 0.85f : 0.7f);
 }
+// A page's words: the app's, or French on a French copy.
+class PageWords {
+public:
+    explicit PageWords(bool french) : m_french(french ? Translator::fixed(QStringLiteral("fr")) : nullptr) {}
+    QString operator()(const char *text, const char *disambiguation = nullptr, int n = -1) const {
+        if (!m_french)
+            return QCoreApplication::translate("Plan", text, disambiguation, n);
+        QString out = m_french->translate("Plan", text, disambiguation, n);
+        if (out.isEmpty())
+            out = QString::fromUtf8(text);
+        if (n >= 0)
+            out.replace(QLatin1String("%n"), QLocale().toString(n));
+        return out;
+    }
+    // Something said already in the app's language: in French when it was the English.
+    QString again(const QString &said) const {
+        if (!m_french)
+            return said;
+        const QString out = m_french->translate("Plan", said.toUtf8().constData());
+        return out.isEmpty() ? said : out;
+    }
+
+private:
+    std::unique_ptr<Translator> m_french;
+};
+
+// Text down a column: headings, lines with a figure on the right, paragraphs, tables.
+struct Column {
+    QPainter &painter;
+    double dpmm;
+    QRectF area;
+    double y;
+    QFont font(double sizeMm, bool bold) const {
+        QFont f = painter.font();
+        f.setPixelSize(std::max(1, int(sizeMm * dpmm)));
+        f.setBold(bold);
+        return f;
+    }
+    void heading(const QString &t) {
+        y += 1.5 * dpmm;
+        painter.setFont(font(3.3, true));
+        painter.setPen(Qt::black);
+        painter.drawText(QRectF(area.left(), y, area.width(), 4.8 * dpmm), Qt::AlignLeft | Qt::AlignVCenter, t);
+        y += 4.8 * dpmm;
+        painter.setPen(QPen(Qt::black, 0.2 * dpmm));
+        painter.drawLine(QPointF(area.left(), y), QPointF(area.right(), y));
+        y += 0.8 * dpmm;
+    }
+    void para(const QString &t, double size = 2.5, const QColor &ink = Qt::black) {
+        painter.setFont(font(size, false));
+        painter.setPen(ink);
+        const QRectF r = painter.boundingRect(QRectF(area.left(), y, area.width(), 1000 * dpmm), Qt::TextWordWrap, t);
+        painter.drawText(QRectF(area.left(), y, area.width(), r.height()), Qt::TextWordWrap, t);
+        y += r.height() + 1.0 * dpmm;
+    }
+    // A row of cells: the first left, the rest right; shares of the width.
+    void row(const QStringList &cells, const QList<double> &shares, bool bold = false, const QColor &ink = Qt::black) {
+        painter.setFont(font(2.5, bold));
+        painter.setPen(ink);
+        double x = area.left();
+        for (int i = 0; i < cells.size() && i < shares.size(); ++i) {
+            const double w = shares[i] * area.width();
+            const QRectF r(x + 0.6 * dpmm, y, w - 1.2 * dpmm, 4 * dpmm);
+            painter.drawText(r, (i == 0 ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter,
+                             QFontMetricsF(painter.font()).elidedText(cells[i], Qt::ElideRight, r.width()));
+            x += w;
+        }
+        y += 4 * dpmm;
+        if (bold) {
+            painter.setPen(QPen(QColor(150, 150, 150), 0.15 * dpmm));
+            painter.drawLine(QPointF(area.left(), y), QPointF(area.right(), y));
+        }
+    }
+};
 } // namespace
 
 int Plan::loadSheetCount() const {
@@ -51,21 +125,15 @@ bool Plan::loadsFrenchCopies() const {
 void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, int sheet) const {
     const QList<StructureLoad> &loads = structureLoads();
     // With French copies, each page and then its copy.
+    // Each structure on two pages, its results then its method; with French
+    // copies, both and then both again in French.
     const int copies = loadsFrenchCopies() ? 2 : 1;
-    const int index = sheet / copies;
-    const bool french = copies == 2 && sheet % 2 == 1;
-    const std::unique_ptr<Translator> frenchCatalog = french ? Translator::fixed(QStringLiteral("fr")) : nullptr;
+    const int per = 2 * copies;
+    const int index = sheet / per;
+    const bool french = copies == 2 && sheet % per >= 2;
+    const bool methodPage = sheet % 2 == 1;
     // Its strings and its numbers in French there, the rest as the app is.
-    const auto tr = [&](const char *text, const char *disambiguation = nullptr, int n = -1) {
-        if (!french)
-            return QCoreApplication::translate("Plan", text, disambiguation, n);
-        QString out = frenchCatalog->translate("Plan", text, disambiguation, n);
-        if (out.isEmpty())
-            out = QString::fromUtf8(text);
-        if (n >= 0)
-            out.replace(QLatin1String("%n"), QLocale().toString(n));
-        return out;
-    };
+    const PageWords tr = PageWords(french);
     const QLocale appLocale;
     if (french)
         QLocale::setDefault(Translator::formatLocale(QStringLiteral("fr")));
@@ -85,7 +153,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         f.setBold(bold);
         return f;
     };
-    const int pages = std::max(1, int(loads.size())) * copies;
+    const int pages = loads.isEmpty() ? 1 : int(loads.size()) * per;
     // The heading, as the reports'.
     painter.setPen(Qt::black);
     painter.setFont(font(6, true));
@@ -110,18 +178,30 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     }
     const StructureLoad &s = loads[index];
     painter.drawText(QRectF(page.left(), page.top() + 9 * dpmm, page.width() * 0.8, 6 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
-                     tr("Load calculation · %1").arg(s.name));
+                     (methodPage ? tr("Load calculation, method · %1") : tr("Load calculation · %1")).arg(s.name));
+    if (methodPage) {
+        paintLoadMethod(painter, page, dpmm, s, french);
+        painter.restore();
+        return;
+    }
 
     const double top = page.top() + 19 * dpmm, bottom = page.bottom() - 7 * dpmm;
     const QRectF drawing(page.left(), top, page.width() * 0.56, bottom - top);
     const QRectF text(drawing.right() + 6 * dpmm, top, page.right() - drawing.right() - 6 * dpmm, bottom - top);
 
     // ---- The frame, from above and from the side it shows most of.
+    // As drawn, and as it hangs still with its bending made larger to be seen.
+    const bool simulated = s.ok && !s.hungNodes.isEmpty();
+    double biggestBend = 0;
+    for (const QVector3D &d : s.bend)
+        biggestBend = std::max(biggestBend, double(d.length()));
     QList<QVector3D> all;
     for (const LoadSegment &g : s.segments)
         all << g.a << g.b;
     for (const HoistLoad &h : s.hoists)
         all << h.at;
+    if (simulated)
+        all << s.hungNodes;
     double xSpan = 0, ySpan = 0;
     if (!all.isEmpty()) {
         double x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
@@ -141,7 +221,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     Q_UNUSED(xSpan)
     Q_UNUSED(ySpan)
     const double gap = 5 * dpmm;
-    const double viewHeight = (drawing.height() - gap - 8 * dpmm) / 2;
+    const double viewHeight = (drawing.height() - gap - 12 * dpmm) / 2;
     for (int v = 0; v < views.size(); ++v) {
         const QString &view = views[v].first;
         const double half = (drawing.width() - gap) / 2;
@@ -168,19 +248,46 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
             const QPointF q = project(view, p);
             return QPointF(inner.center().x() + (q.x() - mid.x()) * scale, inner.center().y() - (q.y() - mid.y()) * scale);
         };
-        // The pieces, coloured by how hard they bend.
+        // Its bending made larger so its largest shows some 4 mm on paper: 1, 2, 5, 10, 20…
+        double amplify = 1;
+        if (simulated && biggestBend * scale > 0)
+            for (const double step : {1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0})
+                if (biggestBend * scale * step <= 4 * dpmm)
+                    amplify = step;
+        const auto node = [&](int k, const QVector3D &fallback) {
+            if (!simulated || k < 0 || k >= s.hungNodes.size())
+                return fallback;
+            return s.hungNodes[k] + s.bend.value(k) * float(amplify);
+        };
+        // As drawn: thin, dashed, under it.
+        if (simulated) {
+            painter.setPen(QPen(QColor(160, 160, 160), 0.25 * dpmm, Qt::DashLine, Qt::RoundCap));
+            for (const LoadSegment &g : s.segments)
+                painter.drawLine(at(g.a), at(g.b));
+        }
+        // As it hangs still, bent: coloured by how hard it bends.
         for (const LoadSegment &g : s.segments) {
             painter.setPen(QPen(ratioColor(g.ratio), 0.9 * dpmm, Qt::SolidLine, Qt::RoundCap));
-            painter.drawLine(at(g.a), at(g.b));
+            painter.drawLine(at(node(g.na, g.a)), at(node(g.nb, g.b)));
         }
         // The fixtures.
         painter.setPen(Qt::NoPen);
         painter.setBrush(Qt::black);
         for (const PointLoad &p : s.points)
-            painter.drawEllipse(at(p.at), 0.7 * dpmm, 0.7 * dpmm);
+            painter.drawEllipse(at(node(p.node, p.at)), 0.7 * dpmm, 0.7 * dpmm);
+        if (simulated && amplify > 1) {
+            painter.setPen(Qt::darkGray);
+            painter.setFont(font(2.5, false));
+            painter.drawText(box.adjusted(0, 0, -2 * dpmm, -1.5 * dpmm), Qt::AlignRight | Qt::AlignBottom,
+                             tr("bending ×%1").arg(QLocale().toString(qRound(amplify))));
+        }
         // Its largest moment.
         if (s.moment > 0) {
-            const QPointF m = at(s.momentAt);
+            QVector3D where = s.momentAt;
+            for (const LoadSegment &g : s.segments)
+                if (std::abs(g.moment - s.moment) < 1e-9)
+                    where = (node(g.na, g.a) + node(g.nb, g.b)) / 2;
+            const QPointF m = at(where);
             painter.setPen(QPen(Qt::black, 0.25 * dpmm));
             painter.setBrush(Qt::NoBrush);
             painter.drawEllipse(m, 2 * dpmm, 2 * dpmm);
@@ -190,7 +297,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         // The hoists, with what each holds; those one behind the other as one.
         QList<QPair<QPointF, QList<const HoistLoad *>>> spots;
         for (const HoistLoad &h : s.hoists) {
-            const QPointF c = at(h.at);
+            const QPointF c = at(node(h.node, h.at));
             auto it = std::find_if(spots.begin(), spots.end(), [&](const auto &spot) { return QLineF(spot.first, c).length() < 6 * dpmm; });
             if (it == spots.end())
                 spots.append({c, {&h}});
@@ -202,7 +309,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
             const Hoist *hoist = this->hoist(h.uuid);
             if (!hoist)
                 continue;
-            const QPointF from = at(h.at), to = at(hoist->anchor);
+            const QPointF from = at(node(h.node, h.at)), to = at(hoist->anchor);
             QPointF d = to - from;
             const double length = std::hypot(d.x(), d.y());
             if (length < 0.5 * dpmm)
@@ -266,7 +373,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     }
     // The colours' key, under the views.
     {
-        const double y = drawing.bottom() - 6 * dpmm;
+        const double y = drawing.bottom() - 10 * dpmm;
         painter.setFont(font(2.6, false));
         painter.setPen(Qt::black);
         const QString key = tr("Bending, of what its truss allows:");
@@ -291,6 +398,15 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         painter.drawEllipse(QPointF(x, y + 2.5 * dpmm), 0.7 * dpmm, 0.7 * dpmm);
         painter.setPen(Qt::black);
         painter.drawText(QRectF(x + 2 * dpmm, y, 30 * dpmm, 5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter, tr("a fixture"));
+        // As drawn, as it hangs.
+        if (simulated) {
+            const double y2 = y + 4.5 * dpmm;
+            painter.setPen(QPen(QColor(160, 160, 160), 0.3 * dpmm, Qt::DashLine));
+            painter.drawLine(QPointF(drawing.left(), y2 + 2.5 * dpmm), QPointF(drawing.left() + 8 * dpmm, y2 + 2.5 * dpmm));
+            painter.setPen(Qt::black);
+            painter.drawText(QRectF(drawing.left() + 9.5 * dpmm, y2, drawing.width(), 5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
+                             tr("as drawn; in colour, as it hangs still on its chains, its bending made larger as said"));
+        }
     }
 
     // ---- The figures, down the right.
@@ -357,12 +473,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     if (!s.ok) {
         heading(tr("Not worked out"));
         // Said in the app's language; in French on the copy when it was the English.
-        QString error = s.error;
-        if (french) {
-            const QString again = frenchCatalog->translate("Plan", s.error.toUtf8().constData());
-            if (!again.isEmpty())
-                error = again;
-        }
+        const QString error = tr.again(s.error);
         para(error, 3, QColor(200, 30, 30));
     } else {
         heading(tr("Truss"));
@@ -400,26 +511,8 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         }
     }
 
-    heading(tr("How it is worked out"));
-    const QStringList steps = {
-        tr("1. Weight. W = lengths (the maker's published weights) + corners + couplings + fixtures (their GDTF weight); "
-           "each as a force F = m·g, g = 9.81 m/s². A corner without a published weight takes its series' weight a metre."),
-        tr("2. Frame. Each truss is a beam through the middle of its section, in 3D as it hangs, sloped or not, cut at most every 0.5 m; "
-           "pieces bolted end to end, crossing or laid on one another are joined where they meet. Six movements a node; K·u = F is solved for u."),
-        tr("3. Stiffness, from each series' chords and lacing (aluminium, E = 70 000 MPa, G = 26 300 MPa): "
-           "EI = E·ΣA·d² of its chords; shear GA = E·A·sin²α·cos α of its diagonals (Timoshenko beam); torsion GJ = 4·G·Ω² / ∮ds/t."),
-        tr("4. A hoist's chain pulls along itself, towards where it is hung (its anchor, fixed): R along the chain, R·cos θ up, "
-           "R·sin θ sideways, θ its angle off plumb. Across, a chain only hangs (a pendulum, its pull back R/L). Leaning chains pull "
-           "the truss apart or push it together between them (N), and each takes more than its share: R = V / cos θ."),
-        tr("5. A chain cannot push: a hoist that would have to (R < 0) goes slack, and the frame is worked out again without it. "
-           "ΣR·cos θ = W."),
-        tr("6. Bending in each piece: M = the larger of its ends' and its middle's (+ q·L²/8), against what the maker's load table allows: "
-           "M allowed = the least over its 4 to 10 m spans of max(P·L/4, q·L²/8) + w·L/8, its own weight w included. Shear the same way."),
-        tr("Not taken in: the hoists' and chains' own weight, a dynamic factor for hoisting, wind, people on the truss. "
-           "A guide to be checked by a qualified rigger, not a certificate."),
-    };
-    for (const QString &t : steps)
-        para(t, 2.45, t == steps.last() ? QColor(110, 110, 110) : QColor(Qt::black));
+    y += 2 * dpmm;
+    para(tr("How it is worked out, step by step, with its figures: on the next page."), 2.6, QColor(110, 110, 110));
 
     painter.setFont(font(2.6, false));
     painter.setPen(Qt::gray);
@@ -429,4 +522,135 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
                      QStringLiteral("LXCAD"));
     painter.restore();
+}
+
+void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, const StructureLoad &s, bool french) const {
+    const PageWords tr = PageWords(french);
+    const double g = Structure::kGravity;
+    const double top = page.top() + 19 * dpmm, bottom = page.bottom() - 7 * dpmm;
+    const double gap = 8 * dpmm, half = (page.width() - gap) / 2;
+    Column left{painter, dpmm, QRectF(page.left(), top, half, bottom - top), top};
+    Column right{painter, dpmm, QRectF(page.left() + half + gap, top, half, bottom - top), top};
+
+    // ---- The method, step by step, with this structure's own figures.
+    left.heading(tr("How it is worked out"));
+    const int nodes = int(s.drawnNodes.size());
+    left.para(tr("1. Weight. W = lengths (the maker's published weights) + corners + couplings + fixtures (their GDTF weight); "
+                 "each as a force F = m·g, g = 9.81 m/s². A corner without a published weight takes its series' weight a metre. "
+                 "Each piece's own weight is spread along it; a fixture hangs at the node nearest it on its pipe; a coupling kit "
+                 "at each joint between lengths."));
+    left.para(tr("2. Frame. Each truss is a beam through the middle of its section, in 3D as it hangs, sloped or not, cut at most "
+                 "every 0.5 m and wherever a load, a hoist or another piece meets it. Pieces bolted end to end share their node; "
+                 "pieces crossing or laid on one another are tied where they bear, by a short stiff link. Six movements a node "
+                 "(three along, three turning): K·u = F."));
+    if (nodes > 0)
+        left.para(tr("Here: %1 nodes, %2 pieces of beam, %3 unknowns.").arg(nodes).arg(s.elements).arg(6 * nodes), 2.5,
+                  QColor(40, 90, 160));
+    left.para(tr("3. Stiffness, from each series' chords and lacing (aluminium, E = 70 000 MPa, G = 26 300 MPa): EA = E·ΣA of its "
+                 "chords; EI = E·ΣA·d², d each chord's distance from the middle; shear GA = E·A·sin²α·cos α of the diagonals "
+                 "of a face (α their angle); torsion GJ = 4·G·Ω² / ∮ds/t for a closed section. Each piece of beam is a Timoshenko "
+                 "beam: its bending stiffness 12·EI / (L³·(1 + Φ)), Φ = 12·EI / (GA·L²), so a lattice's give in shear counts."));
+    left.para(tr("4. Hoists. A chain pulls along itself, towards where it is hung (its anchor, fixed): it is held very stiffly "
+                 "along its line (10 000 times the frame's stiffest), and across it hangs as a pendulum, its pull back R / L, "
+                 "L its length. R is not known before, so the frame is worked out again with each chain's R until none changes "
+                 "by 0.2 % of W. A chain hung θ off plumb holds R·cos θ up and pulls R·sin θ sideways."));
+    left.para(tr("5. Hanging still. Drawn where it is, a frame on leaning chains is not in balance: their pulls sideways do not "
+                 "cancel. It is moved as a whole, by the move and turn closest to its worked-out movement (least squares), "
+                 "each chain turned to its anchor again, and worked out again, until it moves less than 2 mm. Moving more than "
+                 "1.5 m, it would swing: not worked out."));
+    if (s.ok)
+        left.para(tr("Here: %n passes, moved %1 mm in all.", nullptr, s.settlePasses).arg(number(s.settle, 0)), 2.5, QColor(40, 90, 160));
+    left.para(tr("6. Slack. A chain cannot push: a hoist that would have to (R < 0) goes slack and the frame is worked out "
+                 "again without it."));
+    left.para(tr("7. Checks. Up: ΣR·cos θ = W. Sideways: the chains' pulls cancel, ΣR·sin θ = 0 as vectors. Then in each piece: "
+                 "M the larger of its ends' and its middle's (+ q·L²/8), against what the maker's load table allows, "
+                 "M allowed = the least over its 4 to 10 m spans of max(P·L/4, q·L²/8) + w·L/8, its own weight w included; "
+                 "shear V the same way; N, its pull or push along it, is given, not checked."));
+    left.para(tr("8. Solving. K·u = F by Cholesky on a band, the nodes renumbered so joined ones are near (reverse Cuthill-McKee)."));
+    left.para(tr("Not taken in: the hoists' and chains' own weight, a dynamic factor for hoisting, wind, people on the truss, "
+                 "a large change of shape of the frame itself (its bending is small: it is worked out where it hangs). "
+                 "A guide to be checked by a qualified rigger, not a certificate."),
+              2.4, QColor(110, 110, 110));
+
+    // ---- Its hoists and chains, figure by figure.
+    right.heading(tr("Hoists and their chains"));
+    const QList<double> hs = {0.17, 0.25, 0.1, 0.09, 0.1, 0.1, 0.09, 0.1};
+    right.row({tr("Hoist"), tr("Anchor X, Y, Z (m)"), tr("L (m)"), tr("θ"), tr("R (kg)"), tr("R·cos θ"), tr("R·sin θ"), tr("WLL")}, hs, true);
+    QVector3D sideways;
+    double up = 0;
+    for (const HoistLoad &h : s.hoists) {
+        const Hoist *hoist = this->hoist(h.uuid);
+        if (!hoist)
+            continue;
+        const double c = std::cos(qDegreesToRadians(h.angle)), sn = std::sin(qDegreesToRadians(h.angle));
+        up += h.kg * c;
+        if (h.node >= 0 && h.node < s.hungNodes.size()) {
+            QVector3D across = h.anchor - s.hungNodes[h.node];
+            across.setZ(0);
+            if (across.length() > 1e-3f)
+                sideways += across.normalized() * float(h.kg * sn);
+        }
+        const bool over = h.kg > hoist->capacity;
+        right.row({hoist->name,
+                   QStringLiteral("%1, %2, %3").arg(number(h.anchor.x() / 1000, 2), number(h.anchor.y() / 1000, 2), number(h.anchor.z() / 1000, 2)),
+                   number(h.chain / 1000, 2), QStringLiteral("%1°").arg(number(h.angle, 1)), h.slack ? tr("slack") : number(h.kg, 1),
+                   number(h.kg * c, 1), number(h.kg * sn, 1),
+                   QStringLiteral("%1 %").arg(qRound(h.kg / std::max(1.0, hoist->capacity) * 100))},
+                  hs, false, over ? QColor(200, 30, 30) : QColor(Qt::black));
+    }
+    if (s.ok) {
+        right.y += 1 * dpmm;
+        right.row({tr("Up: ΣR·cos θ"), QStringLiteral("%1 = W %2").arg(kg(up), kg(s.kg))}, {0.5, 0.5}, false);
+        right.row({tr("Sideways: ΣR·sin θ"), tr("%1, in balance").arg(kg(sideways.length()))}, {0.5, 0.5}, false);
+        right.row({tr("W, all it weighs"), QStringLiteral("%1 = %2 kN").arg(kg(s.kg), number(s.kg * g / 1000, 2))}, {0.5, 0.5}, false);
+    }
+
+    // ---- The series, as taken.
+    right.heading(tr("Truss series, as taken"));
+    const QList<double> ts = {0.19, 0.08, 0.11, 0.1, 0.11, 0.12, 0.12, 0.17};
+    right.row({tr("Series"), tr("kg/m"), tr("EI kN·m²"), tr("GA kN"), tr("GJ kN·m²"), tr("M allowed"), tr("V allowed"), tr("Source")}, ts, true);
+    QStringList seen;
+    for (const QString &uuid : s.pipes) {
+        const Pipe *p = pipe(uuid);
+        const TrussModel *t = p ? TrussModel::find(p->truss) : nullptr;
+        const QString id = t ? t->id : QString();
+        if (seen.contains(id))
+            continue;
+        seen.append(id);
+        const Structure::Section c = Structure::sectionOf(t);
+        const QString source = !t ? tr("aluminium tube")
+                               : t->allowMoment <= 0 ? tr("none published")
+                               : t->maker == QLatin1String("Prolyte") ? tr("Prolyte catalogue 2026")
+                                                                     : tr("%1 data sheet").arg(t->maker);
+        right.row({t ? t->label() : tr("Pipe ø 48.3 × 4"), number(c.kgPerMeter, 1), number(c.EIy / 1e9, 0), number(c.GAz / 1000, 0),
+                   number(c.GJ / 1e9, 0), t && t->allowMoment > 0 ? number(t->allowMoment, 1) : QStringLiteral("—"),
+                   t && t->allowShear > 0 ? number(t->allowShear, 1) : QStringLiteral("—"), source},
+                  ts);
+    }
+
+    // ---- What it comes to.
+    if (s.ok) {
+        right.heading(tr("What it comes to"));
+        const QList<double> rs = {0.6, 0.4};
+        right.row({tr("Largest bending moment M"), QStringLiteral("%1 kN·m").arg(number(s.moment, 2))}, rs);
+        if (s.momentRatio >= 0)
+            right.row({tr("  of what %1 allows").arg(s.truss), QStringLiteral("%1 %").arg(qRound(s.momentRatio * 100))}, rs, false,
+                      s.momentRatio > 1 ? QColor(200, 30, 30) : QColor(Qt::black));
+        right.row({tr("Largest shear V"), QStringLiteral("%1 kN").arg(number(s.shear, 2))}, rs);
+        if (s.shearRatio >= 0)
+            right.row({tr("  of what is allowed"), QStringLiteral("%1 %").arg(qRound(s.shearRatio * 100))}, rs, false,
+                      s.shearRatio > 1 ? QColor(200, 30, 30) : QColor(Qt::black));
+        right.row({tr("Largest axial force N"), s.axial >= 0 ? tr("%1 kN, pulled").arg(number(s.axial, 2))
+                                                              : tr("%1 kN, pushed").arg(number(-s.axial, 2))}, rs);
+        right.row({tr("Largest sag, as it hangs"), QStringLiteral("%1 mm").arg(number(s.sag, 1))}, rs);
+        right.row({tr("Moved to hang still"), QStringLiteral("%1 mm").arg(number(s.settle, 0))}, rs);
+    } else {
+        right.heading(tr("Not worked out"));
+        right.para(tr.again(s.error), 3, QColor(200, 30, 30));
+    }
+
+    painter.setFont(left.font(2.6, false));
+    painter.setPen(Qt::gray);
+    painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
+                     QStringLiteral("LXCAD"));
 }

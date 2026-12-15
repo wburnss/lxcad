@@ -409,16 +409,21 @@ public:
         QVector3D at;       // where it holds the frame, mm
         double angle = 0;   // its chain off plumb, degrees
         double sideKg = 0;  // its pull sideways, kg (the chain's along it in kg)
+        int node = -1;      // its node in the frame worked out
+        QVector3D anchor;   // where its chain is hung from, mm
+        double chain = 0;   // its chain's length, hanging still, mm
     };
     // A piece of the frame as worked out, and what bends it.
     struct LoadSegment {
         QVector3D a, b;  // mm
         double moment = 0; // kN·m
         double ratio = -1; // of what its truss allows; -1 not published
+        int na = -1, nb = -1; // its ends' nodes
     };
     struct PointLoad {
         QVector3D at; // mm
         double kg = 0;
+        int node = -1; // the node it hangs at
     };
     struct StructureLoad {
         QString name;
@@ -435,6 +440,10 @@ public:
         double sag = 0;       // its largest deflection, mm
         double axial = 0;     // its largest pull (+) or push (−) along a piece, kN
         double settle = 0;    // how far it moves on its chains to hang still, mm
+        int settlePasses = 0; // the moves it took to find where it hangs still
+        // Its nodes: as drawn, as they hang still, and then bent by its load (mm).
+        QList<QVector3D> drawnNodes, hungNodes, bend;
+        int elements = 0;     // the pieces it was cut into
         QString truss;        // the series its largest moment is in
         // What makes up its weight, kg.
         double trussKg = 0, cornerKg = 0, couplingKg = 0, fixtureKg = 0;
@@ -873,6 +882,8 @@ public:
     void paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, int sheet) const;
     // Whether the French copies are printed: asked, and not French already.
     bool loadsFrenchCopies() const;
+    // A structure's method page: its steps, its chains and series figure by figure.
+    void paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, const StructureLoad &s, bool french) const;
     void paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
 
     QJsonObject toJson() const;
