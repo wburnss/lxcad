@@ -43,8 +43,8 @@ const Mesh &loadSimplified(const QString &path, float cell);
 Mesh parse(const QByteArray &data);
 // What a .glb drawn in other units than glTF's metres (some makers' are in
 // millimetres) is multiplied by to be the size the description gives it:
-// 1, 0.001, 0.01 or 0.0254, told by how far off its size is; one no unit
-// brings near (a disc drawn 3 m across for 17.5 cm) is stretched to that size.
+// 1, 0.001, 0.01 or 0.0254 when that brings it within a fifth of it; else
+// stretched to that size (a disc drawn 685 mm across for 410).
 double unitScale(const Mesh &mesh, const QVector3D &size);
 
 } // namespace Glb

@@ -409,10 +409,13 @@ double unitScale(const Mesh &mesh, const QVector3D &size) {
             best = unit;
         }
     }
-    if (std::abs(std::log(extent / target)) <= std::log(5.0))
+    // Near enough in some unit: that unit. Else stretched to the size said,
+    // which GDTF holds to be the part's (some are drawn in no unit at all, or
+    // larger than the fixture: a Zonda 9 FX's disc 685 mm for 410).
+    const double near = std::log(1.2);
+    if (std::abs(std::log(extent / target)) <= near)
         return 1;
-    // No unit brings it near: stretched to the size said (some are drawn in no unit at all).
-    return off < std::log(3.0) ? best : target / extent;
+    return off <= near ? best : target / extent;
 }
 
 } // namespace Glb

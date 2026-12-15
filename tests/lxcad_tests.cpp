@@ -2705,8 +2705,11 @@ private slots:
         for (QVector3D &p : metres.points)
             p /= 1000;
         QCOMPARE(Glb::unitScale(metres, QVector3D(0.3f, 0.3f, 0.3f)), 1.0);
-        // A bit larger or smaller than said is not another unit.
-        QCOMPARE(Glb::unitScale(metres, QVector3D(0.5f, 0.5f, 0.5f)), 1.0);
+        // A little off is kept; more, made the size said.
+        QCOMPARE(Glb::unitScale(metres, QVector3D(0.33f, 0.33f, 0.33f)), 1.0);
+        QVERIFY(qAbs(Glb::unitScale(metres, QVector3D(0.5f, 0.5f, 0.5f)) - 0.5 / 0.3) < 1e-4);
+        // In millimetres and too large too (685 for 410): to 410.
+        QVERIFY(qAbs(Glb::unitScale(cube, QVector3D(0.18f, 0.18f, 0.18f)) - 0.18 / 300) < 1e-7);
         // Drawn in no unit: 300 across for 0.0175 m (17 times its size even in mm), made that size.
         QVERIFY(qAbs(Glb::unitScale(cube, QVector3D(0.0175f, 0.0175f, 0.0175f)) - 0.0175 / 300) < 1e-9);
         const QByteArray xml = R"(<?xml version="1.0" encoding="UTF-8"?>
