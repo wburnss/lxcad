@@ -2576,6 +2576,29 @@ private slots:
                          qPrintable(QString("%1 %2").arg(f.pos.x() - mid.x()).arg(f.pos.y() - mid.y())));
     }
 
+    void laidFlatAFixtureHangsOnATrianglesTopChord() {
+        // A triangle, two chords down and one up, tilted: laid flat, the one up
+        // takes a fixture too, clicked between the other two.
+        Fixture_ t;
+        const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        t.plan.select(truss);
+        t.plan.setSelected("truss", "asd-sx290");
+        t.plan.rotateSelection(30, "side");
+        const Plan &flat = t.plan.laidFlat();
+        QVERIFY(&flat != &t.plan);
+        QCOMPARE(Plan::rails(flat.pipes().first(), true).size(), 3);
+        const QPointF mid = flat.pipes().first().center();
+        double lowest = 1e9;
+        for (const double z : flat.railsOf(truss))
+            lowest = std::min(lowest, z);
+        const QString lamp = t.plan.addFixtureFlat("Acme@Probe@1.gdtf", "Basic", mid.x(), mid.y());
+        for (const Fixture &f : t.plan.laidFlat().fixtures())
+            if (f.uuid == lamp) {
+                QCOMPARE(f.pipe, truss);
+                QVERIFY2(f.z > lowest + 150, qPrintable(QString("%1 %2").arg(f.z).arg(lowest)));
+            }
+    }
+
     void trussesRollAndTheirFixturesFollowOrNot() {
         Fixture_ t;
         const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);

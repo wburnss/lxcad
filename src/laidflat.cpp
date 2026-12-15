@@ -166,7 +166,8 @@ bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn) {
         return false;
     QPointF on;
     double z = 0;
-    const QString uuid = flat.snapToPipe(flatAt, 600, &on, &z); // as plan.cpp's kSnap
+    // Any of its chords there, the nearest; as near, the lowest.
+    const QString uuid = flat.snapToChord(flatAt, 600, &on, &z); // as plan.cpp's kSnap
     const Leveling *l = levelingOf(uuid);
     if (!l)
         return false; // nothing there, or a level pipe: the plan's own way

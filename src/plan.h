@@ -945,7 +945,11 @@ public:
         double zb = 0; // at b
         double zAt(const QPointF &p) const;
     };
-    static QList<Rail> rails(const Pipe &p);
+    // Its lowest chords, what fixtures hang from; with `every`, all its chords,
+    // the lowest first (laid flat, any chord may take one, as on the ground).
+    static QList<Rail> rails(const Pipe &p, bool every = false);
+    // snapToPipe on every chord, not only the lowest.
+    QString snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z) const;
     // From the underside of the tube to where the fixture hangs: a hook clamp.
     static constexpr double kClampDrop = 80;
 

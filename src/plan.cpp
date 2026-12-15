@@ -2005,7 +2005,7 @@ void Plan::redo() {
 
 // ---------------------------------------------------------------- editing
 
-QList<Plan::Rail> Plan::rails(const Pipe &p) {
+QList<Plan::Rail> Plan::rails(const Pipe &p, bool every) {
     if (p.isCorner())
         return {};
     const TrussModel *truss = TrussModel::find(p.truss);
@@ -2025,14 +2025,41 @@ QList<Plan::Rail> Plan::rails(const Pipe &p) {
         tubes.append({off, off.z()});
         lowest = std::min(lowest, double(off.z()));
     }
+    // The lowest first: seen from above, a chord over another gives way to it.
+    std::stable_sort(tubes.begin(), tubes.end(), [](const auto &x, const auto &y) { return x.second < y.second; });
     QList<Rail> out;
     for (const auto &[off, z] : tubes)
-        if (z <= lowest + truss->chord / 2 + 1) {
+        if (every || z <= lowest + truss->chord / 2 + 1) {
             const QVector3D from = p.a3() + QVector3D(0, 0, float(mid)) + off, to = p.b3() + QVector3D(0, 0, float(mid)) + off;
             out.append({QPointF(from.x(), from.y()), QPointF(to.x(), to.y()), from.z() - truss->chord / 2 - kClampDrop,
                         to.z() - truss->chord / 2 - kClampDrop});
         }
     return out;
+}
+
+QString Plan::snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z) const {
+    QString best;
+    double bestDistance = tolerance;
+    for (const Pipe &pipe : m_pipes) {
+        if (!isVisible(pipe) || pipe.isCorner() || pipe.isStand())
+            continue;
+        for (const Rail &rail : rails(pipe, true)) {
+            if (QLineF(rail.a, rail.b).length() < 1)
+                continue;
+            QPointF c;
+            const double d = distanceToSegment(p, rail.a, rail.b, &c);
+            // Strictly nearer: one straight over a lower one leaves it the lower.
+            if (d < bestDistance - 0.5) {
+                bestDistance = d;
+                best = pipe.uuid;
+                if (onPipe)
+                    *onPipe = c;
+                if (z)
+                    *z = rail.zAt(c);
+            }
+        }
+    }
+    return best;
 }
 
 QString Plan::snapToPipe(const QPointF &p, double tolerance, QPointF *onPipe, double *z) const {
