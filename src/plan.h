@@ -415,6 +415,11 @@ public:
     Q_INVOKABLE QPointF unflatten(double x, double y) const;
     Q_INVOKABLE QString flatItemAt(double x, double y, double tolerance) const;
     Q_INVOKABLE void selectInFlat(double x1, double y1, double x2, double y2, bool additive);
+    // Placed and dragged in the laid-flat view: on the chord under the pointer
+    // there (either of its lower chords, as on the ground), then turned back
+    // up with its truss as it hangs.
+    Q_INVOKABLE QString addFixtureFlat(const QString &type, const QString &mode, double x, double y);
+    Q_INVOKABLE void moveSelectionFlatBy(double x0, double y0, double x1, double y1);
     // Its anchor straight over where it holds its pipe, `height` high (at
     // least a metre over the truss).
     QVector3D plumbAnchor(const Hoist &h, double height) const;
@@ -1002,6 +1007,10 @@ private:
     };
     QList<Leveling> levelings() const;
     void level(const Leveling &l);
+    const Leveling *levelingOf(const QString &pipe) const;
+    bool hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn);
+    QHash<QString, QString> m_movePipe; // each moving fixture's pipe when it set off
+    QSet<QString> m_hungFlat;           // fixtures hung by a laid-flat drag: left as they are
     mutable std::unique_ptr<Plan> m_flat;
     mutable QList<Leveling> m_levelings;
     mutable int m_flatFor = -1;

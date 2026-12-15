@@ -2510,6 +2510,45 @@ private slots:
         QCOMPARE(t.plan.sheetPageList().count("flat"), 0);
     }
 
+    void laidFlatAFixtureHangsOnEitherLowerChord() {
+        // A square truss rolled 60°: as it hangs one chord is lowest, but laid
+        // flat, as on the ground, two are; each takes a fixture, and keeps it up.
+        Fixture_ t;
+        const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        t.plan.select(truss);
+        t.plan.setSelected("truss", "asd-sz290");
+        t.plan.rotateSelection(60, "side");
+        QCOMPARE(t.plan.railsOf(truss).size(), 1);
+        const Plan &flat = t.plan.laidFlat();
+        QVERIFY(&flat != &t.plan);
+        QCOMPARE(flat.railsOf(truss).size(), 2);
+        const QPointF mid = flat.pipes().first().center();
+        const QString near = t.plan.addFixtureFlat("Acme@Probe@1.gdtf", "Basic", mid.x(), mid.y() - 145);
+        const QString far = t.plan.addFixtureFlat("Acme@Probe@1.gdtf", "Basic", mid.x(), mid.y() + 145);
+        QVector3D at[2];
+        for (const Fixture &f : t.plan.fixtures()) {
+            QCOMPARE(f.pipe, truss);
+            at[f.uuid == far] = QVector3D(float(f.pos.x()), float(f.pos.y()), float(f.z));
+        }
+        // A chord apart (290 mm across, 240 from axis to axis), in 3D, as hung.
+        QVERIFY2(std::abs((at[0] - at[1]).length() - 240) < 20, qPrintable(QString::number((at[0] - at[1]).length())));
+        // Laid flat again, each on its side.
+        double ys[2] = {};
+        for (const Fixture &f : t.plan.laidFlat().fixtures())
+            ys[f.uuid == far] = f.pos.y() - mid.y();
+        QVERIFY2(ys[0] < -100 && ys[1] > 100, qPrintable(QString("%1 %2").arg(ys[0]).arg(ys[1])));
+        Q_UNUSED(near)
+        // Dragged across, laid flat: onto the other chord.
+        t.plan.select(near);
+        t.plan.beginMove();
+        t.plan.moveSelectionFlatBy(mid.x(), mid.y() - 145, mid.x() + 500, mid.y() + 145);
+        t.plan.endMove();
+        for (const Fixture &f : t.plan.laidFlat().fixtures())
+            if (f.uuid == near)
+                QVERIFY2(f.pos.y() - mid.y() > 100 && std::abs(f.pos.x() - mid.x() - 500) < 30,
+                         qPrintable(QString("%1 %2").arg(f.pos.x() - mid.x()).arg(f.pos.y() - mid.y())));
+    }
+
     void trussesRollAndTheirFixturesFollowOrNot() {
         Fixture_ t;
         const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);

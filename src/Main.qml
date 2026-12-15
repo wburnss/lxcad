@@ -646,8 +646,8 @@ ApplicationWindow {
                                     moved = false
                                     if (mouse.button !== Qt.LeftButton) { panning = true; return }
                                     if (win.tool === "place") {
-                                        const at = real(pressPlan)
-                                        plan.addFixture(win.placeType, win.placeMode, at.x, at.y)
+                                        if (flat) plan.addFixtureFlat(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
+                                        else plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
                                         return
                                     }
                                     if (win.tool === "hoist") {
@@ -763,12 +763,17 @@ ApplicationWindow {
                                     if (dragging) {
                                         if (!moved) plan.beginMove()
                                         moved = true
-                                        const p = real(planView.toPlan(mouse.x, mouse.y)), from = real(pressPlan)
+                                        const p = planView.toPlan(mouse.x, mouse.y)
                                         // Moves go in 5 cm steps; Shift moves freely. With the magnet,
                                         // what moves holds on what is near it.
                                         const free = (mouse.modifiers & Qt.ShiftModifier) !== 0
-                                        let d = planView.snapped(p.x - from.x, p.y - from.y, free ? 0 : 50)
+                                        let d = planView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, free ? 0 : 50)
                                         planView.snapShown = false
+                                        // Laid flat: on the chords as they are laid there.
+                                        if (flat) {
+                                            plan.moveSelectionFlatBy(pressPlan.x, pressPlan.y, pressPlan.x + d.x, pressPlan.y + d.y)
+                                            return
+                                        }
                                         if (backend.magnet && !free) {
                                             const s = plan.moveSnap(d.x, d.y, 12 * 1000 / planView.pxPerMeter)
                                             d = Qt.point(s.dx, s.dy)

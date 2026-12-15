@@ -3385,6 +3385,10 @@ void Plan::moveSelection3d(double dx, double dy, double dz) {
 
 void Plan::beginMove() {
     m_moveStart.clear();
+    m_movePipe.clear();
+    m_hungFlat.clear();
+    for (const Fixture &f : std::as_const(m_fixtures))
+        m_movePipe.insert(f.uuid, f.pipe);
     m_moveZ.clear();
     m_movePipeZ.clear();
     m_moveBase.clear();
@@ -3450,6 +3454,9 @@ void Plan::endMove() {
         if (!m_moveStart.contains(f.uuid))
             continue;
         if (!f.pipe.isEmpty() && m_moveStart.contains(f.pipe))
+            continue;
+        // Hung on a chord already, from the laid-flat view.
+        if (m_hungFlat.contains(f.uuid))
             continue;
         // Raised or lowered by hand: it stays at that height.
         if (m_lifted && m_selection.contains(f.uuid))

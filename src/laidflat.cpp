@@ -150,3 +150,79 @@ void Plan::selectInFlat(double x1, double y1, double x2, double y2, bool additiv
     ++m_revision;
     emit changed();
 }
+
+const Plan::Leveling *Plan::levelingOf(const QString &pipe) const {
+    if (pipe.isEmpty())
+        return nullptr;
+    for (const Leveling &l : std::as_const(m_levelings))
+        if (l.pipes.contains(pipe))
+            return &l;
+    return nullptr;
+}
+
+bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn) {
+    const Plan &flat = laidFlat();
+    if (&flat == this)
+        return false;
+    QPointF on;
+    double z = 0;
+    const QString uuid = flat.snapToPipe(flatAt, 600, &on, &z); // as plan.cpp's kSnap
+    const Leveling *l = levelingOf(uuid);
+    if (!l)
+        return false; // nothing there, or a level pipe: the plan's own way
+    const QVector3D real = l->about + l->turn.conjugated().rotatedVector(QVector3D(float(on.x()), float(on.y()), float(z)) - l->about);
+    f.pipe = uuid;
+    f.pos = QPointF(real.x(), real.y());
+    f.z = real.z();
+    f.standing = false;
+    // Hung there on the ground, it turns up with its truss.
+    if (turn && !f.fixedAim)
+        f.setOrientation(l->turn.conjugated() * f.orientation());
+    return true;
+}
+
+QString Plan::addFixtureFlat(const QString &type, const QString &mode, double x, double y) {
+    if (&laidFlat() == this)
+        return addFixture(type, mode, x, y);
+    const QPointF real = unflatten(x, y);
+    const QString uuid = addFixture(type, mode, real.x(), real.y());
+    for (Fixture &f : m_fixtures)
+        if (f.uuid == uuid && hangFromFlat(f, QPointF(x, y), true)) {
+            // The same step to undo as its adding.
+            commit();
+            break;
+        }
+    return uuid;
+}
+
+void Plan::moveSelectionFlatBy(double x0, double y0, double x1, double y1) {
+    if (!m_moving)
+        return;
+    // Pipes, tapes and the rest by the same move in the plan.
+    const QPointF a = unflatten(x0, y0), b = unflatten(x1, y1);
+    const QVector3D d(float(x1 - x0), float(y1 - y0), 0);
+    QHash<QString, QPointF> flatStart;
+    for (const Fixture &f : std::as_const(m_fixtures)) {
+        const auto it = m_moveStart.constFind(f.uuid);
+        if (it == m_moveStart.constEnd())
+            continue;
+        // Where it set off, laid flat.
+        const QVector3D start(float(it->first.x()), float(it->first.y()), float(m_moveZ.value(f.uuid, f.z)));
+        const Leveling *l = levelingOf(m_movePipe.value(f.uuid));
+        const QVector3D flat = l ? l->about + l->turn.rotatedVector(start - l->about) : start;
+        flatStart.insert(f.uuid, QPointF(flat.x(), flat.y()));
+    }
+    moveSelectionBy(b.x() - a.x(), b.y() - a.y());
+    m_hungFlat.clear();
+    for (Fixture &f : m_fixtures) {
+        if (!flatStart.contains(f.uuid))
+            continue;
+        // Going with its pipe: as it goes.
+        if (!f.pipe.isEmpty() && m_moveStart.contains(f.pipe))
+            continue;
+        if (hangFromFlat(f, flatStart.value(f.uuid) + QPointF(d.x(), d.y()), false))
+            m_hungFlat.insert(f.uuid);
+    }
+    ++m_revision;
+    emit changed();
+}
