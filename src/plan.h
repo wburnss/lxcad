@@ -416,8 +416,8 @@ public:
     Q_INVOKABLE QString flatItemAt(double x, double y, double tolerance) const;
     Q_INVOKABLE void selectInFlat(double x1, double y1, double x2, double y2, bool additive);
     // Placed and dragged in the laid-flat view: on the chord under the pointer
-    // there (either of its lower chords, as on the ground), then turned back
-    // up with its truss as it hangs.
+    // there (any of its chords, as on the ground), then put back where that
+    // chord is as it hangs; untilted, as any fixture is hung.
     // `high` (Alt): of a chord straight over another, the higher.
     Q_INVOKABLE QString addFixtureFlat(const QString &type, const QString &mode, double x, double y, bool high = false);
     Q_INVOKABLE void moveSelectionFlatBy(double x0, double y0, double x1, double y1, bool high = false);
@@ -946,13 +946,18 @@ public:
         double z;      // at a
         double zb = 0; // at b
         double zAt(const QPointF &p) const;
+        // An upper chord: what is put on it stands on its top, `top` over z.
+        bool upper = false;
+        double top = 0;
     };
     // Its lowest chords, what fixtures hang from; with `every`, all its chords,
     // the lowest first (laid flat, any chord may take one, as on the ground).
     static QList<Rail> rails(const Pipe &p, bool every = false);
     // snapToPipe on every chord, not only the lowest; where one is straight over
     // another (a square truss seen from above), the lower, or with `high` the higher.
-    QString snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z, bool high = false) const;
+    // `upper` says it is an upper chord, `standZ` where a fixture stands on its top.
+    QString snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z, bool high = false, bool *upper = nullptr,
+                        double *standZ = nullptr) const;
     // From the underside of the tube to where the fixture hangs: a hook clamp.
     static constexpr double kClampDrop = 80;
 
@@ -1017,7 +1022,7 @@ private:
     QList<Leveling> levelings() const;
     void level(const Leveling &l);
     const Leveling *levelingOf(const QString &pipe) const;
-    bool hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn, bool high = false);
+    bool hangFromFlat(Fixture &f, const QPointF &flatAt, bool high = false);
     QHash<QString, QString> m_movePipe; // each moving fixture's pipe when it set off
     QSet<QString> m_hungFlat;           // fixtures hung by a laid-flat drag: left as they are
     mutable std::unique_ptr<Plan> m_flat;

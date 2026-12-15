@@ -2564,6 +2564,9 @@ private slots:
         for (const Fixture &f : t.plan.laidFlat().fixtures())
             ys[f.uuid == far] = f.pos.y() - mid.y();
         QVERIFY2(ys[0] < -100 && ys[1] > 100, qPrintable(QString("%1 %2").arg(ys[0]).arg(ys[1])));
+        // Hung untilted, whatever the truss's tilt.
+        for (const Fixture &f : t.plan.fixtures())
+            QVERIFY(f.tilt == 0 && f.roll == 0);
         Q_UNUSED(near)
         // Dragged across, laid flat: onto the other chord.
         t.plan.select(near);
@@ -2612,18 +2615,31 @@ private slots:
         for (const Fixture &f : t.plan.fixtures()) {
             QCOMPARE(f.pipe, truss);
             z[f.uuid == high] = f.z;
+            // On the top chord it stands on it, the beam up, as on the floor.
+            QCOMPARE(f.standing, f.uuid == high);
         }
-        QVERIFY2(std::abs(z[1] - z[0] - 240) < 20, qPrintable(QString("%1 %2").arg(z[0]).arg(z[1])));
+        // From under the bottom chord's clamp to the top of the top one: 240 apart, a chord, the clamp.
+        const TrussModel *model = TrussModel::find("asd-sz290");
+        QVERIFY2(std::abs(z[1] - z[0] - (240 + model->chord + Plan::kClampDrop)) < 20, qPrintable(QString("%1 %2").arg(z[0]).arg(z[1])));
         // Dropped with Alt: up there too; without, back down.
         t.plan.select(low);
         t.plan.beginMove();
         t.plan.moveSelectionBy(-500, 0);
         t.plan.endMove(true);
         QVERIFY(std::abs(t.plan.fixtures().first().z - z[1]) < 1);
+        QVERIFY(t.plan.fixtures().first().standing);
+        // Its truss raised: still standing on its top.
+        t.plan.select(truss);
+        t.plan.setSelected("height", 7000);
+        QVERIFY(t.plan.fixtures().first().standing);
+        QVERIFY2(std::abs(t.plan.fixtures().first().z - z[1] - 1000) < 1, qPrintable(QString::number(t.plan.fixtures().first().z)));
+        t.plan.setSelected("height", 6000);
+        t.plan.select(low);
         t.plan.beginMove();
         t.plan.moveSelectionBy(-500, 0);
         t.plan.endMove();
         QVERIFY(std::abs(t.plan.fixtures().first().z - z[0]) < 1);
+        QVERIFY(!t.plan.fixtures().first().standing);
     }
 
     void trussesRollAndTheirFixturesFollowOrNot() {

@@ -160,14 +160,18 @@ const Plan::Leveling *Plan::levelingOf(const QString &pipe) const {
     return nullptr;
 }
 
-bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn, bool high) {
+bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool high) {
     const Plan &flat = laidFlat();
     if (&flat == this)
         return false;
     QPointF on;
-    double z = 0;
-    // Any of its chords there, the nearest; as near, the lowest.
-    const QString uuid = flat.snapToChord(flatAt, 600, &on, &z, high); // as plan.cpp's kSnap
+    double z = 0, standZ = 0;
+    bool upper = false;
+    // Any of its chords there, the nearest; as near, the lowest (Alt: the highest).
+    // On an upper one it stands on top, as on the floor.
+    const QString uuid = flat.snapToChord(flatAt, 600, &on, &z, high, &upper, &standZ); // as plan.cpp's kSnap
+    if (upper)
+        z = standZ;
     const Leveling *l = levelingOf(uuid);
     if (!l)
         return false; // nothing there, or a level pipe: the plan's own way
@@ -175,10 +179,8 @@ bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn, bool high)
     f.pipe = uuid;
     f.pos = QPointF(real.x(), real.y());
     f.z = real.z();
-    f.standing = false;
-    // Hung there on the ground, it turns up with its truss.
-    if (turn && !f.fixedAim)
-        f.setOrientation(l->turn.conjugated() * f.orientation());
+    // Untilted, as any fixture is when hung: straight down, or up on a top chord.
+    f.standing = upper;
     return true;
 }
 
@@ -188,7 +190,7 @@ QString Plan::addFixtureFlat(const QString &type, const QString &mode, double x,
     const QPointF real = unflatten(x, y);
     const QString uuid = addFixture(type, mode, real.x(), real.y());
     for (Fixture &f : m_fixtures)
-        if (f.uuid == uuid && hangFromFlat(f, QPointF(x, y), true, high)) {
+        if (f.uuid == uuid && hangFromFlat(f, QPointF(x, y), high)) {
             // The same step to undo as its adding.
             commit();
             break;
@@ -221,7 +223,7 @@ void Plan::moveSelectionFlatBy(double x0, double y0, double x1, double y1, bool 
         // Going with its pipe: as it goes.
         if (!f.pipe.isEmpty() && m_moveStart.contains(f.pipe))
             continue;
-        if (hangFromFlat(f, flatStart.value(f.uuid) + QPointF(d.x(), d.y()), false, high))
+        if (hangFromFlat(f, flatStart.value(f.uuid) + QPointF(d.x(), d.y()), high))
             m_hungFlat.insert(f.uuid);
     }
     ++m_revision;

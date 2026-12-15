@@ -2032,12 +2032,12 @@ QList<Plan::Rail> Plan::rails(const Pipe &p, bool every) {
         if (every || z <= lowest + truss->chord / 2 + 1) {
             const QVector3D from = p.a3() + QVector3D(0, 0, float(mid)) + off, to = p.b3() + QVector3D(0, 0, float(mid)) + off;
             out.append({QPointF(from.x(), from.y()), QPointF(to.x(), to.y()), from.z() - truss->chord / 2 - kClampDrop,
-                        to.z() - truss->chord / 2 - kClampDrop});
+                        to.z() - truss->chord / 2 - kClampDrop, z > lowest + truss->chord / 2 + 1, truss->chord + kClampDrop});
         }
     return out;
 }
 
-QString Plan::snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z, bool high) const {
+QString Plan::snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z, bool high, bool *upper, double *standZ) const {
     QString best;
     double bestDistance = tolerance;
     for (const Pipe &pipe : m_pipes) {
@@ -2056,6 +2056,10 @@ QString Plan::snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, d
                     *onPipe = c;
                 if (z)
                     *z = rail.zAt(c);
+                if (upper)
+                    *upper = rail.upper;
+                if (standZ)
+                    *standZ = rail.zAt(c) + rail.top;
             }
         }
     }
@@ -2096,6 +2100,21 @@ void Plan::rehang(Fixture &f, const Pipe &p) {
         return;
     }
     double best = 1e18;
+    // Standing on its top: on the upper chord nearest, still standing.
+    if (f.standing) {
+        for (const Rail &rail : rails(p, true)) {
+            QPointF c;
+            const double d = distanceToSegment(f.pos, rail.a, rail.b, &c);
+            if (rail.upper && d < best) {
+                best = d;
+                f.pos = c;
+                f.z = rail.zAt(c) + rail.top;
+            }
+        }
+        if (best < 1e18)
+            return;
+        f.standing = false; // no upper chord: hung
+    }
     for (const Rail &rail : rails(p)) {
         QPointF c;
         const double d = distanceToSegment(f.pos, rail.a, rail.b, &c);
@@ -2138,15 +2157,19 @@ void Plan::attachToPipe(Fixture &f, double tolerance, bool anyChord) {
         f.standing = true;
         return true;
     };
-    if (f.standing) {
+    // Standing on a truss's top is not standing on the floor: it goes on as hung does.
+    const Pipe *was = pipe(f.pipe);
+    if (f.standing && !(was && !was->isStand())) {
         if (!onStand())
             f.pipe.clear();
         return;
     }
     QPointF on;
-    double z = 0;
-    // Alt: any chord, the top one of a pair one over the other.
-    const QString uuid = anyChord ? snapToChord(f.pos, tolerance, &on, &z, true) : snapToPipe(f.pos, tolerance, &on, &z);
+    double z = 0, standZ = 0;
+    bool upper = false;
+    // Alt: any chord, the top one of a pair one over the other; on an upper
+    // chord it stands on top, as on the floor.
+    const QString uuid = anyChord ? snapToChord(f.pos, tolerance, &on, &z, true, &upper, &standZ) : snapToPipe(f.pos, tolerance, &on, &z);
     if (uuid.isEmpty()) {
         if (!onStand())
             f.pipe.clear();
@@ -2154,7 +2177,8 @@ void Plan::attachToPipe(Fixture &f, double tolerance, bool anyChord) {
     }
     f.pipe = uuid;
     f.pos = on;
-    f.z = z;
+    f.standing = upper;
+    f.z = upper ? standZ : z;
 }
 
 void Plan::setStandTop(Pipe &p, double top) {
