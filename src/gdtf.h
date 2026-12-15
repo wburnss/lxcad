@@ -118,6 +118,7 @@ struct GdtfType {
     QString fixtureTypeId; // GDTF's own UUID for the type
     QList<GdtfMode> modes;
     double weight = 0;     // kg
+    bool sizeGuessed = false; // a part had no size nor 3D file: drawn at a small moving head's
     double power = 0;      // W
     double beamAngle = 0;  // degrees
     double fieldAngle = 0;

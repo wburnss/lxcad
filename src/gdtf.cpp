@@ -386,12 +386,19 @@ GdtfType parseDescription(const QByteArray &xml, QString *error) {
     QHash<QString, Model> models;
     const QDomElement modelList = ft.firstChildElement(QStringLiteral("Models"));
     for (QDomElement m = modelList.firstChildElement(QStringLiteral("Model")); !m.isNull();
-         m = m.nextSiblingElement(QStringLiteral("Model")))
-        models.insert(m.attribute(QStringLiteral("Name")),
-                      {m.attribute(QStringLiteral("Length")).toDouble(),
-                       m.attribute(QStringLiteral("Width")).toDouble(),
-                       m.attribute(QStringLiteral("Height")).toDouble(),
-                       m.attribute(QStringLiteral("File"))});
+         m = m.nextSiblingElement(QStringLiteral("Model"))) {
+        Model model{m.attribute(QStringLiteral("Length")).toDouble(), m.attribute(QStringLiteral("Width")).toDouble(),
+                    m.attribute(QStringLiteral("Height")).toDouble(), m.attribute(QStringLiteral("File"))};
+        // A part with no size and no 3D file (a file with its DMX alone) would
+        // not be seen at all: a small moving head's, to see where it is.
+        if (model.file.isEmpty() && model.length <= 0 && model.width <= 0 && model.height <= 0) {
+            model.length = 0.3;
+            model.width = 0.3;
+            model.height = 0.4;
+            type.sizeGuessed = true;
+        }
+        models.insert(m.attribute(QStringLiteral("Name")), model);
+    }
 
     const QDomElement geometries = ft.firstChildElement(QStringLiteral("Geometries"));
     const QDomElement modeList = ft.firstChildElement(QStringLiteral("DMXModes"));

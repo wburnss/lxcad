@@ -199,6 +199,7 @@ QVariant Library::data(const QModelIndex &index, int role) const {
     case HasThumbnailRole: return !t.thumbnail.isEmpty();
     case SearchRole: return t.label() + QLatin1Char(' ') + t.shortName + QLatin1Char(' ') + t.longName;
     case BrandRole: return brand(t.manufacturer);
+    case ShapelessRole: return t.sizeGuessed;
     }
     return {};
 }
@@ -208,7 +209,7 @@ QHash<int, QByteArray> Library::roleNames() const {
         {FileNameRole, "fileName"}, {ManufacturerRole, "manufacturer"}, {NameRole, "name"},
         {LabelRole, "label"}, {ModesRole, "modes"}, {MovingRole, "moving"}, {WeightRole, "weight"},
         {PowerRole, "power"}, {BeamAngleRole, "beamAngle"}, {HasThumbnailRole, "hasThumbnail"},
-        {BrandRole, "brand"},
+        {BrandRole, "brand"}, {ShapelessRole, "shapeless"},
     };
 }
 

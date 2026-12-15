@@ -33,6 +33,7 @@ public:
         HasThumbnailRole,
         SearchRole,
         BrandRole,      // the manufacturer as the list groups it
+        ShapelessRole,  // its file has no 3D shape: drawn as a guessed box
     };
 
     // One name per maker: "Robe Lighting" and "Robe", "Chauvet Professional"

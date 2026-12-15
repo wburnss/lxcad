@@ -324,6 +324,14 @@ QString writeGdtf(const QString &folder, const QString &name = QStringLiteral("A
     return path;
 }
 
+// A file with its DMX alone: one part, no size, no 3D file.
+const char *kShapeless = R"(<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.1"><FixtureType Name="Bare" ShortName="Bare" LongName="Bare" Manufacturer="Acme" FixtureTypeID="00000000-0000-0000-0000-000000000001">
+<Models><Model Name="Base"/></Models>
+<Geometries><Geometry Model="Base" Name="Base" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"/></Geometries>
+<DMXModes><DMXMode Name="Basic" Geometry="Base"><DMXChannels/></DMXMode></DMXModes>
+</FixtureType></GDTF>)";
+
 // Answers the file dialogs at once with the paths a test sets.
 class FakePicker : public FilePicker {
 public:
@@ -2667,6 +2675,21 @@ private slots:
             x += 2000;
         }
         QCOMPARE(uppers, 1);
+    }
+
+    void aShapelessFixtureStillHasABody() {
+        // Its DMX alone, no size, no 3D file: drawn as a small moving head, and said so.
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/Acme@Bare@1.gdtf";
+        Zip::write(path, {{QStringLiteral("description.xml"), QByteArray(kShapeless)}});
+        QString error;
+        const GdtfType t = Gdtf::load(path, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(t.sizeGuessed);
+        QVERIFY(!t.parts.isEmpty());
+        QVERIFY(!t.outline.isEmpty());
+        QVERIFY2(t.outline.first().width() > 0.2 && t.outline.first().height() > 0.2, // metres
+                 qPrintable(QString("%1 x %2").arg(t.outline.first().width()).arg(t.outline.first().height())));
     }
 
     void trussesRollAndTheirFixturesFollowOrNot() {

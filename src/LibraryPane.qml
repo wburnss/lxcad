@@ -212,6 +212,7 @@ Rectangle {
                 required property bool moving
                 required property bool hasThumbnail
                 required property string brand
+                required property bool shapeless
                 readonly property bool isFolded: pane.isFolded(brand)
                 width: ListView.view.width
                 height: isFolded ? 0 : 54
@@ -255,6 +256,7 @@ Rectangle {
                             Layout.fillWidth: true
                             // The maker is in the heading; a different spelling of it shows here.
                             text: (row.manufacturer !== row.brand ? row.manufacturer + " · " : "") + qsTr("%Ln modes", "", row.modes.length)
+                                  + (row.shapeless ? " · " + qsTr("no 3D shape") : "")
                             elide: Text.ElideRight
                             font.pixelSize: 11
                             color: win.muted
