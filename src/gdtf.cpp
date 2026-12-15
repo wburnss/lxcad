@@ -757,7 +757,11 @@ QList<QPainterPath> silhouette(const QString &path, QList<GdtfPart> &parts) {
         if (!part.gltfEntry.isEmpty() || !part.entry3ds.isEmpty()) {
             const QByteArray data = Zip::read(path, part.gltfEntry.isEmpty() ? part.entry3ds : part.gltfEntry);
             if (data.size() < 8 * 1024 * 1024) {
-                const Glb::Mesh mesh = part.gltfEntry.isEmpty() ? Glb::from3ds(data, part.size) : Glb::parse(data);
+                Glb::Mesh mesh = part.gltfEntry.isEmpty() ? Glb::from3ds(data, part.size) : Glb::parse(data);
+                // Drawn in millimetres (or such): brought to metres, as in the 3D view.
+                if (!part.gltfEntry.isEmpty() && part.modelScale != 1)
+                    for (QVector3D &p : mesh.points)
+                        p *= float(part.modelScale);
                 shape = outlineFromAbove(mesh, part.plan);
                 // Kept for the elevations, which see it from any side (glTF is Y up, GDTF Z up).
                 part.mesh.clear();
@@ -769,14 +773,19 @@ QList<QPainterPath> silhouette(const QString &path, QList<GdtfPart> &parts) {
                     }
                 part.mesh.resize(part.mesh.size() - part.mesh.size() % 3);
             }
+            const QRectF a = shape.boundingRect(), b = boxPath.boundingRect();
             if (shape.isEmpty())
                 return dropModels();
-            const QRectF a = shape.boundingRect(), b = boxPath.boundingRect();
             if (b.width() > 0.01 && b.height() > 0.01
                 && (a.width() / b.width() < 0.5 || a.width() / b.width() > 1.6 || a.height() / b.height() < 0.5
-                    || a.height() / b.height() > 1.6))
-                return dropModels();
-            anyModel = true;
+                    || a.height() / b.height() > 1.6)) {
+                // This part's model off in size (a pixel drawn larger than said):
+                // its box for it, the others keep their shapes.
+                part.mesh.clear();
+                shape = QPainterPath();
+            } else {
+                anyModel = true;
+            }
         }
         out.append(shape.isEmpty() ? boxPath : shape);
     }
@@ -824,6 +833,20 @@ GdtfType load(const QString &path, QString *error) {
             for (const QString &e : entries)
                 if (e.compare(QStringLiteral("models/3ds/%1.3ds").arg(part.file), Qt::CaseInsensitive) == 0)
                     part.entry3ds = e;
+    }
+    // A glTF model drawn in millimetres (or such): its units, each model once.
+    {
+        QHash<QString, double> units;
+        for (GdtfPart &part : type.parts) {
+            if (part.gltfEntry.isEmpty())
+                continue;
+            const QString key = part.gltfEntry + QLatin1Char('|') + part.model;
+            if (!units.contains(key)) {
+                const QByteArray data = Zip::read(path, part.gltfEntry);
+                units.insert(key, data.size() < 8 * 1024 * 1024 ? Glb::unitScale(Glb::parse(data), part.size) : 1.0);
+            }
+            part.modelScale = units.value(key);
+        }
     }
     type.silhouette = silhouette(path, type.parts);
     // Its outline round everything, drawn heavier than the parts inside.

@@ -408,8 +408,9 @@ Item {
                             RuntimeLoader {
                                 id: loader
                                 source: part.modelData.model
-                                // glTF is in metres.
-                                scale: Qt.vector3d(100, 100, 100)
+                                // glTF is in metres; a model drawn in millimetres says so.
+                                readonly property real units: 100 * (part.modelData.modelScale || 1)
+                                scale: Qt.vector3d(units, units, units)
                             }
                         }
                     }

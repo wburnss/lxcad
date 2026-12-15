@@ -393,22 +393,9 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                     static const Glb::Mesh none;
                     const QString modelPath = url.isLocalFile() ? url.toLocalFile() : QString();
                     const Glb::Mesh &full = modelPath.isEmpty() ? none : Glb::load(modelPath);
-                    // glTF is in metres, but some makers' models are in millimetres
-                    // (Ayrton's Zonda 9 FX: 685 m wide): far bigger than the part's
-                    // size in the description, it is read as millimetres.
-                    float unit = 1;
-                    if (!full.isEmpty() && !part.size.isNull()) {
-                        QVector3D lo = full.points.first(), hi = lo;
-                        for (const QVector3D &g : full.points) {
-                            lo = QVector3D(std::min(lo.x(), g.x()), std::min(lo.y(), g.y()), std::min(lo.z(), g.z()));
-                            hi = QVector3D(std::max(hi.x(), g.x()), std::max(hi.y(), g.y()), std::max(hi.z(), g.z()));
-                        }
-                        const QVector3D extent = hi - lo;
-                        const float model = std::max({extent.x(), extent.y(), extent.z()});
-                        const float given = std::max({part.size.x(), part.size.y(), part.size.z()});
-                        if (model > 50 * given)
-                            unit = 0.001f;
-                    }
+                    // glTF is in metres, but some makers' models are in millimetres or
+                    // in no unit at all: the scale worked out when the file was read.
+                    const float unit = float(part.modelScale);
                     // Simplified on a grid of 6, 10 or 15 mm, in the model's own units:
                     // a fixture keeps its shape at every detail.
                     static constexpr float kCells[] = {0, 0.006f, 0.01f, 0.015f};

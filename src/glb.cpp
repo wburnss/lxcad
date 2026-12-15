@@ -387,4 +387,32 @@ const Mesh &load(const QString &path) {
     return *it;
 }
 
+double unitScale(const Mesh &mesh, const QVector3D &size) {
+    if (mesh.points.isEmpty())
+        return 1;
+    QVector3D lo = mesh.points.first(), hi = lo;
+    for (const QVector3D &p : mesh.points) {
+        lo = QVector3D(std::min(lo.x(), p.x()), std::min(lo.y(), p.y()), std::min(lo.z(), p.z()));
+        hi = QVector3D(std::max(hi.x(), p.x()), std::max(hi.y(), p.y()), std::max(hi.z(), p.z()));
+    }
+    const QVector3D d = hi - lo;
+    const double extent = std::max({d.x(), d.y(), d.z()});
+    const double target = std::max({size.x(), size.y(), size.z()});
+    if (extent <= 0 || target <= 0)
+        return 1;
+    // The unit that brings it nearest its size; metres unless another is much nearer.
+    double best = 1, off = std::abs(std::log(extent / target));
+    for (const double unit : {0.001, 0.01, 0.0254}) {
+        const double o = std::abs(std::log(extent * unit / target));
+        if (o < off) {
+            off = o;
+            best = unit;
+        }
+    }
+    if (std::abs(std::log(extent / target)) <= std::log(5.0))
+        return 1;
+    // No unit brings it near: stretched to the size said (some are drawn in no unit at all).
+    return off < std::log(3.0) ? best : target / extent;
+}
+
 } // namespace Glb

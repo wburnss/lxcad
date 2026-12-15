@@ -290,6 +290,7 @@ QVariantMap Library::scene3d(const QString &fileName) {
         QVariantMap map = placement(part.world);
         // A box's size in Qt's axes: length along X, height along Y, width along Z.
         map.insert(QStringLiteral("size"), QVector3D(part.size.x(), part.size.z(), part.size.y()) * 100);
+        map.insert(QStringLiteral("modelScale"), part.modelScale);
         QUrl model;
         if (!part.gltfEntry.isEmpty()) {
             QString local = unpacked.value(part.gltfEntry);

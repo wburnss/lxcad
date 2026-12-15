@@ -2692,6 +2692,42 @@ private slots:
                  qPrintable(QString("%1 x %2").arg(t.outline.first().width()).arg(t.outline.first().height())));
     }
 
+    void aModelDrawnInMillimetresIsBroughtToMetres() {
+        // A 30 cm cube said 0.3 m in the description, its .glb drawn 300 across
+        // (millimetres, as some makers' are): taken a thousandth; one in metres kept.
+        QTemporaryDir dir;
+        Glb::Mesh cube;
+        for (int i = 0; i < 8; ++i)
+            cube.points.append(QVector3D(i & 1 ? 150 : -150, i & 2 ? 150 : -150, i & 4 ? 150 : -150));
+        cube.triangles = {0, 1, 2, 1, 3, 2, 4, 6, 5, 5, 6, 7, 0, 4, 1, 1, 4, 5, 2, 3, 6, 3, 7, 6, 0, 2, 4, 2, 6, 4, 1, 5, 3, 3, 5, 7};
+        QCOMPARE(Glb::unitScale(cube, QVector3D(0.3f, 0.3f, 0.3f)), 0.001);
+        Glb::Mesh metres = cube;
+        for (QVector3D &p : metres.points)
+            p /= 1000;
+        QCOMPARE(Glb::unitScale(metres, QVector3D(0.3f, 0.3f, 0.3f)), 1.0);
+        // A bit larger or smaller than said is not another unit.
+        QCOMPARE(Glb::unitScale(metres, QVector3D(0.5f, 0.5f, 0.5f)), 1.0);
+        // Drawn in no unit: 300 across for 0.0175 m (17 times its size even in mm), made that size.
+        QVERIFY(qAbs(Glb::unitScale(cube, QVector3D(0.0175f, 0.0175f, 0.0175f)) - 0.0175 / 300) < 1e-9);
+        const QByteArray xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<GDTF DataVersion="1.1"><FixtureType Name="Cube" ShortName="Cube" LongName="Cube" Manufacturer="Acme" FixtureTypeID="00000000-0000-0000-0000-000000000002">
+<Models><Model Name="Body" File="Cube" Length="0.3" Width="0.3" Height="0.3"/></Models>
+<Geometries><Geometry Model="Body" Name="Body" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"/></Geometries>
+<DMXModes><DMXMode Name="Basic" Geometry="Body"><DMXChannels/></DMXMode></DMXModes>
+</FixtureType></GDTF>)";
+        const QString path = dir.path() + "/Acme@Cube@1.gdtf";
+        Zip::write(path, {{QStringLiteral("description.xml"), xml}, {QStringLiteral("models/gltf/Cube.glb"), Glb::write(cube, Qt::gray)}});
+        QString error;
+        const GdtfType t = Gdtf::load(path, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(t.parts.size(), 1);
+        QCOMPARE(t.parts.first().modelScale, 0.001);
+        // Its outline from above as large as said, not a thousand times.
+        QVERIFY(!t.silhouette.isEmpty());
+        const QRectF r = t.silhouette.first().boundingRect();
+        QVERIFY2(r.width() > 0.2 && r.width() < 0.4, qPrintable(QString::number(r.width())));
+    }
+
     void trussesRollAndTheirFixturesFollowOrNot() {
         Fixture_ t;
         const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);

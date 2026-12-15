@@ -92,6 +92,8 @@ struct GdtfPart {
     // Its 3D model's triangles, three corners each, in its own frame (meters,
     // Z up) as `world` places it: empty without one, or when off in size.
     QVector<QVector3D> mesh;
+    // Its glTF model's units to metres: 1, or 0.001 for one drawn in millimetres.
+    double modelScale = 1;
 };
 
 struct GdtfBeam {
