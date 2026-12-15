@@ -8,6 +8,8 @@
 #include <QTimer>
 #include <QTranslator>
 
+#include <memory>
+
 // Follows the language picked under Omarchy's Setup > Region > Language. Catalogs are
 // flat JSON objects from English source text to translation, one per Omarchy
 // language code (i18n/da.json, i18n/pt-BR.json), so QML keeps plain
@@ -24,6 +26,9 @@ public:
     ~Translator() override;
 
     QString language() const;
+    // One in this language whatever Omarchy's is, for a page printed in it:
+    // it leaves the app's locale and layout alone and watches nothing.
+    static std::unique_ptr<Translator> fixed(const QString &language);
     bool isEmpty() const override;
     QString translate(const char *context, const char *sourceText, const char *disambiguation = nullptr,
                       int n = -1) const override;
@@ -36,9 +41,13 @@ signals:
     void changed();
 
 private:
+    struct Fixed {};
+    Translator(const QString &language, Fixed);
     void reload();
+    void loadCatalogs(const QString &language);
 
     QString m_languageFile;
+    QString m_fixedLanguage;
     bool m_systemLanguage = false; // the system's language when Omarchy's file isn't there (macOS)
     QString m_catalogDirectory;
     // A translation, and the language whose catalog it came from, so a

@@ -572,6 +572,14 @@ void Plan::setPaper(const QString &paper) {
     commit();
 }
 
+void Plan::setLoadsInFrench(bool on) {
+    if (on == m_loadsInFrench)
+        return;
+    checkpoint();
+    m_loadsInFrench = on;
+    commit();
+}
+
 void Plan::setSnapshots(const QJsonArray &snapshots) {
     if (snapshots == m_snapshots)
         return;
@@ -764,7 +772,7 @@ QList<int> Plan::sheetPageUnits() const {
         const QString &kind = m_sheetPages[u];
         const int n = kind == QLatin1String("report") ? reportPageCount()
                       : kind == QLatin1String("positions") ? positionReportPageCount()
-                      : kind == QLatin1String("loads") ? std::max(1, loadSheetCount()) : 1;
+                      : kind == QLatin1String("loads") ? std::max(1, loadSheetCount()) * (loadsFrenchCopies() ? 2 : 1) : 1;
         for (int i = 0; i < n; ++i)
             out.append(u);
     }
@@ -2839,7 +2847,13 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         else if (key == QLatin1String("at")) {
             const Pipe *on = pipe(h.pipe);
             h.at = std::clamp(value.toDouble(), 0.0, on ? on->trueLength() : 0.0);
+            h.anchor = plumbAnchor(h, h.anchor.z()); // moved along: hung straight over it again
         }
+        else if (key == QLatin1String("anchorHeight") && value.toDouble() > hoistPoint(h).z())
+            h.anchor.setZ(float(value.toDouble()));
+        else if (key == QLatin1String("anchorX")) h.anchor.setX(float(value.toDouble()));
+        else if (key == QLatin1String("anchorY")) h.anchor.setY(float(value.toDouble()));
+        else if (key == QLatin1String("plumb")) h.anchor = plumbAnchor(h, h.anchor.z());
     }
     for (Fixture *f : selectedFixtures()) {
         if (key == QLatin1String("name")) f->name = value.toString();
@@ -4095,6 +4109,14 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("name"), h.name);
         info.insert(QStringLiteral("capacity"), h.capacity);
         info.insert(QStringLiteral("at"), h.at);
+        {
+            const QVector3D point = hoistPoint(h), off = h.anchor - point;
+            info.insert(QStringLiteral("anchorX"), h.anchor.x());
+            info.insert(QStringLiteral("anchorY"), h.anchor.y());
+            info.insert(QStringLiteral("anchorHeight"), h.anchor.z());
+            info.insert(QStringLiteral("anchorOff"), std::hypot(off.x(), off.y()));
+            info.insert(QStringLiteral("chainAngle"), qRadiansToDegrees(std::atan2(std::hypot(off.x(), off.y()), std::max(1.0f, off.z()))));
+        }
         if (const Pipe *on = pipe(h.pipe)) {
             info.insert(QStringLiteral("hoistPipe"), on->name);
             info.insert(QStringLiteral("hoistCorner"), on->isCorner());
@@ -4108,6 +4130,7 @@ void Plan::updateSelectionInfo() {
                     if (s.ok) {
                         info.insert(QStringLiteral("load"), l.kg);
                         info.insert(QStringLiteral("slack"), l.slack);
+                        info.insert(QStringLiteral("sideKg"), l.sideKg);
                     }
                 }
         for (const QVariant &v : loadsInfo()) {
@@ -4513,6 +4536,7 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
         {QStringLiteral("paper"), m_paper},
+        {QStringLiteral("loadsInFrench"), m_loadsInFrench},
         {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
         {QStringLiteral("snapshots"), m_snapshots.isEmpty() ? QJsonValue() : QJsonValue(m_snapshots)},
         {QStringLiteral("groupNames"), [this] {
@@ -4588,7 +4612,8 @@ QJsonObject Plan::toJson() const {
                                          {QStringLiteral("name"), h.name},
                                          {QStringLiteral("pipe"), h.pipe},
                                          {QStringLiteral("at"), h.at},
-                                         {QStringLiteral("capacity"), h.capacity}});
+                                         {QStringLiteral("capacity"), h.capacity},
+                                         {QStringLiteral("anchor"), QJsonArray{h.anchor.x(), h.anchor.y(), h.anchor.z()}}});
              return list;
          }()},
     };
@@ -4645,6 +4670,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
+    m_loadsInFrench = json.value(QStringLiteral("loadsInFrench")).toBool();
     m_sketchDetail = std::clamp(json.value(QStringLiteral("sketchDetail")).toInt(0), 0, 3);
     m_snapshots = json.value(QStringLiteral("snapshots")).toArray();
     m_groupNames.clear();
@@ -4773,6 +4799,11 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         h.pipe = o.value(QStringLiteral("pipe")).toString();
         h.at = o.value(QStringLiteral("at")).toDouble();
         h.capacity = o.value(QStringLiteral("capacity")).toDouble(500);
+        const QJsonArray anchor = o.value(QStringLiteral("anchor")).toArray();
+        if (anchor.size() == 3)
+            h.anchor = QVector3D(float(anchor[0].toDouble()), float(anchor[1].toDouble()), float(anchor[2].toDouble()));
+        else
+            h.anchor = plumbAnchor(h, kAnchorHeight);
         m_hoists.append(h);
     }
     ++m_content;
@@ -4797,6 +4828,7 @@ void Plan::clear() {
     m_title.clear();
     m_venue.clear();
     m_paper = QStringLiteral("A3");
+    m_loadsInFrench = false;
     // The 3D pages are pictures taken from the 3D view: none until one is.
     m_sheetPages = {QStringLiteral("top"), QStringLiteral("report"), QStringLiteral("positions")};
     m_shots.clear();

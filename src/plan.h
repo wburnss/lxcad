@@ -177,6 +177,9 @@ struct Hoist {
     QString pipe;
     double at = 0;          // mm
     double capacity = 500;  // kg, its working load limit
+    // Where its chain is hung from (a beam, a point in the roof), mm: it stays
+    // there when the truss moves, its chain leaning to reach it.
+    QVector3D anchor;
 };
 
 struct Layer {
@@ -259,6 +262,8 @@ class Plan : public QObject {
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
     Q_PROPERTY(QString venue READ venue WRITE setVenue NOTIFY changed)
     Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
+    // The load calculation's pages again in French, each after its own.
+    Q_PROPERTY(bool loadsInFrench READ loadsInFrench WRITE setLoadsInFrench NOTIFY changed)
     // How much of the fixtures' models the 3D sketch draws (preview and PDF):
     // 0 everything, 1 simplified, 2 very simplified, 3 rough: the fixtures'
     // models on a grid of 15, 25 or 40 mm, truss with fewer tubes (rough: a
@@ -334,6 +339,8 @@ public:
     void paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int report = 0) const;
     Q_INVOKABLE void setBlockOnPlan(bool on, const QString &view = QStringLiteral("top"));
     void setPaper(const QString &paper);
+    bool loadsInFrench() const { return m_loadsInFrench; }
+    void setLoadsInFrench(bool on);
     void setSketchDetail(int detail);
     // Its size in millimetres, landscape.
     QSizeF paperSize() const;
@@ -388,6 +395,11 @@ public:
     const Hoist *hoist(const QString &uuid) const;
     // Where a hoist picks its pipe up: on its axis, at the middle of its section.
     QVector3D hoistPoint(const Hoist &h) const;
+    // Its anchor straight over where it holds its pipe, `height` high (at
+    // least a metre over the truss).
+    QVector3D plumbAnchor(const Hoist &h, double height) const;
+    // Where hoists are hung from unless said otherwise: a roof's beams, mm.
+    static constexpr double kAnchorHeight = 10000;
     // Each structure on its hoists, worked out as a 3D frame (structure.h):
     // what each hoist holds, and how hard its trusses work.
     struct HoistLoad {
@@ -395,6 +407,8 @@ public:
         double kg = 0;
         bool slack = false; // it would have to push: it holds nothing
         QVector3D at;       // where it holds the frame, mm
+        double angle = 0;   // its chain off plumb, degrees
+        double sideKg = 0;  // its pull sideways, kg (the chain's along it in kg)
     };
     // A piece of the frame as worked out, and what bends it.
     struct LoadSegment {
@@ -419,6 +433,8 @@ public:
         double shear = 0;     // kN
         double shearRatio = -1;
         double sag = 0;       // its largest deflection, mm
+        double axial = 0;     // its largest pull (+) or push (−) along a piece, kN
+        double settle = 0;    // how far it moves on its chains to hang still, mm
         QString truss;        // the series its largest moment is in
         // What makes up its weight, kg.
         double trussKg = 0, cornerKg = 0, couplingKg = 0, fixtureKg = 0;
@@ -854,7 +870,9 @@ public:
     void paintPositionReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
     // The load calculation: a page a structure on hoists.
     int loadSheetCount() const;
-    void paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, int index) const;
+    void paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, int sheet) const;
+    // Whether the French copies are printed: asked, and not French already.
+    bool loadsFrenchCopies() const;
     void paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
 
     QJsonObject toJson() const;
@@ -933,6 +951,7 @@ private:
     QString m_title;
     QString m_venue;
     QString m_paper = QStringLiteral("A3");
+    bool m_loadsInFrench = false;
     int m_sketchDetail = 0;
     QJsonArray m_snapshots;
     QHash<QString, QString> m_groupNames; // group id -> its name

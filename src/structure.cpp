@@ -11,10 +11,6 @@
 namespace Structure {
 
 namespace {
-// A hoist's chain sideways: a pendulum's pull back, about its load over
-// its length (some 1500 N on 3 m of chain), N/mm.
-constexpr double kPendulum = 0.5;
-
 double tubeArea(double d, double wall) {
     const double inner = std::max(0.0, d - 2 * wall);
     return M_PI / 4 * (d * d - inner * inner);
@@ -227,6 +223,80 @@ void choleskySolve(const std::vector<double> &l, int n, std::vector<double> &b) 
     }
 }
 
+// The same on a band: row i holds A(i, i - k) at i * (w + 1) + k, k up to w.
+bool bandCholesky(std::vector<double> &a, int n, int w) {
+    const int s = w + 1;
+    for (int i = 0; i < n; ++i) {
+        const int from = std::max(0, i - w);
+        for (int j = from; j <= i; ++j) {
+            double v = a[size_t(i) * s + (i - j)];
+            const int k0 = std::max(from, j - w);
+            for (int k = k0; k < j; ++k)
+                v -= a[size_t(i) * s + (i - k)] * a[size_t(j) * s + (j - k)];
+            if (j == i) {
+                if (!(v > 0))
+                    return false;
+                a[size_t(i) * s] = std::sqrt(v);
+            } else {
+                a[size_t(i) * s + (i - j)] = v / a[size_t(j) * s];
+            }
+        }
+    }
+    return true;
+}
+
+void bandSolve(const std::vector<double> &l, int n, int w, std::vector<double> &b) {
+    const int s = w + 1;
+    for (int i = 0; i < n; ++i) {
+        double v = b[i];
+        for (int k = std::max(0, i - w); k < i; ++k)
+            v -= l[size_t(i) * s + (i - k)] * b[k];
+        b[i] = v / l[size_t(i) * s];
+    }
+    for (int i = n - 1; i >= 0; --i) {
+        double v = b[i];
+        for (int k = i + 1; k <= std::min(n - 1, i + w); ++k)
+            v -= l[size_t(k) * s + (k - i)] * b[k];
+        b[i] = v / l[size_t(i) * s];
+    }
+}
+
+// Nodes numbered so those joined are near each other (reverse Cuthill-McKee):
+// the band stays narrow. order[new] = old.
+std::vector<int> narrowOrder(int n, const QList<Element> &elements) {
+    std::vector<std::vector<int>> next(static_cast<size_t>(n));
+    for (const Element &e : elements)
+        if (e.a != e.b) {
+            next[size_t(e.a)].push_back(e.b);
+            next[size_t(e.b)].push_back(e.a);
+        }
+    std::vector<int> order;
+    std::vector<bool> seen(size_t(n), false);
+    while (int(order.size()) < n) {
+        // Each piece from its least joined node.
+        int start = -1;
+        for (int i = 0; i < n; ++i)
+            if (!seen[size_t(i)] && (start < 0 || next[size_t(i)].size() < next[size_t(start)].size()))
+                start = i;
+        seen[size_t(start)] = true;
+        size_t head = order.size();
+        order.push_back(start);
+        while (head < order.size()) {
+            const int at = order[head++];
+            std::vector<int> around;
+            for (int j : next[size_t(at)])
+                if (!seen[size_t(j)]) {
+                    seen[size_t(j)] = true;
+                    around.push_back(j);
+                }
+            std::sort(around.begin(), around.end(), [&](int x, int y) { return next[size_t(x)].size() < next[size_t(y)].size(); });
+            order.insert(order.end(), around.begin(), around.end());
+        }
+    }
+    std::reverse(order.begin(), order.end());
+    return order;
+}
+
 } // namespace
 
 Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
@@ -298,20 +368,43 @@ Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
         holding.append(node.support);
     result.slack = QList<bool>(n, false);
     std::vector<double> u;
+    // Each hoist's chain, from its node towards where it hangs.
+    std::vector<QVector3D> chain(size_t(n), QVector3D(0, 0, 1));
+    for (int i = 0; i < n; ++i)
+        if (nodes[i].chain.lengthSquared() > 1e-6f)
+            chain[size_t(i)] = nodes[i].chain.normalized();
+    // A chain does not stretch: very stiff along it (against the frame's own
+    // stiffest), and hangs as a pendulum across it.
+    double stiffest = 0;
+    for (int i = 0; i < n; ++i)
+        for (int r = 0; r < 3; ++r)
+            stiffest = std::max(stiffest, K[size_t(i * 6 + r) * dofs + i * 6 + r]);
+    const double kChain = std::max(1e6, stiffest * 1e4);
+    // A chain's length, for its pull back as a pendulum (T / L); one with no
+    // anchor given hangs 3 m.
+    std::vector<double> chainLength(size_t(n), 3000);
+    for (int i = 0; i < n; ++i)
+        if (nodes[i].chain.length() > 100)
+            chainLength[size_t(i)] = nodes[i].chain.length();
+    double weight = 0;
+    for (int i = 0; i < n; ++i)
+        weight -= F[size_t(i) * 6 + 2];
+    weight = std::max(weight, 1.0);
+    // Its nodes renumbered so the joined ones are near: a narrow band.
+    const std::vector<int> order = narrowOrder(n, elements);
+    std::vector<int> place(static_cast<size_t>(n), 0), dofOf(static_cast<size_t>(dofs), 0);
+    for (int k = 0; k < n; ++k)
+        place[size_t(order[size_t(k)])] = k;
+    for (int k = 0; k < n; ++k)
+        for (int r = 0; r < 6; ++r)
+            dofOf[size_t(k * 6 + r)] = order[size_t(k)] * 6 + r;
+    int band = 5;
+    for (const Element &e : elements)
+        band = std::max(band, std::abs(place[size_t(e.a)] - place[size_t(e.b)]) * 6 + 5);
     for (int round = 0; round <= n; ++round) {
-        // A hoist holds its point up and lets it turn. Sideways its chain only
-        // hangs: it gives way as a pendulum does, with a spring too soft to
-        // push or pull the frame along (no thrust where the frame slopes).
-        std::vector<int> freeDofs, index(dofs, -1);
         int supports = 0;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
             supports += holding[i] ? 1 : 0;
-            for (int r = 0; r < 6; ++r)
-                if (!(holding[i] && r == 2)) {
-                    index[i * 6 + r] = int(freeDofs.size());
-                    freeDofs.push_back(i * 6 + r);
-                }
-        }
         if (supports == 0) {
             result.problem = Problem::NoHoist;
             return result;
@@ -320,37 +413,65 @@ Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
             result.problem = Problem::OneHoist;
             return result;
         }
-        const int m = int(freeDofs.size());
-        std::vector<double> A(size_t(m) * m), b(m);
-        for (int i = 0; i < m; ++i) {
-            b[i] = F[freeDofs[i]];
-            for (int j = 0; j <= i; ++j)
-                A[size_t(i) * m + j] = K[size_t(freeDofs[i]) * dofs + freeDofs[j]];
-            const int node = freeDofs[i] / 6, r = freeDofs[i] % 6;
-            if (holding[node] && r < 2)
-                A[size_t(i) * m + i] += kPendulum;
-        }
-        if (!cholesky(A, m)) {
-            result.problem = supports == 1 ? Problem::OneHoist : Problem::Floating;
-            return result;
-        }
-        choleskySolve(A, m, b);
-        u.assign(dofs, 0.0);
-        for (int i = 0; i < m; ++i)
-            u[freeDofs[i]] = b[i];
-        // What each hoist holds: the frame's push on it.
-        result.reactions = QList<double>(n, 0.0);
+        // Each chain's pull, guessed even at first, then as worked out: its
+        // sideways stiffness depends on it, so a few passes.
+        std::vector<double> tension(size_t(n), weight / supports);
+        if (!result.reactions.isEmpty())
+            for (int i = 0; i < n; ++i)
+                if (holding[i] && result.reactions[i] > 0)
+                    tension[size_t(i)] = result.reactions[i];
         int worst = -1;
-        for (int i = 0; i < n; ++i) {
-            if (!holding[i])
-                continue;
-            const size_t row = size_t(i * 6 + 2) * dofs;
-            double s = -F[i * 6 + 2];
-            for (int j = 0; j < dofs; ++j)
-                s += K[row + j] * u[j];
-            result.reactions[i] = s;
-            if (s < -1 && (worst < 0 || s < result.reactions[worst]))
-                worst = i;
+        for (int pass = 0; pass < 6; ++pass) {
+            // On a band, its nodes renumbered: row I is dof `dofOf[I]`.
+            const int m = dofs, s = band + 1;
+            std::vector<double> A(size_t(m) * s, 0.0), b(m);
+            for (int I = 0; I < m; ++I) {
+                const int i = dofOf[size_t(I)];
+                b[I] = F[i];
+                for (int J = std::max(0, I - band); J <= I; ++J)
+                    A[size_t(I) * s + (I - J)] = K[size_t(i) * dofs + dofOf[size_t(J)]];
+            }
+            for (int i = 0; i < n; ++i) {
+                if (!holding[i])
+                    continue;
+                const QVector3D d = chain[size_t(i)];
+                const double dv[3] = {d.x(), d.y(), d.z()};
+                const double side = std::max(tension[size_t(i)], 0.02 * weight / supports) / chainLength[size_t(i)];
+                const int at = place[size_t(i)] * 6;
+                for (int r = 0; r < 3; ++r)
+                    for (int c = 0; c <= r; ++c) {
+                        const double dd = dv[r] * dv[c];
+                        A[size_t(at + r) * s + (r - c)] += kChain * dd + side * ((r == c ? 1 : 0) - dd);
+                    }
+            }
+            if (!bandCholesky(A, m, band)) {
+                result.problem = Problem::Floating;
+                return result;
+            }
+            bandSolve(A, m, band, b);
+            u.assign(size_t(dofs), 0.0);
+            for (int I = 0; I < m; ++I)
+                u[size_t(dofOf[size_t(I)])] = b[I];
+            // What each chain pulls: its stretch, it being so stiff.
+            result.reactions = QList<double>(n, 0.0);
+            result.vertical = QList<double>(n, 0.0);
+            worst = -1;
+            double change = 0;
+            for (int i = 0; i < n; ++i) {
+                if (!holding[i])
+                    continue;
+                const QVector3D d = chain[size_t(i)];
+                const double along = d.x() * u[size_t(i) * 6] + d.y() * u[size_t(i) * 6 + 1] + d.z() * u[size_t(i) * 6 + 2];
+                const double pull = -kChain * along;
+                result.reactions[i] = pull;
+                result.vertical[i] = pull * d.z();
+                if (pull < -1 && (worst < 0 || pull < result.reactions[worst]))
+                    worst = i;
+                change = std::max(change, std::abs(pull - tension[size_t(i)]) / weight);
+                tension[size_t(i)] = pull;
+            }
+            if (worst >= 0 || change < 0.002)
+                break;
         }
         // Held only by the whisker: it would tip over (its hoists in a line, its load off it).
         double moved = 0;
@@ -360,8 +481,19 @@ Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
             result.problem = Problem::Tips;
             return result;
         }
-        if (worst < 0)
+        if (worst < 0) {
+            // How far it moves sideways on its chains to hang still: a little
+            // where they lean against each other, all the way where they lean
+            // one way.
+            for (int i = 0; i < n; ++i) {
+                if (!holding[i])
+                    continue;
+                const QVector3D d = chain[size_t(i)];
+                const QVector3D move(float(u[size_t(i) * 6]), float(u[size_t(i) * 6 + 1]), float(u[size_t(i) * 6 + 2]));
+                result.swing = std::max(result.swing, double((move - d * QVector3D::dotProduct(d, move)).length()));
+            }
             break;
+        }
         // A chain cannot push: that hoist goes slack, and the rest take it all.
         holding[worst] = false;
         result.slack[worst] = true;
@@ -389,6 +521,7 @@ Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
         const double mid = std::hypot((f[10] - f[4]) / 2, (f[11] - f[5]) / 2) + std::abs(elements[int(e)].load) * loc.L * loc.L / 8;
         result.moment.append(std::max({m1, m2, mid}));
         result.shear.append(std::max(std::hypot(f[1], f[2]), std::hypot(f[7], f[8])));
+        result.axial.append(f[6]);
     }
     result.ok = true;
     return result;

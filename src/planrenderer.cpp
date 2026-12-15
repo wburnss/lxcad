@@ -755,19 +755,44 @@ void paintHoists(QPainter &painter, const Plan &plan, const QTransform &t, const
             painter.drawLine(c + QPointF(-k, -k), c + QPointF(k, k));
             painter.drawLine(c + QPointF(-k, k), c + QPointF(k, -k));
             labelAt = c + QPointF(r + 3, -r);
+            // Hung from somewhere not straight over it: its chain leans there.
+            const QPointF anchor = t.map(QPointF(h.anchor.x(), h.anchor.y()));
+            if (QLineF(c, anchor).length() > r) {
+                QPen lean = pen;
+                lean.setStyle(Qt::DashLine);
+                painter.setPen(lean);
+                painter.drawLine(c + (anchor - c) * (r / QLineF(c, anchor).length()), anchor);
+                painter.drawLine(anchor + QPointF(-4, -4), anchor + QPointF(4, 4));
+                painter.drawLine(anchor + QPointF(-4, 4), anchor + QPointF(4, -4));
+                painter.setPen(pen);
+            }
         } else {
-            // Over the truss's top: its chain up to the body, the body, its chain on up.
+            // Over the truss's top: its chain up to the body, the body, its chain
+            // on up to where it is hung, leaning there if it is not straight over.
             const QVector3D top = at + QVector3D(0, 0, float(on->halfSection()));
+            QVector3D up = h.anchor - top;
+            if (up.length() < 900)
+                up = QVector3D(0, 0, 1800);
+            const QVector3D dir = up.normalized();
             const QPointF base = t.map(Plan::project(view, top));
-            const QPointF bodyLow = t.map(Plan::project(view, top + QVector3D(0, 0, 350)));
-            const QPointF bodyHigh = t.map(Plan::project(view, top + QVector3D(0, 0, 750)));
-            const QPointF roof = t.map(Plan::project(view, top + QVector3D(0, 0, 1800)));
+            const QPointF bodyLow = t.map(Plan::project(view, top + dir * 350));
+            const QPointF bodyHigh = t.map(Plan::project(view, top + dir * 750));
+            const QPointF roof = t.map(Plan::project(view, top + up));
             painter.drawLine(base, bodyLow);
             painter.drawLine(bodyHigh, roof);
             const double w = std::max(6.0, 130 * pxPerMm);
             painter.setBrush(style.background);
-            painter.drawRect(QRectF(QPointF(bodyLow.x() - w, bodyHigh.y()), QPointF(bodyLow.x() + w, bodyLow.y())));
-            labelAt = QPointF(bodyLow.x() + w + 3, bodyHigh.y());
+            const QPointF mid = (bodyLow + bodyHigh) / 2;
+            const double lean = qRadiansToDegrees(std::atan2(bodyHigh.x() - bodyLow.x(), bodyLow.y() - bodyHigh.y()));
+            painter.save();
+            painter.translate(mid);
+            painter.rotate(lean);
+            const double tall = QLineF(bodyLow, bodyHigh).length();
+            painter.drawRect(QRectF(-w, -tall / 2, 2 * w, tall));
+            painter.restore();
+            // Where it is hung: a short beam.
+            painter.drawLine(roof + QPointF(-w, 0), roof + QPointF(w, 0));
+            labelAt = QPointF(std::max(bodyLow.x(), bodyHigh.x()) + w + 3, std::min(bodyLow.y(), bodyHigh.y()));
         }
         painter.setPen(selected ? style.accent : over ? style.conflict : load.slack ? style.muted : style.ink);
         const QString text = !load.known ? h.name

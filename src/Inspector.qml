@@ -691,6 +691,60 @@ Rectangle {
                         onCommitted: (t) => inspector.setMeters("at", t)
                     }
                 }
+                // Where its chain is hung from: it stays there when the truss moves.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    InspectorField {
+                        objectName: "hoistAnchorX"
+                        Layout.fillWidth: true
+                        label: qsTr("Hung from X")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.anchorX)
+                        onCommitted: (t) => inspector.setMeters("anchorX", t)
+                    }
+                    InspectorField {
+                        objectName: "hoistAnchorY"
+                        Layout.fillWidth: true
+                        label: qsTr("Y")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.anchorY)
+                        onCommitted: (t) => inspector.setMeters("anchorY", t)
+                    }
+                    InspectorField {
+                        objectName: "hoistAnchorHeight"
+                        Layout.fillWidth: true
+                        label: qsTr("Height")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.anchorHeight)
+                        onCommitted: (t) => inspector.setMeters("anchorHeight", t)
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Label {
+                        objectName: "hoistChainAngle"
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                        color: (inspector.info.chainAngle || 0) > 5 ? win.danger : theme.foreground
+                        text: (inspector.info.chainAngle || 0) < 0.5 ? qsTr("Its chain hangs plumb")
+                            : qsTr("Its chain leans %1° off plumb, pulling %2 kg sideways")
+                                  .arg(Number(inspector.info.chainAngle).toLocaleString(Qt.locale(), 'f', 1))
+                                  .arg(Math.round(inspector.info.sideKg || 0))
+                    }
+                    Button {
+                        objectName: "hoistPlumb"
+                        visible: (inspector.info.chainAngle || 0) >= 0.5
+                        text: qsTr("Hang plumb")
+                        focusPolicy: Qt.NoFocus
+                        onClicked: plan.setSelected("plumb", true)
+                    }
+                }
                 Label {
                     objectName: "hoistLoad"
                     visible: inspector.info.load !== undefined

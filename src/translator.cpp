@@ -23,6 +23,14 @@ Translator::Translator(const QString &languageFile, const QString &catalogDirect
     reload();
 }
 
+Translator::Translator(const QString &language, Fixed) : m_fixedLanguage(language), m_catalogDirectory(":/i18n") {
+    reload();
+}
+
+std::unique_ptr<Translator> Translator::fixed(const QString &language) {
+    return std::unique_ptr<Translator>(new Translator(language, Fixed{}));
+}
+
 QString Translator::language() const {
     QReadLocker locker(&m_lock);
     return m_language;
@@ -122,6 +130,10 @@ QString Translator::translate(const char *, const char *sourceText, const char *
 }
 
 void Translator::reload() {
+    if (!m_fixedLanguage.isEmpty()) {
+        loadCatalogs(m_fixedLanguage);
+        return;
+    }
     const auto paths = m_watcher.files() + m_watcher.directories();
     if (!paths.isEmpty())
         m_watcher.removePaths(paths);
@@ -141,6 +153,16 @@ void Translator::reload() {
     if (language == this->language())
         return;
 
+    loadCatalogs(language);
+    // Dates, numbers, and Qt's own day and month names follow the language
+    // too, and right-to-left languages mirror the window.
+    const QLocale locale = formatLocale(language);
+    QLocale::setDefault(locale);
+    QGuiApplication::setLayoutDirection(locale.textDirection());
+    emit changed();
+}
+
+void Translator::loadCatalogs(const QString &language) {
     // English first (it carries the plural forms of counted strings), then
     // the base language and the regional file over it (pt, then pt-BR), so a
     // missing string falls back toward English one step at a time.
@@ -162,10 +184,4 @@ void Translator::reload() {
         m_language = language;
         m_strings = strings;
     }
-    // Dates, numbers, and Qt's own day and month names follow the language
-    // too, and right-to-left languages mirror the window.
-    const QLocale locale = formatLocale(language);
-    QLocale::setDefault(locale);
-    QGuiApplication::setLayoutDirection(locale.textDirection());
-    emit changed();
 }

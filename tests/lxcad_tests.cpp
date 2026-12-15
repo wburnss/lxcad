@@ -1751,7 +1751,7 @@ private slots:
             const QVector3D up(float(std::cos(qDegreesToRadians(30.0))), 0, float(std::sin(qDegreesToRadians(30.0))));
             for (int i = 0; i <= 12; ++i) {
                 const QVector3D at = i <= 6 ? QVector3D(500.0f * i, 0, 0) : QVector3D(3000, 0, 0) + up * float(500.0 * (i - 6) / up.x());
-                nodes.append(Structure::Node{at, i == 0 || i == 12, i == 3 ? 1000.0 : 0.0});
+                nodes.append(Structure::Node{at, i == 0 || i == 12, i == 3 ? 1000.0 : 0.0, {}});
             }
             for (int i = 0; i < 12; ++i)
                 elements.append(Structure::Element{i, i + 1, Structure::sectionOf(TrussModel::find("prolyte-h30v")), QVector3D(0, 0, 1), 0});
@@ -1759,6 +1759,25 @@ private slots:
             QVERIFY(bent.ok);
             QVERIFY2(std::abs(bent.reactions[0] - 750) < 1, qPrintable(QString::number(bent.reactions[0])));
             QVERIFY(std::abs(bent.reactions[12] - 250) < 1);
+        }
+        // Level, 1000 N in the middle, its two chains hung 30° out from plumb:
+        // each pulls 500 / cos 30° along itself, and between them the truss is
+        // pulled apart by 500 · tan 30°.
+        {
+            QList<Structure::Node> nodes;
+            QList<Structure::Element> elements;
+            const float s30 = 0.5f, c30 = float(std::cos(qDegreesToRadians(30.0)));
+            for (int i = 0; i <= 12; ++i)
+                nodes.append(Structure::Node{QVector3D(500.0f * i, 0, 0), i == 0 || i == 12, i == 6 ? 1000.0 : 0.0,
+                                             i == 0 ? QVector3D(-s30, 0, c30) : i == 12 ? QVector3D(s30, 0, c30) : QVector3D()});
+            for (int i = 0; i < 12; ++i)
+                elements.append(Structure::Element{i, i + 1, Structure::sectionOf(TrussModel::find("prolyte-h30v")), QVector3D(0, 0, 1), 0});
+            const Structure::Result leaning = Structure::solve(nodes, elements);
+            QVERIFY(leaning.ok);
+            const double pull = 500 / std::cos(qDegreesToRadians(30.0));
+            QVERIFY2(std::abs(leaning.reactions[0] - pull) < 1, qPrintable(QString::number(leaning.reactions[0])));
+            QVERIFY(std::abs(leaning.vertical[12] - 500) < 1);
+            QVERIFY2(std::abs(leaning.axial[3] - 500 * std::tan(qDegreesToRadians(30.0))) < 2, qPrintable(QString::number(leaning.axial[3])));
         }
     }
 
@@ -1842,6 +1861,10 @@ private slots:
         QCOMPARE(s.fixtures, 1);
         f.plan.setSheetPage("loads", true);
         QVERIFY(f.plan.sheetPageList().contains("loads"));
+        QCOMPARE(f.plan.sheetPageList().count("loads"), 1);
+        // Again in French, each page followed by its copy.
+        f.plan.setLoadsInFrench(true);
+        QCOMPARE(f.plan.sheetPageList().count("loads"), 2);
         QImage page(1200, 850, QImage::Format_RGB32);
         page.fill(Qt::white);
         QPainter painter(&page);
@@ -1852,6 +1875,60 @@ private slots:
             for (int x = 0; x < page.width(); x += 4)
                 ink += page.pixel(x, y) != qRgb(255, 255, 255);
         QVERIFY(ink > 500);
+        // The copy differs from the page: its words are French.
+        QImage copy(1200, 850, QImage::Format_RGB32);
+        copy.fill(Qt::white);
+        QPainter copyPainter(&copy);
+        f.plan.paintSheetPage(copyPainter, QRectF(0, 0, 1200, 850), 1200 / 400.0, "loads", 1);
+        copyPainter.end();
+        QVERIFY(copy != page);
+        QCOMPARE(QLocale().decimalPoint(), QLocale(QLocale::English).decimalPoint()); // the app's numbers as they were
+    }
+
+    void anAnchorStaysWhereTheTrussMoves() {
+        // A hoist hangs from 10 m straight over it; moved 2 m sideways under
+        // it, the truss leaves its chain leaning, which then pulls more.
+        Fixture_ f;
+        const QString a = f.plan.addTrussSection(0, 0, 6000, 0, "prolyte-h30v", QString(), QString(), 6000);
+        QVERIFY(!f.plan.addHoist(300, 0, 100).isEmpty());
+        QVERIFY(!f.plan.addHoist(5700, 0, 100).isEmpty());
+        const Hoist first = f.plan.hoists().first();
+        QCOMPARE(first.anchor.z(), 10000.0f);
+        QVERIFY(std::abs(first.anchor.x() - 300) < 1);
+        const double plumb = f.plan.structureLoads().first().hoists.first().kg;
+        // Saved and read back, the anchor stays.
+        Fixture_ g;
+        g.plan.fromJson(f.plan.toJson());
+        QVERIFY((g.plan.hoists().first().anchor - first.anchor).length() < 0.5f);
+        // The truss 2 m upstage, its anchors where they were: both chains lean
+        // the same way, nothing holds it there, it would swing.
+        f.plan.select(a);
+        f.plan.nudgeSelection(0, 2000);
+        QVERIFY(!f.plan.structureLoads().first().ok);
+        f.plan.nudgeSelection(0, -2000);
+        // Its anchors 2 m out past each end: the chains lean against each
+        // other, pull more than they hold up, and pull the truss apart.
+        f.plan.select(f.plan.hoists().first().uuid);
+        f.plan.setSelected("anchorX", -1700);
+        f.plan.select(f.plan.hoists().last().uuid);
+        f.plan.setSelected("anchorX", 7700);
+        const Plan::StructureLoad &s = f.plan.structureLoads().first();
+        QVERIFY2(s.ok, qPrintable(s.error));
+        QVERIFY2(s.hoists.first().angle > 20, qPrintable(QString::number(s.hoists.first().angle)));
+        QVERIFY(s.hoists.first().kg > plumb * 1.05);
+        QVERIFY(s.axial > 0);
+        // Hanging still: their pulls up make its weight, sideways they cancel.
+        double up = 0;
+        for (const Plan::HoistLoad &h : s.hoists)
+            up += h.kg * std::cos(qDegreesToRadians(h.angle));
+        QVERIFY2(std::abs(up - s.kg) < 0.01 * s.kg, qPrintable(QString("%1 / %2").arg(up).arg(s.kg)));
+        QVERIFY(std::abs(s.hoists.first().sideKg - s.hoists.last().sideKg) < 0.01 * s.kg);
+        // Hung plumb again: as before.
+        f.plan.select(f.plan.hoists().first().uuid);
+        f.plan.setSelected("plumb", true);
+        f.plan.select(f.plan.hoists().last().uuid);
+        f.plan.setSelected("plumb", true);
+        QVERIFY(std::abs(f.plan.structureLoads().first().hoists.first().kg - plumb) < 0.5);
     }
 
     void aTrussLaidAcrossAFrameHangsOnItsHoists() {

@@ -4,11 +4,14 @@
 #include "gdtf.h"
 #include "library.h"
 #include "plan.h"
+
+#include <QQuaternion>
 #include "structure.h"
 #include "truss.h"
 
 #include <QLocale>
 #include <QMap>
+#include <QQuaternion>
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
@@ -26,6 +29,9 @@ double distanceToSegment3d(const QVector3D &p, const QVector3D &a, const QVector
 
 // How near two ends must be to be one joint, mm.
 constexpr double kJoined = 80;
+// Moving farther than this (mm) to hang still, a frame does not hang where it
+// is drawn at all: said, not worked out.
+constexpr double kSettleFar = 1500;
 
 // The closest points of two segments: along each, 0 to 1. Their distance.
 double segmentsApart(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d, double *s, double *t) {
@@ -43,6 +49,81 @@ double segmentsApart(const QVector3D &a, const QVector3D &b, const QVector3D &c,
 // The longest element: shorter ones follow the bending closely enough.
 constexpr double kStep = 500;
 
+// Hung on chains from fixed points, a frame moves until it hangs still: where
+// the chains' pulls sideways balance. Found by moving it as a whole, by what
+// its worked-out movement shows, and working it out again, its chains turned
+// to their anchors each time. The last pass is the answer; how far it moved,
+// in `moved` (mm).
+Structure::Result hangStill(QList<Structure::Node> &nodes, const QList<Structure::Element> &elements,
+                         const QHash<int, QStringList> &hoistsAt, double *moved) {
+    QList<QVector3D> anchors(nodes.size());
+    for (auto it = hoistsAt.cbegin(); it != hoistsAt.cend(); ++it)
+        anchors[it.key()] = nodes[it.key()].at + nodes[it.key()].chain;
+    const QList<Structure::Node> drawn = nodes;
+    Structure::Result r;
+    *moved = 0;
+    for (int pass = 0; pass < 25; ++pass) {
+        r = Structure::solve(nodes, elements);
+        if (!r.ok)
+            return r;
+        // Its movement as a whole: the translation and turn closest to it.
+        QVector3D centre;
+        for (const Structure::Node &n : std::as_const(nodes))
+            centre += n.at;
+        centre /= float(nodes.size());
+        QVector3D t;
+        for (const QVector3D &u : std::as_const(r.displacement))
+            t += u;
+        t /= float(nodes.size());
+        double J[3][3] = {}, m[3] = {};
+        for (int i = 0; i < nodes.size(); ++i) {
+            const QVector3D p = nodes[i].at - centre, u = r.displacement[i] - t;
+            const QVector3D c = QVector3D::crossProduct(p, u);
+            const double pv[3] = {p.x(), p.y(), p.z()}, pp = QVector3D::dotProduct(p, p);
+            for (int a = 0; a < 3; ++a) {
+                m[a] += (a == 0 ? c.x() : a == 1 ? c.y() : c.z());
+                for (int b = 0; b < 3; ++b)
+                    J[a][b] += (a == b ? pp : 0) - pv[a] * pv[b];
+            }
+        }
+        // ω = J⁻¹ m, J nudged so a straight run (no turn about its axis) solves.
+        double trace = J[0][0] + J[1][1] + J[2][2];
+        for (int a = 0; a < 3; ++a)
+            J[a][a] += 1e-6 * trace + 1e-9;
+        const double det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+                           + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+        double w[3] = {};
+        if (std::abs(det) > 0) {
+            const double inv[3][3] = {
+                {(J[1][1] * J[2][2] - J[1][2] * J[2][1]) / det, (J[0][2] * J[2][1] - J[0][1] * J[2][2]) / det, (J[0][1] * J[1][2] - J[0][2] * J[1][1]) / det},
+                {(J[1][2] * J[2][0] - J[1][0] * J[2][2]) / det, (J[0][0] * J[2][2] - J[0][2] * J[2][0]) / det, (J[0][2] * J[1][0] - J[0][0] * J[1][2]) / det},
+                {(J[1][0] * J[2][1] - J[1][1] * J[2][0]) / det, (J[0][1] * J[2][0] - J[0][0] * J[2][1]) / det, (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / det}};
+            for (int a = 0; a < 3; ++a)
+                w[a] = inv[a][0] * m[0] + inv[a][1] * m[1] + inv[a][2] * m[2];
+        }
+        const QVector3D omega{float(w[0]), float(w[1]), float(w[2])};
+        // Still where it is, its elastic sag aside: settled.
+        double step = t.length();
+        for (const Structure::Node &n : std::as_const(nodes))
+            step = std::max(step, double((t + QVector3D::crossProduct(omega, n.at - centre)).length()));
+        if (step < 2)
+            break;
+        // Moved so, as a rigid body; its chains turned to their anchors.
+        const float angle = omega.length();
+        const QQuaternion turn = angle > 1e-9f ? QQuaternion::fromAxisAndAngle(omega / angle, qRadiansToDegrees(angle)) : QQuaternion();
+        for (int i = 0; i < nodes.size(); ++i) {
+            nodes[i].at = centre + t + turn.rotatedVector(nodes[i].at - centre);
+            if (nodes[i].support)
+                nodes[i].chain = anchors[i] - nodes[i].at;
+        }
+    }
+    for (int i = 0; i < nodes.size(); ++i)
+        *moved = std::max(*moved, double((nodes[i].at - drawn[i].at).length()));
+    if (*moved > kSettleFar)
+        r.problem = Structure::Problem::Swings, r.ok = false;
+    return r;
+}
+
 } // namespace
 
 const Hoist *Plan::hoist(const QString &uuid) const {
@@ -56,13 +137,22 @@ QVector3D Plan::hoistPoint(const Hoist &h) const {
     const Pipe *p = pipe(h.pipe);
     if (!p)
         return {};
-    const QVector3D middle(0, 0, float(p->halfSection()));
+    QVector3D along, across, up;
+    p->frame(&along, &across, &up);
+    const QVector3D middle = up * float(p->halfSection());
     if (p->isCorner())
         return p->a3() + middle;
     const QVector3D a = p->a3(), b = p->b3();
     const double length = (b - a).length();
     const double at = std::clamp(h.at, 0.0, length);
     return a + (length > 0 ? (b - a) / float(length) * float(at) : QVector3D()) + middle;
+}
+
+QVector3D Plan::plumbAnchor(const Hoist &h, double height) const {
+    const QVector3D at = hoistPoint(h);
+    const Pipe *p = pipe(h.pipe);
+    const double top = at.z() + (p ? p->halfSection() : 0) + 1000;
+    return QVector3D(at.x(), at.y(), float(std::max(height, top)));
 }
 
 QString Plan::addHoist(double x, double y, double tolerance) {
@@ -102,6 +192,8 @@ QString Plan::addHoist(double x, double y, double tolerance) {
     while (names.contains(tr("Hoist %1").arg(n)))
         ++n;
     h.name = tr("Hoist %1").arg(n);
+    // Hung from straight over it, as high as the last one's or the default.
+    h.anchor = plumbAnchor(h, m_hoists.isEmpty() ? kAnchorHeight : double(m_hoists.last().anchor.z()));
     m_hoists.append(h);
     m_selection = {h.uuid};
     emit selectionChanged();
@@ -318,7 +410,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
             for (int k = 0; k < nodes.size(); ++k)
                 if ((nodes[k].at - p).length() < kJoined)
                     return k;
-            nodes.append(Structure::Node{p, false, 0});
+            nodes.append(Structure::Node{p, false, 0, {}});
             return int(nodes.size() - 1);
         };
         for (Member &m : members) {
@@ -362,6 +454,9 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                 const int k = nearest(h.first);
                 nodes[k].support = true;
                 hoistsAt[k].append(h.second);
+                // Its chain, towards where it is hung from.
+                if (const Hoist *hoist = this->hoist(h.second))
+                    nodes[k].chain = hoist->anchor - nodes[k].at;
             }
             for (int k = 0; k + 1 < ids.size(); ++k)
                 if (ids[k] != ids[k + 1]) {
@@ -418,8 +513,9 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
             }
         }
         Structure::Result r;
+        QList<Structure::Node> hung = nodes; // as it hangs still, once settled
         if (loose.isNull())
-            r = Structure::solve(nodes, elements);
+            r = hangStill(hung, elements, hoistsAt, &load.settle);
         else
             r.problem = Structure::Problem::Floating;
         load.ok = r.ok;
@@ -434,6 +530,9 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                                          : tr("%1 touches nothing a hoist holds: move it onto the rest, or hang a hoist on it.").arg(loose);
             break;
         case Structure::Problem::Tips: load.error = tr("It would tip over: its hoists are in a line, its load off it."); break;
+        case Structure::Problem::Swings:
+            load.error = tr("It would swing far from where it is drawn: its chains lean too much, or all the same way. Hang them plumb, or leaning against each other.");
+            break;
         }
         for (const Hoist *h : std::as_const(hoists)) {
             HoistLoad hl;
@@ -443,6 +542,9 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                     if (k.value().contains(h->uuid)) {
                         hl.kg = r.reactions[k.key()] / g / k.value().size();
                         hl.slack = r.slack[k.key()];
+                        const QVector3D d = hung[k.key()].chain.normalized();
+                        hl.angle = qRadiansToDegrees(std::acos(std::clamp(double(d.z()), -1.0, 1.0)));
+                        hl.sideKg = hl.kg * std::hypot(d.x(), d.y());
                     }
             for (auto k = hoistsAt.cbegin(); k != hoistsAt.cend(); ++k)
                 if (k.value().contains(h->uuid))
@@ -459,6 +561,8 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                     load.momentAt = (a + b) / 2;
                 load.moment = std::max(load.moment, moment);
                 load.shear = std::max(load.shear, shear);
+                if (std::abs(r.axial[e]) / 1000 > std::abs(load.axial))
+                    load.axial = r.axial[e] / 1000;
                 if (model && model->allowMoment > 0 && moment / model->allowMoment > load.momentRatio) {
                     load.momentRatio = moment / model->allowMoment;
                     load.truss = model->label();
@@ -501,6 +605,7 @@ QVariantList Plan::loadsInfo() const {
                                {QStringLiteral("shear"), s.shear},
                                {QStringLiteral("shearRatio"), s.shearRatio},
                                {QStringLiteral("sag"), s.sag},
+                               {QStringLiteral("settle"), s.settle},
                                {QStringLiteral("truss"), s.truss}});
     }
     return out;

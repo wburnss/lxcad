@@ -2166,6 +2166,20 @@ ApplicationWindow {
                                     }
                                 }
                             }
+                            // The load calculation's pages, each again in French.
+                            CheckBox {
+                                objectName: "pdfLoadsInFrench"
+                                visible: plan.sheetPages.indexOf("loads") >= 0
+                                text: qsTr("Loads also in French")
+                                height: 36
+                                font.pixelSize: 12
+                                focusPolicy: Qt.NoFocus
+                                checked: plan.loadsInFrench
+                                onToggled: {
+                                    plan.loadsInFrench = checked
+                                    checked = Qt.binding(() => plan.loadsInFrench)
+                                }
+                            }
                             Item { width: 12; height: 36 }
                             // On a drawing: its labels shown or not.
                             Repeater {

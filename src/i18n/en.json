@@ -721,8 +721,6 @@
   "1. Weight. W = lengths (the maker's published weights) + corners + couplings + fixtures (their GDTF weight); each as a force F = m·g, g = 9.81 m/s². A corner without a published weight takes its series' weight a metre.": "1. Weight. W = lengths (the maker's published weights) + corners + couplings + fixtures (their GDTF weight); each as a force F = m·g, g = 9.81 m/s². A corner without a published weight takes its series' weight a metre.",
   "2. Frame. Each truss is a beam through the middle of its section, in 3D as it hangs, sloped or not, cut at most every 0.5 m; pieces bolted end to end, crossing or laid on one another are joined where they meet. Six movements a node; K·u = F is solved for u.": "2. Frame. Each truss is a beam through the middle of its section, in 3D as it hangs, sloped or not, cut at most every 0.5 m; pieces bolted end to end, crossing or laid on one another are joined where they meet. Six movements a node; K·u = F is solved for u.",
   "3. Stiffness, from each series' chords and lacing (aluminium, E = 70 000 MPa, G = 26 300 MPa): EI = E·ΣA·d² of its chords; shear GA = E·A·sin²α·cos α of its diagonals (Timoshenko beam); torsion GJ = 4·G·Ω² / ∮ds/t.": "3. Stiffness, from each series' chords and lacing (aluminium, E = 70 000 MPa, G = 26 300 MPa): EI = E·ΣA·d² of its chords; shear GA = E·A·sin²α·cos α of its diagonals (Timoshenko beam); torsion GJ = 4·G·Ω² / ∮ds/t.",
-  "4. Hoists hold their point up and let it turn. Sideways a chain only hangs (a pendulum, its pull back R/L): a sloped or bent frame does not push them apart, and its share among them follows from its stiffness alone.": "4. Hoists hold their point up and let it turn. Sideways a chain only hangs (a pendulum, its pull back R/L): a sloped or bent frame does not push them apart, and its share among them follows from its stiffness alone.",
-  "5. A chain cannot push: a hoist that would have to (R < 0) goes slack, and the frame is worked out again without it. R = K·u − F at each hoist; ΣR = W.": "5. A chain cannot push: a hoist that would have to (R < 0) goes slack, and the frame is worked out again without it. R = K·u − F at each hoist; ΣR = W.",
   "6. Bending in each piece: M = the larger of its ends' and its middle's (+ q·L²/8), against what the maker's load table allows: M allowed = the least over its 4 to 10 m spans of max(P·L/4, q·L²/8) + w·L/8, its own weight w included. Shear the same way.": "6. Bending in each piece: M = the larger of its ends' and its middle's (+ q·L²/8), against what the maker's load table allows: M allowed = the least over its 4 to 10 m spans of max(P·L/4, q·L²/8) + w·L/8, its own weight w included. Shear the same way.",
   "Bending, of what its truss allows:": "Bending, of what its truss allows:",
   "Corners": "Corners",
@@ -753,9 +751,23 @@
   "no limit published": "no limit published",
   "slack": "slack",
   "slack: it would have to push": "slack: it would have to push",
-  "ΣR, against W": "ΣR, against W",
   "%n fixtures without a weight, not counted": {
     "one": "%n fixture without a weight, not counted",
     "other": "%n fixtures without a weight, not counted"
-  }
+  },
+  "  chain %1° off plumb · sideways %2": "  chain %1° off plumb · sideways %2",
+  "  from leaning chains; not checked against a maker's limit": "  from leaning chains; not checked against a maker's limit",
+  "%1 kN, pulled": "%1 kN, pulled",
+  "%1 kN, pushed": "%1 kN, pushed",
+  "4. A hoist's chain pulls along itself, towards where it is hung (its anchor, fixed): R along the chain, R·cos θ up, R·sin θ sideways, θ its angle off plumb. Across, a chain only hangs (a pendulum, its pull back R/L). Leaning chains pull the truss apart or push it together between them (N), and each takes more than its share: R = V / cos θ.": "4. A hoist's chain pulls along itself, towards where it is hung (its anchor, fixed): R along the chain, R·cos θ up, R·sin θ sideways, θ its angle off plumb. Across, a chain only hangs (a pendulum, its pull back R/L). Leaning chains pull the truss apart or push it together between them (N), and each takes more than its share: R = V / cos θ.",
+  "5. A chain cannot push: a hoist that would have to (R < 0) goes slack, and the frame is worked out again without it. ΣR·cos θ = W.": "5. A chain cannot push: a hoist that would have to (R < 0) goes slack, and the frame is worked out again without it. ΣR·cos θ = W.",
+  "Hang plumb": "Hang plumb",
+  "Hung from X": "Hung from X",
+  "Its chain hangs plumb": "Its chain hangs plumb",
+  "Its chain leans %1° off plumb, pulling %2 kg sideways": "Its chain leans %1° off plumb, pulling %2 kg sideways",
+  "Largest axial force N": "Largest axial force N",
+  "Loads also in French": "Loads also in French",
+  "ΣR·cos θ, against W": "ΣR·cos θ, against W",
+  "It settles %1 mm off where it is drawn, on its chains": "It settles %1 mm off where it is drawn, on its chains",
+  "It would swing far from where it is drawn: its chains lean too much, or all the same way. Hang them plumb, or leaning against each other.": "It would swing far from where it is drawn: its chains lean too much, or all the same way. Hang them plumb, or leaning against each other."
 }

@@ -3,8 +3,10 @@
 // were reached.
 #include "plan.h"
 #include "structure.h"
+#include "translator.h"
 #include "truss.h"
 
+#include <QCoreApplication>
 #include <QDate>
 #include <QFontMetricsF>
 #include <QLocale>
@@ -15,6 +17,11 @@
 #include <cmath>
 
 namespace {
+// A chain leaning more than this is flagged: hoists are made to pull straight.
+constexpr double kChainLean = 5;
+// Moving this far (mm) on its chains to hang still, it is said.
+constexpr double kSettle = 20;
+
 QString kg(double v) {
     return QStringLiteral("%1 kg").arg(QLocale().toString(v, 'f', 1));
 }
@@ -36,8 +43,40 @@ int Plan::loadSheetCount() const {
     return int(structureLoads().size());
 }
 
-void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, int index) const {
+bool Plan::loadsFrenchCopies() const {
+    // Not when the pages are in French already.
+    return m_loadsInFrench && tr("Load calculation") == QLatin1String("Load calculation");
+}
+
+void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, int sheet) const {
     const QList<StructureLoad> &loads = structureLoads();
+    // With French copies, each page and then its copy.
+    const int copies = loadsFrenchCopies() ? 2 : 1;
+    const int index = sheet / copies;
+    const bool french = copies == 2 && sheet % 2 == 1;
+    const std::unique_ptr<Translator> frenchCatalog = french ? Translator::fixed(QStringLiteral("fr")) : nullptr;
+    // Its strings and its numbers in French there, the rest as the app is.
+    const auto tr = [&](const char *text, const char *disambiguation = nullptr, int n = -1) {
+        if (!french)
+            return QCoreApplication::translate("Plan", text, disambiguation, n);
+        QString out = frenchCatalog->translate("Plan", text, disambiguation, n);
+        if (out.isEmpty())
+            out = QString::fromUtf8(text);
+        if (n >= 0)
+            out.replace(QLatin1String("%n"), QLocale().toString(n));
+        return out;
+    };
+    const QLocale appLocale;
+    if (french)
+        QLocale::setDefault(Translator::formatLocale(QStringLiteral("fr")));
+    struct Restore {
+        QLocale locale;
+        bool on;
+        ~Restore() {
+            if (on)
+                QLocale::setDefault(locale);
+        }
+    } restore{appLocale, french};
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     const auto font = [&](double sizeMm, bool bold) {
@@ -46,7 +85,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         f.setBold(bold);
         return f;
     };
-    const int pages = std::max(1, int(loads.size()));
+    const int pages = std::max(1, int(loads.size())) * copies;
     // The heading, as the reports'.
     painter.setPen(Qt::black);
     painter.setFont(font(6, true));
@@ -55,7 +94,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     painter.setFont(font(3, false));
     painter.setPen(Qt::darkGray);
     painter.drawText(QRectF(page.left(), page.top(), page.width(), 9 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
-                     tr("Page %1 of %2").arg(index + 1).arg(pages));
+                     tr("Page %1 of %2").arg(sheet + 1).arg(pages));
     painter.drawText(QRectF(page.left(), page.top() + 9 * dpmm, page.width(), 6 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
                      QLocale().toString(QDate::currentDate(), QLocale::ShortFormat));
     painter.setPen(Qt::black);
@@ -157,6 +196,20 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
                 spots.append({c, {&h}});
             else
                 it->second.append(&h);
+        }
+        // Each chain, a way towards where it is hung, dashed.
+        for (const HoistLoad &h : s.hoists) {
+            const Hoist *hoist = this->hoist(h.uuid);
+            if (!hoist)
+                continue;
+            const QPointF from = at(h.at), to = at(hoist->anchor);
+            QPointF d = to - from;
+            const double length = std::hypot(d.x(), d.y());
+            if (length < 0.5 * dpmm)
+                continue; // seen end on, from above when plumb
+            d *= std::min(length, 14 * dpmm) / length;
+            painter.setPen(QPen(h.angle > kChainLean ? QColor(200, 30, 30) : QColor(70, 70, 70), 0.3 * dpmm, Qt::DashLine));
+            painter.drawLine(from, from + d);
         }
         QList<QRectF> taken;
         for (const auto &spot : std::as_const(spots)) {
@@ -286,20 +339,31 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         const Hoist *hoist = this->hoist(h.uuid);
         if (!hoist)
             continue;
-        held += h.kg;
+        held += h.kg * std::cos(qDegreesToRadians(h.angle));
         const bool over = h.kg > hoist->capacity;
         line(hoist->name,
              h.slack ? tr("slack: it would have to push")
                      : tr("R = %1 · %2 % of %3").arg(kg(h.kg), QLocale().toString(qRound(h.kg / std::max(1.0, hoist->capacity) * 100)),
                                                     QStringLiteral("%1 kg").arg(QLocale().toString(qRound(hoist->capacity)))),
              over, over ? QColor(200, 30, 30) : QColor(Qt::black));
+        // A leaning chain: by how much, and its pull sideways.
+        if (!h.slack && h.angle >= 0.5)
+            line(tr("  chain %1° off plumb · sideways %2").arg(number(h.angle, 1), kg(h.sideKg)), QString(), false,
+                 h.angle > kChainLean ? QColor(200, 30, 30) : QColor(Qt::black));
     }
     if (s.ok)
-        line(tr("ΣR, against W"), QStringLiteral("%1 = %2").arg(kg(held), kg(s.kg)), true);
+        line(tr("ΣR·cos θ, against W"), QStringLiteral("%1 = %2").arg(kg(held), kg(s.kg)), true);
 
     if (!s.ok) {
         heading(tr("Not worked out"));
-        para(s.error, 3, QColor(200, 30, 30));
+        // Said in the app's language; in French on the copy when it was the English.
+        QString error = s.error;
+        if (french) {
+            const QString again = frenchCatalog->translate("Plan", s.error.toUtf8().constData());
+            if (!again.isEmpty())
+                error = again;
+        }
+        para(error, 3, QColor(200, 30, 30));
     } else {
         heading(tr("Truss"));
         const auto share = [](double ratio) { return ratio < 0 ? QString() : QStringLiteral(" · %1 %").arg(qRound(ratio * 100)); };
@@ -314,6 +378,13 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
             line(tr("  allowed"), QStringLiteral("%1 kN%2").arg(number(s.allowShear, 1), share(s.shearRatio)), false,
                  s.shearRatio > 1 ? QColor(200, 30, 30) : QColor(Qt::black));
         line(tr("Largest sag"), QStringLiteral("%1 mm").arg(number(s.sag, 1)), true);
+        if (s.settle >= kSettle)
+            line(tr("It settles %1 mm off where it is drawn, on its chains").arg(number(s.settle, 0)), QString(), false,
+                 QColor(200, 30, 30));
+        line(tr("Largest axial force N"),
+             s.axial >= 0 ? tr("%1 kN, pulled").arg(number(s.axial, 2)) : tr("%1 kN, pushed").arg(number(-s.axial, 2)), true);
+        if (std::abs(s.axial) >= 0.1)
+            line(tr("  from leaning chains; not checked against a maker's limit"), QString());
         // The series in it, as they were taken.
         QStringList seen;
         for (const QString &uuid : s.pipes) {
@@ -337,10 +408,11 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
            "pieces bolted end to end, crossing or laid on one another are joined where they meet. Six movements a node; K·u = F is solved for u."),
         tr("3. Stiffness, from each series' chords and lacing (aluminium, E = 70 000 MPa, G = 26 300 MPa): "
            "EI = E·ΣA·d² of its chords; shear GA = E·A·sin²α·cos α of its diagonals (Timoshenko beam); torsion GJ = 4·G·Ω² / ∮ds/t."),
-        tr("4. Hoists hold their point up and let it turn. Sideways a chain only hangs (a pendulum, its pull back R/L): "
-           "a sloped or bent frame does not push them apart, and its share among them follows from its stiffness alone."),
+        tr("4. A hoist's chain pulls along itself, towards where it is hung (its anchor, fixed): R along the chain, R·cos θ up, "
+           "R·sin θ sideways, θ its angle off plumb. Across, a chain only hangs (a pendulum, its pull back R/L). Leaning chains pull "
+           "the truss apart or push it together between them (N), and each takes more than its share: R = V / cos θ."),
         tr("5. A chain cannot push: a hoist that would have to (R < 0) goes slack, and the frame is worked out again without it. "
-           "R = K·u − F at each hoist; ΣR = W."),
+           "ΣR·cos θ = W."),
         tr("6. Bending in each piece: M = the larger of its ends' and its middle's (+ q·L²/8), against what the maker's load table allows: "
            "M allowed = the least over its 4 to 10 m spans of max(P·L/4, q·L²/8) + w·L/8, its own weight w included. Shear the same way."),
         tr("Not taken in: the hoists' and chains' own weight, a dynamic factor for hoisting, wind, people on the truss. "

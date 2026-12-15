@@ -27,6 +27,7 @@ struct Node {
     QVector3D at;          // mm
     bool support = false;  // a hoist: held up, free to turn and (nearly) to swing
     double load = 0;       // N, down
+    QVector3D chain;       // a hoist's: towards where its chain is hung; none, straight up
 };
 
 struct Element {
@@ -44,16 +45,20 @@ enum class Problem {
     Floating,  // part of it hangs on no hoist
     Tips,      // its hoists in a line, its load off it: it would tip over
     NoLength,  // an element of no length
+    Swings,    // its chains all lean one way: it would swing until plumb
 };
 
 struct Result {
     bool ok = false;
     Problem problem = Problem::None; // why not, when not ok
-    QList<double> reactions;    // a node's: N up; 0 for a free node
+    QList<double> reactions;    // a hoist's: its chain's pull, N; 0 for a free node
+    QList<double> vertical;     // the part of it up, N
     QList<bool> slack;          // a support that would have to push down: let go
     QList<QVector3D> displacement; // mm
     QList<double> moment;       // an element's largest bending moment, N·mm
     QList<double> shear;        // and its largest shear, N
+    QList<double> axial;        // and its pull along it (+), or push (−), N
+    double swing = 0;           // how far it moves sideways on its chains to hang still, mm
 };
 
 Result solve(const QList<Node> &nodes, const QList<Element> &elements);
