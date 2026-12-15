@@ -2461,10 +2461,24 @@ private slots:
         t.plan.clearSelection();
         t.plan.selectInFlat(laid.pos.x() - 200, laid.pos.y() - 400, laid.pos.x() + 200, laid.pos.y() + 400, false);
         QVERIFY(t.plan.selection().contains(lamp));
-        // Level again: nothing to lay flat.
+        // In the PDF, a page of its own after the plan, saying what it is.
+        t.plan.setSheetPage("flat", true);
+        QCOMPARE(t.plan.sheetPageList().count("flat"), 1);
+        QVERIFY(t.plan.sheetPageList().indexOf("flat") == t.plan.sheetPageList().indexOf("top") + 1);
+        {
+            QImage plot(800, 566, QImage::Format_ARGB32_Premultiplied), laidOut(plot.size(), plot.format());
+            for (QImage *image : {&plot, &laidOut}) {
+                image->fill(Qt::white);
+                QPainter painter(image);
+                t.plan.paintSheetPage(painter, QRectF(0, 0, 800, 566), 800 / 420.0, image == &plot ? "top" : "flat", 0);
+            }
+            QVERIFY(plot != laidOut);
+        }
+        // Level again: nothing to lay flat, and no such page.
         t.plan.select(truss);
         t.plan.rotateSelection(-60, "front");
         QVERIFY(!t.plan.hasTilted());
+        QCOMPARE(t.plan.sheetPageList().count("flat"), 0);
     }
 
     void trussesRollAndTheirFixturesFollowOrNot() {

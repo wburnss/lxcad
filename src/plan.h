@@ -990,6 +990,7 @@ private:
     mutable std::unique_ptr<Plan> m_flat;
     mutable QList<Leveling> m_levelings;
     mutable int m_flatFor = -1;
+    bool m_isLaidFlat = false; // this is such a copy: its sheet says so
     QList<Pipe> m_pipes;
     QList<Hoist> m_hoists;
     // The structures' loads, worked out again after any change.

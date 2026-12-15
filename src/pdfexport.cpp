@@ -158,6 +158,8 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
     write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
     write((m_freeScales.contains(view) ? tr("Scale about 1:%1 on %2") : tr("Scale 1:%1 on %2")).arg(scale).arg(m_paper), 3.2, false,
           Qt::darkGray);
+    if (m_isLaidFlat)
+        write(tr("Tilted structures laid flat, as put together on the ground"), 3.2, true);
     if (view != QLatin1String("top"))
         write(view == QLatin1String("front") ? tr("Front view, from the audience") : tr("Side view, from stage left"), 3.2,
               true);

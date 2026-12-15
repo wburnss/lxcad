@@ -1944,7 +1944,7 @@ ApplicationWindow {
                             property int dragging: -1
                             property point dragPoint
                             function name(kind, nth, of) {
-                                const names = { top: qsTr("Plan"), front: qsTr("Front"), side: qsTr("Side"), "3d": qsTr("3D view"), shot: qsTr("3D view"),
+                                const names = { top: qsTr("Plan"), flat: qsTr("Plan, laid flat"), front: qsTr("Front"), side: qsTr("Side"), "3d": qsTr("3D view"), shot: qsTr("3D view"),
                                                 report: qsTr("Fixture report"), positions: qsTr("Weight by position"),
                                                 loads: qsTr("Load calculation") }
                                 return names[kind] + (of > 1 ? " " + (nth + 1) + "/" + of : "")
@@ -2195,6 +2195,7 @@ ApplicationWindow {
                             Repeater {
                                 model: [
                                     { text: qsTr("Plan"), kind: "top" },
+                                    { text: qsTr("Laid flat"), kind: "flat" },
                                     { text: qsTr("Front"), kind: "front" },
                                     { text: qsTr("Side"), kind: "side" },
                                     { text: qsTr("3D"), kind: "3d" },

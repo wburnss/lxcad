@@ -80,8 +80,10 @@ const Plan &Plan::laidFlat() const {
         m_levelings = levelings();
         if (!m_levelings.isEmpty()) {
             // One copy kept, its fixtures' drawings with it, loaded again each change.
-            if (!m_flat)
+            if (!m_flat) {
                 m_flat = std::make_unique<Plan>(m_library);
+                m_flat->m_isLaidFlat = true;
+            }
             m_flat->fromJson(toJson());
             for (Leveling &l : m_levelings) {
                 m_flat->level(l);

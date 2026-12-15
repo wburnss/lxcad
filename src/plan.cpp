@@ -627,7 +627,7 @@ QJsonValue rectJson(const QRectF &r) {
 }
 
 const QStringList &sheetKinds() {
-    static const QStringList kinds{QStringLiteral("top"), QStringLiteral("front"), QStringLiteral("side"), QStringLiteral("3d"),
+    static const QStringList kinds{QStringLiteral("top"), QStringLiteral("flat"), QStringLiteral("front"), QStringLiteral("side"), QStringLiteral("3d"),
                                    QStringLiteral("shot"), QStringLiteral("report"), QStringLiteral("positions"),
                                    QStringLiteral("loads")};
     return kinds;
@@ -772,7 +772,9 @@ QList<int> Plan::sheetPageUnits() const {
         const QString &kind = m_sheetPages[u];
         const int n = kind == QLatin1String("report") ? reportPageCount()
                       : kind == QLatin1String("positions") ? positionReportPageCount()
-                      : kind == QLatin1String("loads") ? (loadSheetCount() == 0 ? 1 : loadSheetCount() * 2 * (loadsFrenchCopies() ? 2 : 1)) : 1;
+                      : kind == QLatin1String("loads") ? (loadSheetCount() == 0 ? 1 : loadSheetCount() * 2 * (loadsFrenchCopies() ? 2 : 1))
+                      // Laid flat: only when something is tilted.
+                      : kind == QLatin1String("flat") ? (hasTilted() ? 1 : 0) : 1;
         for (int i = 0; i < n; ++i)
             out.append(u);
     }
@@ -840,6 +842,8 @@ void Plan::paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, co
         paintPositionReport(painter, page, dpmm, report);
     else if (kind == QLatin1String("loads"))
         paintLoadSheet(painter, page, dpmm, report);
+    else if (kind == QLatin1String("flat"))
+        laidFlat().paintSheet(painter, page, dpmm, nullptr, QStringLiteral("top"));
     else
         paintSheet(painter, page, dpmm, nullptr, kind);
 }
