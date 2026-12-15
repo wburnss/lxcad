@@ -713,5 +713,6 @@
   "Worked out from a model of the structure: a guide, to be checked by a rigger before it flies.": "Worked out from a model of the structure: a guide, to be checked by a rigger before it flies.",
   "Working load limit": "Working load limit",
   "some weights not published, left out or estimated": "some weights not published, left out or estimated",
-  "%1: %2 kg of %3, over its limit": "%1: %2 kg of %3, over its limit"
+  "%1: %2 kg of %3, over its limit": "%1: %2 kg of %3, over its limit",
+  "%1 touches nothing a hoist holds: move it onto the rest, or hang a hoist on it.": "%1 touches nothing a hoist holds: move it onto the rest, or hang a hoist on it."
 }

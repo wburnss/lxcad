@@ -26,6 +26,20 @@ double distanceToSegment3d(const QVector3D &p, const QVector3D &a, const QVector
 
 // How near two ends must be to be one joint, mm.
 constexpr double kJoined = 80;
+
+// The closest points of two segments: along each, 0 to 1. Their distance.
+double segmentsApart(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d, double *s, double *t) {
+    const QVector3D u = b - a, v = d - c, w = a - c;
+    const double uu = QVector3D::dotProduct(u, u), uv = QVector3D::dotProduct(u, v), vv = QVector3D::dotProduct(v, v);
+    const double uw = QVector3D::dotProduct(u, w), vw = QVector3D::dotProduct(v, w);
+    const double den = uu * vv - uv * uv;
+    double sc = den > 1e-9 * uu * vv ? std::clamp((uv * vw - vv * uw) / den, 0.0, 1.0) : 0;
+    double tc = vv > 0 ? std::clamp((uv * sc + vw) / vv, 0.0, 1.0) : 0;
+    sc = uu > 0 ? std::clamp((uv * tc - uw) / uu, 0.0, 1.0) : 0;
+    *s = sc;
+    *t = tc;
+    return ((a + u * float(sc)) - (c + v * float(tc))).length();
+}
 // The longest element: shorter ones follow the bending closely enough.
 constexpr double kStep = 500;
 
@@ -145,7 +159,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
             const Structure::Section section = Structure::sectionOf(model);
             QVector3D along, across, up;
             p.frame(&along, &across, &up);
-            const QVector3D middle(0, 0, float(p.halfSection()));
+            const QVector3D middle = up * float(p.halfSection());
             if (p.isCorner()) {
                 const QList<QVector3D> ends = p.legEnds3d();
                 double legs = 0;
@@ -158,7 +172,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                 else
                     load.estimated = true;
                 for (const QVector3D &e : ends) {
-                    Member m{p.a3() + middle, e + middle, &p, model, section, QVector3D(0, 0, 1), perMm, {}, {}, {}};
+                    Member m{p.a3() + middle, e + middle, &p, model, section, up, perMm, {}, {}, {}};
                     members.append(m);
                 }
                 continue;
@@ -245,6 +259,45 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                         members[j].stations.append(t * members[j].length());
                 }
 
+        // Pieces that bear on each other without meeting end to end (a truss
+        // laid across another, clamped to its side): tied where their middles
+        // come closest, if that is within their half sections of each other.
+        QList<QPair<QVector3D, QVector3D>> ties;
+        // Pieces already bolted where an end of one meets the other (a corner's
+        // legs and the runs on them): no tie between them.
+        QSet<QPair<const Pipe *, const Pipe *>> bolted;
+        for (const Member &m : std::as_const(members))
+            for (const Member &o : std::as_const(members)) {
+                double along = 0;
+                if (m.pipe != o.pipe
+                    && (distanceToSegment3d(m.a, o.a, o.b, &along) < kJoined || distanceToSegment3d(m.b, o.a, o.b, &along) < kJoined)) {
+                    bolted.insert(qMakePair(m.pipe, o.pipe));
+                    bolted.insert(qMakePair(o.pipe, m.pipe));
+                }
+            }
+        for (int i = 0; i < members.size(); ++i)
+            for (int j = i + 1; j < members.size(); ++j) {
+                Member &m = members[i], &o = members[j];
+                if (m.pipe == o.pipe)
+                    continue;
+                if (bolted.contains(qMakePair(m.pipe, o.pipe)))
+                    continue;
+                double s = 0, t = 0;
+                const double apart = segmentsApart(m.a, m.b, o.a, o.b, &s, &t);
+                const auto half = [](const TrussModel *t) { return t ? std::max(t->height, t->width) / 2 : 25.0; };
+                if (apart > half(m.model) + half(o.model) + kJoined)
+                    continue;
+                // End to end, across a corner they both bolt onto: no bearing there.
+                const auto inside = [](double x) { return x > 0.01 && x < 0.99; };
+                if (!inside(s) && !inside(t))
+                    continue;
+                // Crossing: a node shared there; apart: a tie between them.
+                m.stations.append(s * m.length());
+                o.stations.append(t * o.length());
+                if (apart >= kJoined)
+                    ties.append({m.a + (m.b - m.a) * float(s), o.a + (o.b - o.a) * float(t)});
+            }
+
         // The frame: nodes where members meet (within a joint's reach), along
         // each member at its loads and hoists and at least every half metre.
         QList<Structure::Node> nodes;
@@ -306,12 +359,59 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                     elementModel.append(m.model);
                 }
         }
+        // The ties: short and stiff, weightless; not truss, so out of its figures.
+        const qsizetype firstTie = elements.size();
+        for (const auto &tie : std::as_const(ties)) {
+            const int a = nodeAt(tie.first), b = nodeAt(tie.second);
+            if (a == b)
+                continue;
+            const QVector3D d = (tie.second - tie.first).normalized();
+            QVector3D up = QVector3D::crossProduct(d, QVector3D(1, 0, 0));
+            if (up.length() < 0.1f)
+                up = QVector3D::crossProduct(d, QVector3D(0, 1, 0));
+            Structure::Section stiff = Structure::sectionOf(nullptr);
+            for (double *k : {&stiff.EA, &stiff.EIy, &stiff.EIz, &stiff.GJ, &stiff.GAy, &stiff.GAz})
+                *k *= 100;
+            stiff.kgPerMeter = 0;
+            elements.append({a, b, stiff, up.normalized(), 0});
+            elementModel.append(nullptr);
+        }
         for (const Structure::Node &n : std::as_const(nodes))
             load.kg += n.load / g;
         for (const Structure::Element &e : std::as_const(elements))
             load.kg += e.load * (nodes[e.b].at - nodes[e.a].at).length() / g;
 
-        const Structure::Result r = Structure::solve(nodes, elements);
+        // A piece joined to nothing that a hoist holds: said by its name, not
+        // worked out (it would only swing, or seem to tip).
+        QString loose;
+        {
+            QList<int> root(nodes.size());
+            for (int k = 0; k < root.size(); ++k)
+                root[k] = k;
+            const auto find = [&](int k) {
+                while (root[k] != k)
+                    k = root[k] = root[root[k]];
+                return k;
+            };
+            for (const Structure::Element &e : std::as_const(elements))
+                root[find(e.a)] = find(e.b);
+            QSet<int> held;
+            for (int k = 0; k < nodes.size(); ++k)
+                if (nodes[k].support)
+                    held.insert(find(k));
+            for (const Member &m : std::as_const(members)) {
+                const int k = nodeAt(m.a);
+                if (!held.contains(find(k))) {
+                    loose = m.pipe->name;
+                    break;
+                }
+            }
+        }
+        Structure::Result r;
+        if (loose.isNull())
+            r = Structure::solve(nodes, elements);
+        else
+            r.problem = Structure::Problem::Floating;
         load.ok = r.ok;
         switch (r.problem) {
         case Structure::Problem::None: break;
@@ -319,7 +419,10 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
         case Structure::Problem::NoLength: load.error = tr("It has nothing to work out."); break;
         case Structure::Problem::NoHoist: load.error = tr("No hoist holds it."); break;
         case Structure::Problem::OneHoist: load.error = tr("One hoist cannot hold it level."); break;
-        case Structure::Problem::Floating: load.error = tr("Part of it hangs on no hoist."); break;
+        case Structure::Problem::Floating:
+            load.error = loose.isEmpty() ? tr("Part of it hangs on no hoist.")
+                                         : tr("%1 touches nothing a hoist holds: move it onto the rest, or hang a hoist on it.").arg(loose);
+            break;
         case Structure::Problem::Tips: load.error = tr("It would tip over: its hoists are in a line, its load off it."); break;
         }
         for (const Hoist *h : std::as_const(hoists)) {
@@ -334,7 +437,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
             load.hoists.append(hl);
         }
         if (r.ok) {
-            for (int e = 0; e < elements.size(); ++e) {
+            for (int e = 0; e < firstTie; ++e) {
                 const double moment = r.moment[e] / 1e6, shear = r.shear[e] / 1000;
                 load.moment = std::max(load.moment, moment);
                 load.shear = std::max(load.shear, shear);

@@ -748,5 +748,6 @@
   "Worked out from a model of the structure: a guide, to be checked by a rigger before it flies.": "Calculé sur un modèle de la structure : une indication, à faire vérifier par un rigger avant d'accrocher.",
   "Working load limit": "Charge maximale d'utilisation",
   "some weights not published, left out or estimated": "certains poids non publiés, omis ou estimés",
-  "%1: %2 kg of %3, over its limit": "%1 : %2 kg sur %3, au-delà de sa limite"
+  "%1: %2 kg of %3, over its limit": "%1 : %2 kg sur %3, au-delà de sa limite",
+  "%1 touches nothing a hoist holds: move it onto the rest, or hang a hoist on it.": "%1 ne touche rien de ce que portent les moteurs : pose-le sur le reste, ou accroche-lui un moteur."
 }

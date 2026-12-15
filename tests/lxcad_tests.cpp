@@ -1818,6 +1818,43 @@ private slots:
         QVERIFY(std::abs(total - held) < 0.1);
     }
 
+    void aTrussLaidAcrossAFrameHangsOnItsHoists() {
+        // A 4 × 4 m H30V frame on its corners, an H30V laid across it, on top of
+        // it and grouped with it: it bears on the frame mid-span, no end meets.
+        Fixture_ f;
+        f.plan.addTrussSection(0, 0, 4000, 0, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(4000, 0, 4000, 4000, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(4000, 4000, 0, 4000, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(0, 4000, 0, 0, "prolyte-h30v", QString(), QString(), 6000);
+        const double over = 6000 + TrussModel::find("prolyte-h30v")->height;
+        f.plan.addTrussSection(2000, -200, 2000, 4200, "prolyte-h30v", QString(), QString(), over);
+        f.plan.selectAll();
+        QVERIFY(f.plan.groupSelection());
+        for (const QPointF &c : {QPointF(0, 0), QPointF(4000, 0), QPointF(4000, 4000), QPointF(0, 4000)})
+            QVERIFY(!f.plan.addHoist(c.x(), c.y(), 100).isEmpty());
+        QCOMPARE(f.plan.structureLoads().size(), 1);
+        const Plan::StructureLoad &s = f.plan.structureLoads().first();
+        QVERIFY2(s.ok, qPrintable(s.error));
+        double held = 0;
+        for (const Plan::HoistLoad &h : s.hoists) {
+            QVERIFY(!h.slack);
+            held += h.kg;
+        }
+        QVERIFY(std::abs(s.kg - held) < 0.1);
+        // Symmetric: a quarter each.
+        for (const Plan::HoistLoad &h : s.hoists)
+            QVERIFY2(std::abs(h.kg - held / 4) < held * 0.02, qPrintable(QString::number(h.kg)));
+        // A piece grouped with it but 2 m off it: said by its name.
+        const QString off = f.plan.addTrussSection(7000, 0, 7000, 4000, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.selectAll();
+        QVERIFY(f.plan.groupSelection());
+        const Pipe *offPipe = f.plan.pipe(off);
+        QVERIFY(offPipe);
+        QCOMPARE(f.plan.structureLoads().size(), 1);
+        QVERIFY(!f.plan.structureLoads().first().ok);
+        QVERIFY2(f.plan.structureLoads().first().error.contains(offPipe->name), qPrintable(f.plan.structureLoads().first().error));
+    }
+
     void aTrussSaysHowLowAndHighItReaches() {
         // A level SZ 290 trimmed at 6 m: its underside there, 289 mm tall outside.
         Fixture_ f;
