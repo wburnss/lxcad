@@ -169,6 +169,16 @@ struct Tape {
 };
 
 // A layer fixtures are put in, to show, hide or print them together.
+// A chain hoist over a truss: where it picks it up, along a pipe (that far
+// from its a, along it; on a corner, its node), and what it may lift.
+struct Hoist {
+    QString uuid;
+    QString name;
+    QString pipe;
+    double at = 0;          // mm
+    double capacity = 500;  // kg, its working load limit
+};
+
 struct Layer {
     QString uuid;
     QString name;
@@ -374,6 +384,37 @@ public:
     Q_INVOKABLE void selectLayer(const QString &uuid);
 
     const QList<Pipe> &pipes() const { return m_pipes; }
+    const QList<Hoist> &hoists() const { return m_hoists; }
+    const Hoist *hoist(const QString &uuid) const;
+    // Where a hoist picks its pipe up: on its axis, at the middle of its section.
+    QVector3D hoistPoint(const Hoist &h) const;
+    // Each structure on its hoists, worked out as a 3D frame (structure.h):
+    // what each hoist holds, and how hard its trusses work.
+    struct HoistLoad {
+        QString uuid;
+        double kg = 0;
+        bool slack = false; // it would have to push: it holds nothing
+    };
+    struct StructureLoad {
+        QString name;
+        QStringList pipes;
+        bool ok = false;
+        QString error;        // why it could not be worked out, translated
+        double kg = 0;        // all it weighs, what hangs on it included
+        bool estimated = false; // something in it without a published weight
+        QList<HoistLoad> hoists;
+        double moment = 0;    // its largest bending moment, kN·m
+        double momentRatio = -1; // of what its truss allows; -1 not published
+        double shear = 0;     // kN
+        double shearRatio = -1;
+        double sag = 0;       // its largest deflection, mm
+        QString truss;        // the series its largest moment is in
+    };
+    const QList<StructureLoad> &structureLoads() const;
+    // The same for QML: a map a structure.
+    Q_INVOKABLE QVariantList loadsInfo() const;
+    // A hoist on the pipe nearest (x, y) within `tolerance`, at the point nearest it.
+    Q_INVOKABLE QString addHoist(double x, double y, double tolerance = 600);
     const QList<Tape> &tapes() const { return m_tapes; }
     const QList<Fixture> &fixtures() const { return m_fixtures; }
     Library *library() const { return m_library; }
@@ -876,6 +917,11 @@ private:
     QHash<QString, QString> m_groupNames; // group id -> its name
     QString m_filePath;
     QList<Pipe> m_pipes;
+    QList<Hoist> m_hoists;
+    // The structures' loads, worked out again after any change.
+    mutable QList<StructureLoad> m_loads;
+    mutable int m_loadsFor = -1;
+    int m_content = 0;
     QList<Fixture> m_fixtures;
     QList<Tape> m_tapes;
     QList<Layer> m_layers;

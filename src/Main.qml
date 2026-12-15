@@ -159,6 +159,8 @@ ApplicationWindow {
     Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: win.placeAtPointer() }
     Shortcut { sequence: "P"; enabled: !win.typing; onActivated: { if (win.mode !== 4) win.mode = 0; win.tool = "pipe"; planArea.pipeStarted = false } }
     Shortcut { sequence: "M"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "tape"; planArea.pipeStarted = false } }
+    // H hangs hoists: a click on a truss, seen from above.
+    Shortcut { sequence: "H"; enabled: !win.typing; onActivated: { win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "hoist"; planArea.pipeStarted = false } }
     Shortcut { sequence: "S"; enabled: !win.typing; onActivated: { win.mode = 0; win.tool = "shape"; planArea.pipeStarted = false } }
     Shortcut { sequence: "V"; enabled: !win.typing; onActivated: win.tool = "select" }
     Shortcut { sequence: "Shift+M"; enabled: !win.typing; onActivated: backend.magnet = !backend.magnet }
@@ -404,6 +406,12 @@ ApplicationWindow {
                         checked: win.tool === "tape"
                         onClicked: { win.mode = 0; win.plotView = "top"; win.tool = "tape"; planArea.pipeStarted = false }
                     }
+                    ToolTab {
+                        text: qsTr("Hoist")
+                        objectName: "hoistTab"
+                        checked: win.tool === "hoist"
+                        onClicked: { if (win.mode !== 4) win.mode = 0; win.plotView = "top"; win.tool = "hoist"; planArea.pipeStarted = false }
+                    }
                     // The magnet: what is drawn or moved holds on what is near.
                     ToolTab {
                         id: magnetButton
@@ -620,6 +628,11 @@ ApplicationWindow {
                                     if (mouse.button !== Qt.LeftButton) { panning = true; return }
                                     if (win.tool === "place") {
                                         plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
+                                        return
+                                    }
+                                    if (win.tool === "hoist") {
+                                        if (plan.addHoist(pressPlan.x, pressPlan.y, 12 * 1000 / planView.pxPerMeter + 300) === "")
+                                            backend.say(qsTr("Click on a truss or a pipe to hang a hoist on it"))
                                         return
                                     }
                                     // Truss goes down a section a click, bolted onto what is there.
@@ -915,6 +928,8 @@ ApplicationWindow {
                                                                   : win.drawShape === "drape"
                                                                   ? qsTr("Click where the drape starts · drawn along a pipe, it hangs from it · Esc to stop")
                                                                   : qsTr("Click where the shape starts · Esc to stop"))
+                                          : win.tool === "hoist"
+                                          ? qsTr("Click on a truss where a hoist picks it up · Esc to stop")
                                           : win.tool === "spread"
                                           ? (planArea.pipeStarted ? qsTr("Click where the last fixture goes · Shift for any angle · Esc to stop")
                                                                   : qsTr("Click where the first fixture goes, on the plan or in the front or side view · Esc to stop"))
@@ -2735,6 +2750,7 @@ ApplicationWindow {
                     { keys: "O", action: qsTr("Simulate: light the rig from the programmer") },
                     { keys: "W", action: qsTr("Aim the selected fixtures with a click in 3D") },
                     { keys: "F", action: qsTr("Fit every view of the plot in its window") },
+                    { keys: "H", action: qsTr("Hang hoists: a click on a truss") },
                     { keys: "Shift+P", action: qsTr("Paper view: the plot black on white") },
                     { keys: "/", action: qsTr("Search the library") },
                     { keys: "I", action: qsTr("Add .gdtf files") },

@@ -82,6 +82,84 @@ Rectangle {
         }
     }
 
+    // A structure on its hoists, as worked out: what each holds, how hard its
+    // trusses work, how far they sag.
+    component LoadSummary: ColumnLayout {
+        id: summary
+        property var load: ({})
+        readonly property bool known: load.ok !== undefined
+        visible: known
+        Layout.fillWidth: true
+        spacing: 3
+        function kg(v) { return Math.round(v).toLocaleString(Qt.locale(), "f", 0) }
+        function percent(r) { return Math.round(r * 100) + " %" }
+        Label {
+            text: qsTr("On its hoists: %1").arg(summary.load.name || "")
+            font.bold: true
+            font.pixelSize: 13
+            Layout.topMargin: 6
+        }
+        Label {
+            visible: summary.load.ok === false
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: win.danger
+            font.pixelSize: 12
+            text: summary.load.error || ""
+        }
+        Label {
+            visible: summary.load.ok === true
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.pixelSize: 12
+            text: qsTr("All of it: %1 kg").arg(summary.kg(summary.load.kg || 0))
+                  + (summary.load.estimated ? " · " + qsTr("some weights not published, left out or estimated") : "")
+        }
+        Repeater {
+            model: summary.load.ok === true ? summary.load.hoists : []
+            Label {
+                required property var modelData
+                Layout.fillWidth: true
+                font.pixelSize: 12
+                color: modelData.kg > modelData.capacity ? win.danger : modelData.slack ? win.muted : theme.foreground
+                text: modelData.slack ? qsTr("%1: slack, it holds nothing").arg(modelData.name)
+                                      : qsTr("%1: %2 kg of %3").arg(modelData.name).arg(summary.kg(modelData.kg)).arg(summary.kg(modelData.capacity))
+            }
+        }
+        Label {
+            visible: summary.load.ok === true
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.pixelSize: 12
+            color: (summary.load.momentRatio || 0) > 1 ? win.danger : theme.foreground
+            text: (summary.load.momentRatio || -1) >= 0
+                  ? qsTr("Bending: %1 kN·m, %2 of what %3 allows").arg((summary.load.moment || 0).toLocaleString(Qt.locale(), "f", 2)).arg(summary.percent(summary.load.momentRatio)).arg(summary.load.truss)
+                  : qsTr("Bending: %1 kN·m (its maker publishes no limit)").arg((summary.load.moment || 0).toLocaleString(Qt.locale(), "f", 2))
+        }
+        Label {
+            visible: summary.load.ok === true
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.pixelSize: 12
+            color: (summary.load.shearRatio || 0) > 1 ? win.danger : theme.foreground
+            text: (summary.load.shearRatio || -1) >= 0
+                  ? qsTr("Shear: %1 kN, %2 of what it allows").arg((summary.load.shear || 0).toLocaleString(Qt.locale(), "f", 2)).arg(summary.percent(summary.load.shearRatio))
+                  : qsTr("Shear: %1 kN").arg((summary.load.shear || 0).toLocaleString(Qt.locale(), "f", 2))
+        }
+        Label {
+            visible: summary.load.ok === true
+            font.pixelSize: 12
+            text: qsTr("Sags at most %1 mm").arg(Math.round(summary.load.sag || 0))
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            color: win.muted
+            text: qsTr("Worked out from a model of the structure: a guide, to be checked by a rigger before it flies.")
+        }
+    }
+
     // The layer of what is selected; "—" when it spans several.
     component LayerPicker: ComboBox {
         implicitHeight: 40
@@ -573,6 +651,62 @@ Rectangle {
                 }
             }
 
+            // A hoist.
+            ColumnLayout {
+                objectName: "hoistBlock"
+                visible: inspector.info.kind === "hoist"
+                Layout.fillWidth: true
+                spacing: 10
+                Label {
+                    text: qsTr("Hoist")
+                    font.bold: true
+                    font.pixelSize: 14
+                }
+                InspectorField {
+                    Layout.fillWidth: true
+                    label: qsTr("Name")
+                    value: inspector.asText(inspector.info.name)
+                    onCommitted: (t) => plan.setSelected("name", t)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    InspectorField {
+                        objectName: "hoistCapacity"
+                        Layout.fillWidth: true
+                        label: qsTr("Working load limit")
+                        suffix: "kg"
+                        numeric: true
+                        value: inspector.asText(inspector.info.capacity)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n > 0) plan.setSelected("capacity", n) }
+                    }
+                    InspectorField {
+                        objectName: "hoistAt"
+                        Layout.fillWidth: true
+                        visible: inspector.info.hoistCorner !== true
+                        label: qsTr("Along %1").arg(inspector.info.hoistPipe || "")
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.meters(inspector.info.at)
+                        onCommitted: (t) => inspector.setMeters("at", t)
+                    }
+                }
+                Label {
+                    objectName: "hoistLoad"
+                    visible: inspector.info.load !== undefined
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 14
+                    font.bold: true
+                    color: inspector.info.load > inspector.info.capacity ? win.danger : theme.foreground
+                    text: inspector.info.slack === true ? qsTr("Slack: it holds nothing")
+                        : inspector.info.load > inspector.info.capacity
+                        ? qsTr("Holds %1 kg: over its limit").arg(Math.round(inspector.info.load || 0))
+                        : qsTr("Holds %1 kg").arg(Math.round(inspector.info.load || 0))
+                }
+                LoadSummary { load: inspector.info.structureLoad || ({}) }
+            }
+
             // A measuring tape.
             ColumnLayout {
                 visible: inspector.info.kind === "tape"
@@ -901,6 +1035,7 @@ Rectangle {
                 visible: inspector.info.kind === "pipe"
                 Layout.fillWidth: true
                 spacing: 10
+                LoadSummary { objectName: "pipeLoads"; load: inspector.info.structureLoad || ({}); Layout.bottomMargin: 6 }
                 Label {
                     text: inspector.info.pipes > 1 ? qsTr("%Ln pipes", "", inspector.info.pipes) : qsTr("Pipe")
                     font.bold: true

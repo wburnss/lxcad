@@ -47,6 +47,9 @@ struct TrussModel {
     double brace = 0;    // diagonal tube diameter, mm (0: 0.45 × chord)
     double rung = 0;     // cross tube diameter, mm (0: 0.4 × chord)
     double pitch = 0;    // one diagonal per this length along a face, mm (0: the width)
+    // What its maker's load tables allow (kN·m, kN): 0 where not published.
+    double allowMoment = 0;
+    double allowShear = 0;
     // A triangle with no diagonals on its bottom face, only cross tubes
     // (`traverses` a section, ends included), its faces laced from the top chord down.
     bool openBottom = false;

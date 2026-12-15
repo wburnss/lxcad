@@ -712,6 +712,88 @@ void paintDirections(QPainter &painter, const QRectF &viewport, const PlanStyle 
 
 namespace PlanRenderer {
 
+namespace {
+// The hoists over the rig: from above a ring with a cross in it, in an
+// elevation its body over the truss on its chain; by each, what it holds of
+// what it may (in the conflict color past it, muted when slack).
+void paintHoists(QPainter &painter, const Plan &plan, const QTransform &t, const PlanStyle &style, const QString &view) {
+    if (plan.hoists().isEmpty())
+        return;
+    struct Held { double kg = 0; bool slack = false, known = false; };
+    QHash<QString, Held> held;
+    for (const Plan::StructureLoad &s : plan.structureLoads())
+        for (const Plan::HoistLoad &h : s.hoists)
+            held.insert(h.uuid, {h.kg, h.slack, s.ok});
+    const double pxPerMm = std::hypot(t.m11(), t.m12());
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    QFont font = painter.font();
+    font.setPixelSize(int(std::max(8.0, style.labelPx * 0.9)));
+    painter.setFont(font);
+    QList<QRectF> taken;
+    for (const Hoist &h : plan.hoists()) {
+        const Pipe *on = plan.pipe(h.pipe);
+        if (!on || !plan.isVisible(*on))
+            continue;
+        const QVector3D at = plan.hoistPoint(h);
+        const Held load = held.value(h.uuid);
+        const bool over = load.known && load.kg > h.capacity;
+        const bool selected = style.showSelection && plan.isSelected(h.uuid);
+        const QColor ink = selected ? style.accent : over ? style.conflict : style.ink;
+        QPen pen(ink, style.lineWidth * (selected ? 2 : 1.4));
+        pen.setCosmetic(true);
+        if (load.slack)
+            pen.setStyle(Qt::DashLine);
+        painter.setPen(pen);
+        QPointF labelAt;
+        if (view.isEmpty()) {
+            const QPointF c = t.map(QPointF(at.x(), at.y()));
+            const double r = std::max(6.0, 150 * pxPerMm);
+            painter.setBrush(style.background);
+            painter.drawEllipse(c, r, r);
+            const double k = r * 0.62;
+            painter.drawLine(c + QPointF(-k, -k), c + QPointF(k, k));
+            painter.drawLine(c + QPointF(-k, k), c + QPointF(k, -k));
+            labelAt = c + QPointF(r + 3, -r);
+        } else {
+            // Over the truss's top: its chain up to the body, the body, its chain on up.
+            const QVector3D top = at + QVector3D(0, 0, float(on->halfSection()));
+            const QPointF base = t.map(Plan::project(view, top));
+            const QPointF bodyLow = t.map(Plan::project(view, top + QVector3D(0, 0, 350)));
+            const QPointF bodyHigh = t.map(Plan::project(view, top + QVector3D(0, 0, 750)));
+            const QPointF roof = t.map(Plan::project(view, top + QVector3D(0, 0, 1800)));
+            painter.drawLine(base, bodyLow);
+            painter.drawLine(bodyHigh, roof);
+            const double w = std::max(6.0, 130 * pxPerMm);
+            painter.setBrush(style.background);
+            painter.drawRect(QRectF(QPointF(bodyLow.x() - w, bodyHigh.y()), QPointF(bodyLow.x() + w, bodyLow.y())));
+            labelAt = QPointF(bodyLow.x() + w + 3, bodyHigh.y());
+        }
+        painter.setPen(selected ? style.accent : over ? style.conflict : load.slack ? style.muted : style.ink);
+        const QString text = !load.known ? h.name
+                           : load.slack ? Plan::tr("%1 · slack").arg(h.name)
+                                        : Plan::tr("%1 · %2 / %3 kg").arg(h.name).arg(std::round(load.kg)).arg(std::round(h.capacity));
+        // Hoists seen one behind the other: their labels one under the other.
+        QRectF box(labelAt, QSizeF(QFontMetricsF(font).horizontalAdvance(text) + 4, style.labelPx * 1.3));
+        if (!view.isEmpty()) // over the hoist's body, clear of the truss's own labels below
+            box.moveBottom(labelAt.y());
+        for (int round = 0; round < 50; ++round) {
+            bool moved = false;
+            for (const QRectF &other : std::as_const(taken))
+                if (other.intersects(box)) {
+                    box.moveBottom(other.top() - 1);
+                    moved = true;
+                }
+            if (!moved)
+                break;
+        }
+        taken.append(box);
+        painter.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, text);
+    }
+    painter.restore();
+}
+} // namespace
+
 void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style,
            QList<LabelBox> *labels) {
     auto record = [labels](const QString &uuid, const char *part, const QRectF &rect) {
@@ -1010,6 +1092,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QRectF box = note.isNote() ? paintNote(painter, t, note, ink, style) : paintDimension(painter, t, note, ink, style);
         record(note.uuid, note.isNote() ? "note" : "dimension", box);
     }
+    paintHoists(painter, plan, t, style, QString());
     // The audience below the plan: its right, stage left, on the right.
     if (style.showDirections)
         paintDirections(painter, viewport, style, Plan::tr("Upstage"), Plan::tr("Downstage"), Plan::tr("Stage right"),
@@ -1231,6 +1314,7 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
             else
                 paintShape(painter, t, shape, ink, style);
         }
+    paintHoists(painter, plan, t, style, view);
     // Which way is which, in the bottom corners (the heights run up the left edge).
     if (style.showDirections) {
         const bool front = view == QLatin1String("front"), back = view == QLatin1String("back");

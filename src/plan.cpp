@@ -511,6 +511,7 @@ Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(libra
             m_sketchCache.clear();
             m_sketchScenes.clear();
             m_modelOutlines.clear();
+            m_loadsFor = -1; // fixtures' weights may have come or gone
         };
         connect(m_library, &QAbstractItemModel::modelReset, this, forget);
         connect(m_library, &Library::countChanged, this, forget);
@@ -523,6 +524,7 @@ Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(libra
     if (m_library)
         connect(m_library, &Library::typeAdded, this, [this] {
             m_modelOutlines.clear();
+            m_loadsFor = -1;
             updateRows();
             updateSelectionInfo();
             ++m_revision;
@@ -1949,6 +1951,7 @@ void Plan::commit() {
     if (m_grounded.valid)
         settle();
     ++m_revision;
+    ++m_content;
     updateRows();
     updateSelectionInfo();
     emit changed();
@@ -1960,7 +1963,7 @@ void Plan::restore(const QByteArray &state) {
     // Keep only the selected items that still exist.
     QStringList kept;
     for (const QString &uuid : std::as_const(m_selection))
-        if (pipe(uuid) || fixture(uuid)
+        if (pipe(uuid) || fixture(uuid) || hoist(uuid)
             || std::any_of(m_tapes.cbegin(), m_tapes.cend(), [&](const Tape &t) { return t.uuid == uuid; }))
             kept.append(uuid);
     if (kept != m_selection) {
@@ -2238,6 +2241,8 @@ void Plan::deleteSelection() {
     m_pipes.removeIf([&](const Pipe &p) { return gone.contains(p.uuid); });
     m_tapes.removeIf([&](const Tape &t) { return gone.contains(t.uuid); });
     m_fixtures.removeIf([&](const Fixture &f) { return gone.contains(f.uuid); });
+    // Hoists go with their pipe.
+    m_hoists.removeIf([&](const Hoist &h) { return gone.contains(h.uuid) || gone.contains(h.pipe); });
     // Fixtures left on a deleted pipe stay where they were, unattached.
     for (Fixture &f : m_fixtures)
         if (gone.contains(f.pipe))
@@ -2822,6 +2827,16 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         return;
     checkpoint();
     const QByteArray before = m_undo.last();
+    for (Hoist &h : m_hoists) {
+        if (!m_selection.contains(h.uuid))
+            continue;
+        if (key == QLatin1String("name")) h.name = value.toString();
+        else if (key == QLatin1String("capacity") && value.toDouble() > 0) h.capacity = value.toDouble();
+        else if (key == QLatin1String("at")) {
+            const Pipe *on = pipe(h.pipe);
+            h.at = std::clamp(value.toDouble(), 0.0, on ? on->trueLength() : 0.0);
+        }
+    }
     for (Fixture *f : selectedFixtures()) {
         if (key == QLatin1String("name")) f->name = value.toString();
         else if (key == QLatin1String("mode")) f->mode = value.toString();
@@ -3584,9 +3599,23 @@ QVariantMap Plan::moveSnap(double dx, double dy, double tolerance) const {
 
 QString Plan::itemAt(double x, double y, double tolerance) const {
     const QPointF p(x, y);
-    // Fixtures sit on top of pipes, so they are found first.
+    // Hoists hang over everything: found first.
     QString best;
     double bestDistance = 1e12;
+    for (const Hoist &h : m_hoists) {
+        const Pipe *on = pipe(h.pipe);
+        if (!on || !isVisible(*on))
+            continue;
+        const QVector3D at = hoistPoint(h);
+        const double d = QLineF(p, QPointF(at.x(), at.y())).length();
+        if (d <= 180 + tolerance && d < bestDistance) {
+            bestDistance = d;
+            best = h.uuid;
+        }
+    }
+    if (!best.isEmpty())
+        return best;
+    // Fixtures sit on top of pipes, so they are found first.
     for (const Fixture &f : m_fixtures) {
         if (!isVisible(f))
             continue;
@@ -4002,6 +4031,9 @@ void Plan::selectAll() {
     for (const Tape &t : m_tapes)
         if (isVisible(t))
             next.append(t.uuid);
+    for (const Hoist &h : m_hoists)
+        if (const Pipe *p = pipe(h.pipe); p && isVisible(*p))
+            next.append(h.uuid);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -4047,6 +4079,45 @@ void Plan::updateSelectionInfo() {
     info.insert(QStringLiteral("fixtures"), int(fixtures.size()));
     info.insert(QStringLiteral("pipes"), int(pipes.size()));
     info.insert(QStringLiteral("tapes"), int(tapes.size()));
+    QList<const Hoist *> hoists;
+    for (const Hoist &h : m_hoists)
+        if (m_selection.contains(h.uuid))
+            hoists.append(&h);
+    info.insert(QStringLiteral("hoists"), int(hoists.size()));
+    // A hoist: what it is, where it picks its pipe up, what it holds.
+    if (hoists.size() == 1 && fixtures.isEmpty() && pipes.isEmpty() && tapes.isEmpty()) {
+        const Hoist &h = *hoists.first();
+        info.insert(QStringLiteral("kind"), QStringLiteral("hoist"));
+        info.insert(QStringLiteral("name"), h.name);
+        info.insert(QStringLiteral("capacity"), h.capacity);
+        info.insert(QStringLiteral("at"), h.at);
+        if (const Pipe *on = pipe(h.pipe)) {
+            info.insert(QStringLiteral("hoistPipe"), on->name);
+            info.insert(QStringLiteral("hoistCorner"), on->isCorner());
+            info.insert(QStringLiteral("hoistLength"), on->trueLength());
+        }
+        for (const StructureLoad &s : structureLoads())
+            for (const HoistLoad &l : s.hoists)
+                if (l.uuid == h.uuid) {
+                    info.insert(QStringLiteral("structureOk"), s.ok);
+                    info.insert(QStringLiteral("structureError"), s.error);
+                    if (s.ok) {
+                        info.insert(QStringLiteral("load"), l.kg);
+                        info.insert(QStringLiteral("slack"), l.slack);
+                    }
+                }
+        for (const QVariant &v : loadsInfo()) {
+            const QVariantMap s = v.toMap();
+            for (const QVariant &hv : s.value(QStringLiteral("hoists")).toList())
+                if (hv.toMap().value(QStringLiteral("uuid")).toString() == h.uuid)
+                    info.insert(QStringLiteral("structureLoad"), s);
+        }
+        if (info != m_selectionInfo) {
+            m_selectionInfo = info;
+            emit selectionInfoChanged();
+        }
+        return;
+    }
     const bool onlyTapes = std::all_of(tapes.cbegin(), tapes.cend(), [](const Tape *t) { return t->isTape(); });
     info.insert(QStringLiteral("kind"), fixtures.isEmpty() && pipes.isEmpty() ? (tapes.isEmpty() ? QStringLiteral("none")
                                                                                  : onlyTapes ? QStringLiteral("tape")
@@ -4325,6 +4396,15 @@ void Plan::updateSelectionInfo() {
             info.insert(QStringLiteral("axisChoices"), choices);
         }
     }
+    // The structure they are part of, on its hoists.
+    if (!pipes.isEmpty())
+        for (const QVariant &v : loadsInfo()) {
+            const QVariantMap s = v.toMap();
+            if (s.value(QStringLiteral("pipes")).toStringList().contains(pipes.first()->uuid)) {
+                info.insert(QStringLiteral("structureLoad"), s);
+                break;
+            }
+        }
     if (info != m_selectionInfo) {
         m_selectionInfo = info;
         emit selectionInfoChanged();
@@ -4497,6 +4577,16 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
         {QStringLiteral("tapes"), tapes},
+        {QStringLiteral("hoists"), [this] {
+             QJsonArray list;
+             for (const Hoist &h : m_hoists)
+                 list.append(QJsonObject{{QStringLiteral("uuid"), h.uuid},
+                                         {QStringLiteral("name"), h.name},
+                                         {QStringLiteral("pipe"), h.pipe},
+                                         {QStringLiteral("at"), h.at},
+                                         {QStringLiteral("capacity"), h.capacity}});
+             return list;
+         }()},
     };
 }
 
@@ -4670,6 +4760,18 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_tapes.clear();
     for (const QJsonValue &v : json.value(QStringLiteral("tapes")).toArray())
         m_tapes.append(tapeFromJson(v.toObject()));
+    m_hoists.clear();
+    for (const QJsonValue &v : json.value(QStringLiteral("hoists")).toArray()) {
+        const QJsonObject o = v.toObject();
+        Hoist h;
+        h.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+        h.name = o.value(QStringLiteral("name")).toString();
+        h.pipe = o.value(QStringLiteral("pipe")).toString();
+        h.at = o.value(QStringLiteral("at")).toDouble();
+        h.capacity = o.value(QStringLiteral("capacity")).toDouble(500);
+        m_hoists.append(h);
+    }
+    ++m_content;
     ensureLayers();
     // Labels moved on the sheet were once kept in the plan's millimetres, at
     // the sheet's scale then: now in the paper's, so a zoom keeps them by their fixture.
@@ -4704,6 +4806,8 @@ void Plan::clear() {
     m_pipes.clear();
     m_fixtures.clear();
     m_tapes.clear();
+    m_hoists.clear();
+    ++m_content;
     m_layers.clear();
     ensureLayers();
     m_selection.clear();

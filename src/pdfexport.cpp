@@ -507,6 +507,29 @@ QList<QList<Plan::PositionLine>> Plan::positionBlocks() const {
             lines.append({PositionLine::Item,
                           {i.label, QString::number(i.count), i.each < 0 ? QStringLiteral("?") : kilos(i.each), QString(),
                            i.each < 0 ? QStringLiteral("?") : kilos(i.each * i.count), QString()}});
+        // On its hoists, as worked out: what each holds, how hard its truss works.
+        for (const StructureLoad &s : structureLoads()) {
+            if (s.name != p.name)
+                continue;
+            if (!s.ok) {
+                lines.append({PositionLine::Item, {s.error, QString(), QString(), QString(), QString(), QString()}});
+                continue;
+            }
+            for (const HoistLoad &h : s.hoists) {
+                const Hoist *hoist = this->hoist(h.uuid);
+                if (!hoist)
+                    continue;
+                const QString text = h.slack ? tr("%1: slack, it holds nothing").arg(hoist->name)
+                                   : h.kg > hoist->capacity ? tr("%1: %2 kg of %3, over its limit").arg(hoist->name, QLocale().toString(qRound(h.kg)), QLocale().toString(qRound(hoist->capacity)))
+                                                            : tr("%1: %2 kg of %3").arg(hoist->name, QLocale().toString(qRound(h.kg)), QLocale().toString(qRound(hoist->capacity)));
+                lines.append({PositionLine::Item, {text, QString(), QString(), QString(), QString(), QString()}});
+            }
+            if (s.momentRatio >= 0)
+                lines.append({PositionLine::Item,
+                              {tr("Bending: %1 kN·m, %2 of what %3 allows").arg(QLocale().toString(s.moment, 'f', 2),
+                                   QStringLiteral("%1 %").arg(qRound(s.momentRatio * 100)), s.truss),
+                               QString(), QString(), QString(), QString(), QString()}});
+        }
         blocks.append(lines);
         if (!p.floor) {
             flownFixtures += p.fixtureWeight;

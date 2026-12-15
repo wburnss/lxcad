@@ -33,6 +33,7 @@
 #include "sheetview.h"
 #include "trussgeometry.h"
 #include "plan.h"
+#include "structure.h"
 #include "truss.h"
 #include "drapegeometry.h"
 #include "theme.h"
@@ -1679,6 +1680,137 @@ private slots:
         f.plan.select(a);
         f.plan.setAxisAngle(0, "front");
         QVERIFY(!angle("side").isValid());
+    }
+
+    // A beam cut in `pieces` along X, on supports at the given stations.
+    static Structure::Result beam(double length, int pieces, const Structure::Section &section, double load,
+                                  const QList<double> &supports, const QList<QPair<double, double>> &points = {}) {
+        QList<Structure::Node> nodes;
+        for (int i = 0; i <= pieces; ++i) {
+            Structure::Node node;
+            node.at = QVector3D(float(length * i / pieces), 0, 6000);
+            for (double s : supports)
+                node.support = node.support || std::abs(s - node.at.x()) < 1;
+            for (const auto &[at, n] : points)
+                if (std::abs(at - node.at.x()) < 1)
+                    node.load += n;
+            nodes.append(node);
+        }
+        QList<Structure::Element> elements;
+        for (int i = 0; i < pieces; ++i)
+            elements.append({i, i + 1, section, QVector3D(0, 0, 1), load});
+        return Structure::solve(nodes, elements);
+    }
+
+    void theStructureSolverMatchesTheBooks() {
+        Structure::Section stiff = Structure::sectionOf(TrussModel::find("prolyte-h30v"));
+        stiff.GAy = stiff.GAz = 1e15; // no shear give: the textbook's beams
+        // Two supports, 6 m, 0.2 N/mm and 1000 N in the middle: half each.
+        Structure::Result r = beam(6000, 12, stiff, 0.2, {0, 6000}, {{3000, 1000}});
+        QVERIFY2(r.ok, qPrintable(QString::number(int(r.problem))));
+        QVERIFY(std::abs(r.reactions.first() - 1100) < 1);
+        QVERIFY(std::abs(r.reactions.last() - 1100) < 1);
+        // Its largest moment, PL/4 + wL²/8, in the middle.
+        double most = 0;
+        for (double m : r.moment) most = std::max(most, m);
+        QVERIFY2(std::abs(most - (1000 * 6000 / 4.0 + 0.2 * 6000.0 * 6000 / 8)) < 0.02 * most, qPrintable(QString::number(most)));
+        // Two equal spans under a uniform load: 3/8, 10/8, 3/8 of a span's.
+        r = beam(8000, 16, stiff, 0.5, {0, 4000, 8000});
+        QVERIFY(r.ok);
+        const double span = 0.5 * 4000;
+        QVERIFY2(std::abs(r.reactions[8] - 1.25 * span) < 0.01 * span, qPrintable(QString::number(r.reactions[8])));
+        QVERIFY(std::abs(r.reactions[0] - 0.375 * span) < 0.01 * span);
+        // A load near one end of three: the far hoist would have to pull the
+        // truss down, so it goes slack and the other two take it, half each.
+        r = beam(6000, 12, stiff, 0, {0, 3000, 6000}, {{1500, 2000}});
+        QVERIFY(r.ok);
+        QVERIFY(r.slack[12]);
+        QCOMPARE(r.reactions[12], 0.0);
+        QVERIFY(std::abs(r.reactions[0] - 1000) < 1);
+        QVERIFY(std::abs(r.reactions[6] - 1000) < 1);
+        // A real lattice gives in shear: the middle takes a little less.
+        r = beam(8000, 16, Structure::sectionOf(TrussModel::find("prolyte-h30v")), 0.5, {0, 4000, 8000});
+        QVERIFY(r.ok);
+        QVERIFY(r.reactions[8] < 1.25 * span && r.reactions[8] > 1.1 * span);
+        // A truss's own weight from its published lengths.
+        QVERIFY(std::abs(Structure::sectionOf(TrussModel::find("prolyte-h30v")).kgPerMeter - 6.2) < 0.6);
+        // On one hoist it cannot be worked out.
+        QVERIFY(!beam(6000, 6, stiff, 0.2, {0}).ok);
+    }
+
+    void hoistsHoldTheRigAndSayWhat() {
+        // An 8 m H30V at 6 m, a 12.5 kg fixture a quarter in from each end.
+        Fixture_ f;
+        const QString run = f.plan.addTrussSection(0, 0, 4000, 0, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(4000, 0, 8000, 0, "prolyte-h30v", run, "b");
+        QCOMPARE(f.plan.pipeCount(), 1);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 2000, 0);
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 6000, 0);
+        // Nothing to say until it hangs on hoists.
+        QVERIFY(f.plan.structureLoads().isEmpty());
+        const QString left = f.plan.addHoist(0, 50);
+        QVERIFY(!left.isEmpty());
+        QCOMPARE(f.plan.selectionInfo().value("kind").toString(), QString("hoist"));
+        QCOMPARE(f.plan.selectionInfo().value("structureError").toString(), QString("One hoist cannot hold it level."));
+        const QString right = f.plan.addHoist(8000, -50);
+        QCOMPARE(f.plan.hoist(right)->at, 8000.0);
+        QCOMPARE(f.plan.structureLoads().size(), 1);
+        Plan::StructureLoad s = f.plan.structureLoads().first();
+        QVERIFY(s.ok);
+        // Two lengths, a kit between them and half one at each end, two fixtures.
+        const double kit = TrussModel::find("prolyte-h30v")->coupling.weight;
+        QVERIFY2(std::abs(s.kg - (2 * 24.6 + 2 * 12.5 + 2 * kit)) < 0.1, qPrintable(QString::number(s.kg)));
+        QVERIFY(std::abs(s.hoists[0].kg - s.kg / 2) < 0.1 && std::abs(s.hoists[1].kg - s.kg / 2) < 0.1);
+        QVERIFY(s.momentRatio > 0 && s.momentRatio < 0.2); // far within what H30V allows
+        QVERIFY(s.sag > 0 && s.sag < 20);
+        // A third in the middle takes the most: more than either end.
+        const QString middle = f.plan.addHoist(4000, 0);
+        s = f.plan.structureLoads().first();
+        QVERIFY(s.ok);
+        QVERIFY(s.hoists[2].kg > s.hoists[0].kg && s.hoists[2].kg > s.hoists[1].kg);
+        QVERIFY(std::abs(s.hoists[0].kg + s.hoists[1].kg + s.hoists[2].kg - s.kg) < 0.1);
+        // Its capacity and its place along, from the inspector.
+        f.plan.select(middle);
+        f.plan.setSelected("capacity", 250);
+        f.plan.setSelected("at", 3000);
+        QCOMPARE(f.plan.hoist(middle)->capacity, 250.0);
+        QCOMPARE(f.plan.hoist(middle)->at, 3000.0);
+        QVERIFY(f.plan.selectionInfo().value("load").toDouble() > 0);
+        // Saved and read back.
+        const QJsonObject saved = f.plan.toJson();
+        Fixture_ g;
+        QVERIFY(g.plan.fromJson(saved));
+        QCOMPARE(g.plan.hoists().size(), 3);
+        QCOMPARE(g.plan.hoist(middle)->capacity, 250.0);
+        QVERIFY(std::abs(g.plan.structureLoads().first().hoists[2].kg - f.plan.structureLoads().first().hoists[2].kg) < 0.01);
+        // Its truss deleted, its hoists go with it.
+        f.plan.select(run);
+        f.plan.deleteSelection();
+        QVERIFY(f.plan.hoists().isEmpty());
+        f.plan.undo();
+        QCOMPARE(f.plan.hoists().size(), 3);
+    }
+
+    void aSquareFrameShareesItsLoadOnFourHoists() {
+        // A 4 × 4 m H30V frame on its corners: a quarter each.
+        Fixture_ f;
+        const QString a = f.plan.addTrussSection(0, 0, 4000, 0, "prolyte-h30v", QString(), QString(), 6000);
+        Q_UNUSED(a)
+        f.plan.addTrussSection(4000, 0, 4000, 4000, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(4000, 4000, 0, 4000, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(0, 4000, 0, 0, "prolyte-h30v", QString(), QString(), 6000);
+        for (const QPointF &c : {QPointF(0, 0), QPointF(4000, 0), QPointF(4000, 4000), QPointF(0, 4000)})
+            QVERIFY(!f.plan.addHoist(c.x(), c.y()).isEmpty());
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 2000, 0);
+        QVERIFY(!f.plan.structureLoads().isEmpty());
+        double total = 0, held = 0;
+        for (const Plan::StructureLoad &s : f.plan.structureLoads()) {
+            QVERIFY2(s.ok, qPrintable(s.error));
+            total += s.kg;
+            for (const Plan::HoistLoad &h : s.hoists)
+                held += h.kg;
+        }
+        QVERIFY(std::abs(total - held) < 0.1);
     }
 
     void aTrussSaysHowLowAndHighItReaches() {

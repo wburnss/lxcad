@@ -81,6 +81,15 @@ TrussModel prolyte(const char *id, const char *series, TrussModel::Shape shape, 
     return t;
 }
 
+// Its maker's load tables, read back to the most they allow: the bending
+// moment from the long spans' centre point loads, the shear from the short
+// spans'.
+TrussModel allowing(TrussModel t, double moment, double shear) {
+    t.allowMoment = moment;
+    t.allowShear = shear;
+    return t;
+}
+
 TrussModel joined(TrussModel t, const char *kit, double weight) {
     t.coupling.kit = QString::fromUtf8(kit);
     t.coupling.weight = weight;
@@ -177,6 +186,24 @@ double TrussModel::hubOffset(double angle, int ways) const {
 // What joins each series' pieces. ASD: jonctionsassemblage.pdf (alusd.com,
 // a kit a joint, its weight); Prolyte: its conical couplers (catalogue 2021);
 // Stacco 500: cast forks and pins (poutre-serie-500.pdf, no weights).
+// What Prolyte's load tables allow (Catalogue 2026, "Allowable Loading",
+// single spans, self-weight included): the bending moment the lowest of the
+// 4 to 10 m spans reaches under its centre point or uniform load, its own
+// weight added; the shear its 3 m span reaches. kN·m, kN.
+static QList<TrussModel> withLoadTables(QList<TrussModel> list) {
+    const QHash<QString, QPair<double, double>> tables = {
+        {QStringLiteral("prolyte-x30d"), {4.9, 6.6}},   {QStringLiteral("prolyte-x30v"), {9.6, 9.6}},
+        {QStringLiteral("prolyte-h30d"), {6.8, 8.3}},   {QStringLiteral("prolyte-h30v"), {12.9, 9.6}},
+        {QStringLiteral("prolyte-h40d"), {9.7, 10.7}},  {QStringLiteral("prolyte-h40v"), {16.9, 12.4}},
+        {QStringLiteral("prolyte-h40r"), {16.9, 12.4}}, {QStringLiteral("prolyte-s36r"), {22.7, 22.7}},
+        {QStringLiteral("prolyte-s36v"), {22.7, 22.7}}, {QStringLiteral("prolyte-s52v"), {27.9, 27.9}},
+    };
+    for (TrussModel &t : list)
+        if (const auto it = tables.constFind(t.id); it != tables.constEnd())
+            t = allowing(t, it->first, it->second);
+    return list;
+}
+
 static QList<TrussModel> withCouplings(QList<TrussModel> list) {
     const QHash<QString, std::function<TrussModel(TrussModel)>> setups = {
         {"asd-ex50", [](TrussModel t) { return joined(t, tr("EX 5090: 1 hub, 2 pins, 2 clips"), 0.25); }},
@@ -220,7 +247,7 @@ static QList<TrussModel> withCouplings(QList<TrussModel> list) {
 // chords' spacing too), and the flat corners, T and cross with their weights.
 const QList<TrussModel> &TrussModel::catalogue() {
     using S = TrussModel;
-    static const QList<TrussModel> list = withCouplings({
+    static const QList<TrussModel> list = withLoadTables(withCouplings({
         // Tube corners: 250 to the outside of the other tube, a T and a cross 450 end to end.
         with(asd("asd-ex50", "EX 50", S::Tube, 50, 50, 50,
             lengths({0.25, 0.29, 0.45, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4},
@@ -303,8 +330,9 @@ const QList<TrussModel> &TrussModel::catalogue() {
         // the axes; corners 1000 / 500 on the outside, 1200 / 600 for the 40s,
         // a T and a cross 713 or 813 end to end). Corner weights are not
         // published (0), and only the corners in those drawings are listed.
-        // Checked again 2026-12-15: the corner pages and the H30V/H30D data
-        // sheets give no corner sizes or weights, only the STEP drawings do.
+        // Checked 2026-12-15 against the Prolyte Catalogue 2026: its corner
+        // tables give the same sizes (A 1000 / D 500, 1200 / 600 for the 40s)
+        // and no weights but the BoxCorners'.
         with(prolyte("prolyte-h30v", "H30V", S::Square, 287, 287, 48, 16,
             lengths({0.25, 0.29, 0.5, 0.71, 0.75, 1, 1.5, 2, 2.5, 3, 4},
                     {2.7, 2.9, 4.2, 5.4, 5.7, 7, 10.1, 12.9, 15.7, 18.9, 24.6})),
@@ -315,12 +343,15 @@ const QList<TrussModel> &TrussModel::catalogue() {
              outerCorners(287, 1000, 500, {0, 0, 0, 0, 0}, 0, 0)),
         prolyte("prolyte-h30l", "H30L", S::Ladder, 287, 48, 48, 16,
             lengths({0.25, 0.29, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4}, {1.1, 1.2, 1.8, 2.4, 3.1, 4.4, 5.6, 7, 8.2, 11})),
-        prolyte("prolyte-x30v", "X30V", S::Square, 290, 290, 51, 16,
+        // X30's corners are H30's (Catalogue 2026, "X/H30V" and "X/H30D": A 1000, D 500).
+        with(prolyte("prolyte-x30v", "X30V", S::Square, 290, 290, 51, 16,
             lengths({0.25, 0.29, 0.5, 0.71, 0.75, 1, 1.5, 2, 2.5, 3, 4},
                     {2.7, 2.8, 3.8, 4.8, 4.9, 6, 8.3, 10.7, 12.8, 15.4, 20})),
-        prolyte("prolyte-x30d", "X30D", S::Triangle, 290, 258, 51, 16,
+             outerCorners(290, 1000, 500, {0, 0, 0, 0, 0}, -1, 0)),
+        with(prolyte("prolyte-x30d", "X30D", S::Triangle, 290, 258, 51, 16,
             lengths({0.25, 0.29, 0.5, 0.71, 0.75, 1, 1.5, 2, 2.5, 3, 4},
                     {1.9, 2, 2.7, 3.5, 3.7, 4.4, 6.1, 7.9, 9.5, 11.1, 14.5})),
+             outerCorners(290, 1000, 500, {0, 0, 0, 0, 0}, 0, 0)),
         // Its 90° corner is not in the drawings; the series' rule gives it.
         with(prolyte("prolyte-h40v", "H40V", S::Square, 387, 387, 48, 20,
             lengths({0.25, 0.5, 0.75, 0.81, 1, 1.5, 2, 2.5, 3, 4},
@@ -401,7 +432,7 @@ const QList<TrussModel> &TrussModel::catalogue() {
              QList<TrussModel::Corner>{{90, 4, 322, 52}}),
         stacco("stacco-500800", "500/800 steel", S::Rectangle, 497, 48.3,
                lengths({1.4, 2.8, 5.6}, {88, 145, 255}), 800),
-    });
+    }));
     return list;
 }
 
