@@ -186,10 +186,20 @@ double TrussModel::hubOffset(double angle, int ways) const {
 // What joins each series' pieces. ASD: jonctionsassemblage.pdf (alusd.com,
 // a kit a joint, its weight); Prolyte: its conical couplers (catalogue 2021);
 // Stacco 500: cast forks and pins (poutre-serie-500.pdf, no weights).
-// What Prolyte's load tables allow (Catalogue 2026, "Allowable Loading",
-// single spans, self-weight included): the bending moment the lowest of the
-// 4 to 10 m spans reaches under its centre point or uniform load, its own
-// weight added; the shear its 3 m span reaches. kN·m, kN.
+// What the makers' load tables allow, kN·m and kN, single spans:
+// - Prolyte (Catalogue 2026, "Allowable Loading", self-weight included): the
+//   bending moment the lowest of the 4 to 10 m spans reaches under its centre
+//   point or uniform load, its own weight added; the shear its 3 m span reaches.
+// - ASD (alusd.com fiche_<series>.pdf, "charges maximales (1/100)", read
+//   2026-12-15): the same from its table, its "SW" own weight added where
+//   given; the short-span series (EX/FX 50, SD/SC 150, EX 290) from their
+//   shortest spans, the longer ones being held by their sag. ST 500 from its
+//   point-down table (the weaker), SR 6043 R from its top tube's. The FC
+//   variants take their series' values.
+// - Prolyte H30L, a ladder, from its table without sideways support (its top
+//   chord buckles sideways first): the 4 m span's. Held every metre it bears
+//   about four times as much; this keeps to the safe side.
+// Stacco publishes none ("contact us"): its series stay unchecked.
 static QList<TrussModel> withLoadTables(QList<TrussModel> list) {
     const QHash<QString, QPair<double, double>> tables = {
         {QStringLiteral("prolyte-x30d"), {4.9, 6.6}},   {QStringLiteral("prolyte-x30v"), {9.6, 9.6}},
@@ -197,6 +207,16 @@ static QList<TrussModel> withLoadTables(QList<TrussModel> list) {
         {QStringLiteral("prolyte-h40d"), {9.7, 10.7}},  {QStringLiteral("prolyte-h40v"), {16.9, 12.4}},
         {QStringLiteral("prolyte-h40r"), {16.9, 12.4}}, {QStringLiteral("prolyte-s36r"), {22.7, 22.7}},
         {QStringLiteral("prolyte-s36v"), {22.7, 22.7}}, {QStringLiteral("prolyte-s52v"), {27.9, 27.9}},
+        {QStringLiteral("prolyte-h30l"), {1.43, 4.8}},
+        {QStringLiteral("asd-ex50"), {0.26, 1.0}},      {QStringLiteral("asd-fx50"), {0.36, 1.5}},
+        {QStringLiteral("asd-sd150"), {0.48, 0.97}},    {QStringLiteral("asd-sc150"), {1.5, 3.2}},
+        {QStringLiteral("asd-sd250"), {9.6, 9.6}},      {QStringLiteral("asd-sc250"), {7.6, 7.6}},
+        {QStringLiteral("asd-ex290"), {0.95, 1.3}},     {QStringLiteral("asd-sx290"), {7.6, 6.6}},
+        {QStringLiteral("asd-sx290fc"), {7.6, 6.6}},    {QStringLiteral("asd-sz290"), {9.3, 7.6}},
+        {QStringLiteral("asd-sz290fc"), {9.3, 7.6}},    {QStringLiteral("asd-sc300"), {11.4, 7.6}},
+        {QStringLiteral("asd-sx390"), {14.2, 10.4}},    {QStringLiteral("asd-sc390"), {16.4, 12.0}},
+        {QStringLiteral("asd-sr5030"), {23.9, 33.7}},   {QStringLiteral("asd-st500"), {18.0, 16.3}},
+        {QStringLiteral("asd-sc500"), {38.5, 20.8}},    {QStringLiteral("asd-sr6043r"), {16.6, 13.9}},
     };
     for (TrussModel &t : list)
         if (const auto it = tables.constFind(t.id); it != tables.constEnd())

@@ -1734,6 +1734,11 @@ private slots:
         QVERIFY(r.reactions[8] < 1.25 * span && r.reactions[8] > 1.1 * span);
         // A truss's own weight from its published lengths.
         QVERIFY(std::abs(Structure::sectionOf(TrussModel::find("prolyte-h30v")).kgPerMeter - 6.2) < 0.6);
+        // Every Prolyte and ASD series has its maker's limits; Stacco publishes none.
+        for (const TrussModel &t : TrussModel::catalogue()) {
+            const bool published = t.maker != QLatin1String("Stacco");
+            QVERIFY2((t.allowMoment > 0 && t.allowShear > 0) == published, qPrintable(t.id));
+        }
         // On one hoist it cannot be worked out.
         QVERIFY(!beam(6000, 6, stiff, 0.2, {0}).ok);
     }
