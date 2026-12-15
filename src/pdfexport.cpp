@@ -526,7 +526,10 @@ QList<QList<Plan::PositionLine>> Plan::positionBlocks() const {
                                                             : tr("%1: %2 kg of %3").arg(hoist->name, QLocale().toString(qRound(h.kg)), QLocale().toString(qRound(hoist->capacity)));
                 lines.append({PositionLine::Item, {text, QString(), QString(), QString(), QString(), QString()}});
                 if (s.ok)
-                    lines.append({PositionLine::Item, {tr("  its anchor takes %1 kg, with its hoist and chain").arg(QLocale().toString(qRound(h.anchorKg))),
+                    lines.append({PositionLine::Item, {h.anchorSideKg >= 0.5
+                                                           ? tr("  its anchor takes %1 kg down and %2 kg sideways, with its hoist and chain")
+                                                                 .arg(QLocale().toString(qRound(h.anchorDownKg)), QLocale().toString(qRound(h.anchorSideKg)))
+                                                           : tr("  its anchor takes %1 kg, with its hoist and chain").arg(QLocale().toString(qRound(h.anchorKg))),
                                                        QString(), QString(), QString(), QString(), QString()}});
             }
             if (s.momentRatio >= 0)

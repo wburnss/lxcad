@@ -856,12 +856,16 @@
   "Tilted structures laid flat, as put together on the ground": "Structures inclinées mises à plat, telles qu'assemblées au sol",
   "Climbing: its body on the truss": "Grimpant : son corps sur le truss",
   "Climbing hoists (%1)": "Moteurs grimpants (%1)",
-  "  its anchor takes %1": "  son accroche reprend %1",
-  "Anchor (kg)": "Accroche (kg)",
-  "Anchors, all they take": "Accroches, au total",
-  "9. Anchors. Each takes its chain's pull R, its chain's own weight (its length at some 1.1 kg/m a tonne of limit) and its hoist's own weight (some 8 kg + 4.5 % of its limit, unless set), its body hanging under it. A climbing hoist's body is on the truss instead: a load on it where its hook is, in W.": "9. Accroches. Chacune reprend la traction R de sa chaîne, le poids propre de la chaîne (sa longueur à environ 1,1 kg/m par tonne de CMU) et le poids propre du moteur (environ 8 kg + 4,5 % de sa CMU, sauf s'il est renseigné), son corps pendu dessous. Le corps d'un moteur grimpant est au contraire sur le truss : une charge à l'endroit de son crochet, comprise dans W.",
+  "  its anchor: %1 down, %2 sideways": "  son accroche : %1 vers le bas, %2 latéral",
+  "Anchor ↓": "Accroche ↓",
+  "Anchors, all they take down": "Accroches, total vertical",
+  "9. Anchors. Each takes its chain's pull R, its chain's own weight (its length at some 1.1 kg/m a tonne of limit) and its hoist's own weight (some 8 kg + 4.5 % of its limit, unless set), its body hanging under it. A climbing hoist's body is on the truss instead: a load on it where its hook is, in W. Down (↓): R·cos θ + its chain + its hoist; sideways (→): R·sin θ, toward the truss; the two together √(↓² + →²). The sideways pulls of a structure's anchors cancel out, as its chains' do.": "9. Accroches. Chacune reprend la traction R de sa chaîne, le poids propre de la chaîne (sa longueur à environ 1,1 kg/m par tonne de CMU) et le poids propre du moteur (environ 8 kg + 4,5 % de sa CMU, sauf s'il est renseigné), son corps pendu dessous. Le corps d'un moteur grimpant est au contraire sur le truss : une charge à l'endroit de son crochet, comprise dans W. Vertical (↓) : R·cos θ + sa chaîne + son moteur ; latéral (→) : R·sin θ, vers la structure ; les deux ensemble √(↓² + →²). Les efforts latéraux des accroches d'une structure s'annulent, comme ceux de ses chaînes.",
   "  its anchor takes %1 kg, with its hoist and chain": "  son accroche reprend %1 kg, moteur et chaîne compris",
   "Own weight": "Poids propre",
   "Its anchor takes %1 kg: what it holds and its chain; its body is on the truss": "Son accroche reprend %1 kg : ce qu'il porte et sa chaîne ; son corps est sur le truss",
-  "Its anchor takes %1 kg: what it holds, its chain and itself": "Son accroche reprend %1 kg : ce qu'il porte, sa chaîne et lui-même"
+  "Its anchor takes %1 kg: what it holds, its chain and itself": "Son accroche reprend %1 kg : ce qu'il porte, sa chaîne et lui-même",
+  "  its anchor: %1 straight down": "  son accroche : %1 vertical",
+  "Anchor →": "Accroche →",
+  "  its anchor takes %1 kg down and %2 kg sideways, with its hoist and chain": "  son accroche reprend %1 kg vertical et %2 kg latéral, moteur et chaîne compris",
+  "%1 kg down, %2 kg sideways toward the truss": "%1 kg vers le bas, %2 kg latéral vers la structure"
 }

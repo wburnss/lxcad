@@ -1952,6 +1952,17 @@ private slots:
             up += h.kg * std::cos(qDegreesToRadians(h.angle));
         QVERIFY2(std::abs(up - s.kg) < 0.01 * s.kg, qPrintable(QString("%1 / %2").arg(up).arg(s.kg)));
         QVERIFY(std::abs(s.hoists.first().sideKg - s.hoists.last().sideKg) < 0.01 * s.kg);
+        // Its anchors: down they take it all, chains and hoists with it; sideways each its chain's pull.
+        {
+            double down = 0, extra = 0;
+            for (const Plan::HoistLoad &h : s.hoists) {
+                down += h.anchorDownKg;
+                extra += h.chainKg + f.plan.hoist(h.uuid)->weight;
+                QVERIFY(std::abs(h.anchorSideKg - h.sideKg) < 0.01);
+                QVERIFY(std::abs(h.anchorKg - std::hypot(h.anchorDownKg, h.anchorSideKg)) < 0.01);
+            }
+            QVERIFY2(std::abs(down - s.kg - extra) < 0.01 * s.kg, qPrintable(QString("%1 %2 %3").arg(down).arg(s.kg).arg(extra)));
+        }
         // Where it hangs still, kept for the views: not where it is drawn.
         QCOMPARE(s.hungNodes.size(), s.drawnNodes.size());
         QCOMPARE(s.bend.size(), s.drawnNodes.size());

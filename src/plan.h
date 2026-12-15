@@ -435,8 +435,10 @@ public:
         double angle = 0;   // its chain off plumb, degrees
         double sideKg = 0;  // its pull sideways, kg (the chain's along it in kg)
         double chainKg = 0;  // its chain's own weight, up to its anchor
-        // What its anchor takes: R, its chain, and its body unless it climbs.
-        double anchorKg = 0;
+        // What its anchor takes: R, its chain, and its body unless it climbs;
+        // down (R·cos θ, its chain, its body) and sideways (R·sin θ, toward the
+        // truss), anchorKg the two together.
+        double anchorKg = 0, anchorDownKg = 0, anchorSideKg = 0;
         int node = -1;      // its node in the frame worked out
         QVector3D anchor;   // where its chain is hung from, mm
         double chain = 0;   // its chain's length, hanging still, mm

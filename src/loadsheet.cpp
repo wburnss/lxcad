@@ -469,7 +469,9 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
             line(tr("  chain %1° off plumb · sideways %2").arg(number(h.angle, 1), kg(h.sideKg)), QString(), false,
                  h.angle > kChainLean ? QColor(200, 30, 30) : QColor(Qt::black));
         if (s.ok)
-            line(tr("  its anchor takes %1").arg(kg(h.anchorKg)), QString());
+            line(h.anchorSideKg >= 0.5 ? tr("  its anchor: %1 down, %2 sideways").arg(kg(h.anchorDownKg), kg(h.anchorSideKg))
+                                       : tr("  its anchor: %1 straight down").arg(kg(h.anchorDownKg)),
+                 QString());
     }
     if (s.ok)
         line(tr("ΣR·cos θ, against W"), QStringLiteral("%1 = %2").arg(kg(held), kg(s.kg)), true);
@@ -573,7 +575,9 @@ void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, c
     left.para(tr("8. Solving. K·u = F by Cholesky on a band, the nodes renumbered so joined ones are near (reverse Cuthill-McKee)."));
     left.para(tr("9. Anchors. Each takes its chain's pull R, its chain's own weight (its length at some 1.1 kg/m a tonne of "
                  "limit) and its hoist's own weight (some 8 kg + 4.5 % of its limit, unless set), its body hanging under it. "
-                 "A climbing hoist's body is on the truss instead: a load on it where its hook is, in W."));
+                 "A climbing hoist's body is on the truss instead: a load on it where its hook is, in W. "
+                 "Down (↓): R·cos θ + its chain + its hoist; sideways (→): R·sin θ, toward the truss; the two together "
+                 "√(↓² + →²). The sideways pulls of a structure's anchors cancel out, as its chains' do."));
     left.para(tr("Not taken in: a dynamic factor for hoisting, wind, people on the truss, "
                  "a large change of shape of the frame itself (its bending is small: it is worked out where it hangs). "
                  "A guide to be checked by a qualified rigger, not a certificate."),
@@ -581,9 +585,9 @@ void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, c
 
     // ---- Its hoists and chains, figure by figure.
     right.heading(tr("Hoists and their chains"));
-    const QList<double> hs = {0.14, 0.22, 0.08, 0.08, 0.09, 0.09, 0.09, 0.12, 0.09};
-    right.row({tr("Hoist"), tr("Anchor X, Y, Z (m)"), tr("L (m)"), tr("θ"), tr("R (kg)"), tr("R·cos θ"), tr("R·sin θ"), tr("Anchor (kg)"),
-               tr("WLL")},
+    const QList<double> hs = {0.11, 0.18, 0.07, 0.07, 0.08, 0.08, 0.08, 0.12, 0.12, 0.09};
+    right.row({tr("Hoist"), tr("Anchor X, Y, Z (m)"), tr("L (m)"), tr("θ"), tr("R (kg)"), tr("R·cos θ"), tr("R·sin θ"), tr("Anchor ↓"),
+               tr("Anchor →"), tr("WLL")},
               hs, true);
     double anchors = 0;
     QVector3D sideways;
@@ -601,11 +605,11 @@ void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, c
                 sideways += across.normalized() * float(h.kg * sn);
         }
         const bool over = h.kg > hoist->capacity;
-        anchors += h.anchorKg;
+        anchors += h.anchorDownKg;
         right.row({hoist->name,
                    QStringLiteral("%1, %2, %3").arg(number(h.anchor.x() / 1000, 2), number(h.anchor.y() / 1000, 2), number(h.anchor.z() / 1000, 2)),
                    number(h.chain / 1000, 2), QStringLiteral("%1°").arg(number(h.angle, 1)), h.slack ? tr("slack") : number(h.kg, 1),
-                   number(h.kg * c, 1), number(h.kg * sn, 1), number(h.anchorKg, 1),
+                   number(h.kg * c, 1), number(h.kg * sn, 1), number(h.anchorDownKg, 1), number(h.anchorSideKg, 1),
                    QStringLiteral("%1 %").arg(qRound(h.kg / std::max(1.0, hoist->capacity) * 100))},
                   hs, false, over ? QColor(200, 30, 30) : QColor(Qt::black));
     }
@@ -614,7 +618,7 @@ void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, c
         right.row({tr("Up: ΣR·cos θ"), QStringLiteral("%1 = W %2").arg(kg(up), kg(s.kg))}, {0.5, 0.5}, false);
         right.row({tr("Sideways: ΣR·sin θ"), tr("%1, in balance").arg(kg(sideways.length()))}, {0.5, 0.5}, false);
         right.row({tr("W, all it weighs"), QStringLiteral("%1 = %2 kN").arg(kg(s.kg), number(s.kg * g / 1000, 2))}, {0.5, 0.5}, false);
-        right.row({tr("Anchors, all they take"), kg(anchors)}, {0.5, 0.5}, false);
+        right.row({tr("Anchors, all they take down"), kg(anchors)}, {0.5, 0.5}, false);
     }
 
     // ---- The series, as taken.

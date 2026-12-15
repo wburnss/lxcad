@@ -4152,6 +4152,8 @@ void Plan::updateSelectionInfo() {
                         info.insert(QStringLiteral("slack"), l.slack);
                         info.insert(QStringLiteral("sideKg"), l.sideKg);
                         info.insert(QStringLiteral("anchorKg"), l.anchorKg);
+                        info.insert(QStringLiteral("anchorDownKg"), l.anchorDownKg);
+                        info.insert(QStringLiteral("anchorSideKg"), l.anchorSideKg);
                     }
                 }
         for (const QVariant &v : loadsInfo()) {

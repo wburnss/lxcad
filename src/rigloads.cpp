@@ -570,7 +570,10 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                     hl.at = nodes[k.key()].at;
             if (r.ok) {
                 hl.chainKg = hl.chain / 1000 * Hoist::chainKgPerMeter(h->capacity);
-                hl.anchorKg = (hl.slack ? 0 : hl.kg) + hl.chainKg + (h->climbing ? 0 : h->weight);
+                const double pull = hl.slack ? 0 : hl.kg, lean = qDegreesToRadians(hl.angle);
+                hl.anchorDownKg = pull * std::cos(lean) + hl.chainKg + (h->climbing ? 0 : h->weight);
+                hl.anchorSideKg = pull * std::sin(lean);
+                hl.anchorKg = std::hypot(hl.anchorDownKg, hl.anchorSideKg);
             }
             load.hoists.append(hl);
         }

@@ -779,9 +779,13 @@ Rectangle {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     font.pixelSize: 13
-                    text: inspector.info.climbing === true
+                    text: (inspector.info.climbing === true
                         ? qsTr("Its anchor takes %1 kg: what it holds and its chain; its body is on the truss").arg(Math.round(inspector.info.anchorKg || 0))
-                        : qsTr("Its anchor takes %1 kg: what it holds, its chain and itself").arg(Math.round(inspector.info.anchorKg || 0))
+                        : qsTr("Its anchor takes %1 kg: what it holds, its chain and itself").arg(Math.round(inspector.info.anchorKg || 0)))
+                        + ((inspector.info.anchorSideKg || 0) >= 0.5
+                           ? "\n" + qsTr("%1 kg down, %2 kg sideways toward the truss").arg(Math.round(inspector.info.anchorDownKg || 0))
+                                                                                     .arg(Math.round(inspector.info.anchorSideKg || 0))
+                           : "")
                 }
                 LoadSummary { load: inspector.info.structureLoad || ({}) }
             }

@@ -819,12 +819,16 @@
   "Tilted structures laid flat, as put together on the ground": "Tilted structures laid flat, as put together on the ground",
   "Climbing: its body on the truss": "Climbing: its body on the truss",
   "Climbing hoists (%1)": "Climbing hoists (%1)",
-  "  its anchor takes %1": "  its anchor takes %1",
-  "Anchor (kg)": "Anchor (kg)",
-  "Anchors, all they take": "Anchors, all they take",
-  "9. Anchors. Each takes its chain's pull R, its chain's own weight (its length at some 1.1 kg/m a tonne of limit) and its hoist's own weight (some 8 kg + 4.5 % of its limit, unless set), its body hanging under it. A climbing hoist's body is on the truss instead: a load on it where its hook is, in W.": "9. Anchors. Each takes its chain's pull R, its chain's own weight (its length at some 1.1 kg/m a tonne of limit) and its hoist's own weight (some 8 kg + 4.5 % of its limit, unless set), its body hanging under it. A climbing hoist's body is on the truss instead: a load on it where its hook is, in W.",
+  "  its anchor: %1 down, %2 sideways": "  its anchor: %1 down, %2 sideways",
+  "Anchor ↓": "Anchor ↓",
+  "Anchors, all they take down": "Anchors, all they take down",
+  "9. Anchors. Each takes its chain's pull R, its chain's own weight (its length at some 1.1 kg/m a tonne of limit) and its hoist's own weight (some 8 kg + 4.5 % of its limit, unless set), its body hanging under it. A climbing hoist's body is on the truss instead: a load on it where its hook is, in W. Down (↓): R·cos θ + its chain + its hoist; sideways (→): R·sin θ, toward the truss; the two together √(↓² + →²). The sideways pulls of a structure's anchors cancel out, as its chains' do.": "9. Anchors. Each takes its chain's pull R, its chain's own weight (its length at some 1.1 kg/m a tonne of limit) and its hoist's own weight (some 8 kg + 4.5 % of its limit, unless set), its body hanging under it. A climbing hoist's body is on the truss instead: a load on it where its hook is, in W. Down (↓): R·cos θ + its chain + its hoist; sideways (→): R·sin θ, toward the truss; the two together √(↓² + →²). The sideways pulls of a structure's anchors cancel out, as its chains' do.",
   "  its anchor takes %1 kg, with its hoist and chain": "  its anchor takes %1 kg, with its hoist and chain",
   "Own weight": "Own weight",
   "Its anchor takes %1 kg: what it holds and its chain; its body is on the truss": "Its anchor takes %1 kg: what it holds and its chain; its body is on the truss",
-  "Its anchor takes %1 kg: what it holds, its chain and itself": "Its anchor takes %1 kg: what it holds, its chain and itself"
+  "Its anchor takes %1 kg: what it holds, its chain and itself": "Its anchor takes %1 kg: what it holds, its chain and itself",
+  "  its anchor: %1 straight down": "  its anchor: %1 straight down",
+  "Anchor →": "Anchor →",
+  "  its anchor takes %1 kg down and %2 kg sideways, with its hoist and chain": "  its anchor takes %1 kg down and %2 kg sideways, with its hoist and chain",
+  "%1 kg down, %2 kg sideways toward the truss": "%1 kg down, %2 kg sideways toward the truss"
 }
