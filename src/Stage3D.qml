@@ -601,6 +601,8 @@ Item {
     function shoot(style, strength) {
         shooter.style = style
         shooter.strength = strength
+        // Wholly left of the window, wherever this pane is in it: drawn, never seen.
+        shooter.x = -stage.mapToItem(null, 0, 0).x - shooter.width - 100
         shooter.active = true
     }
     Loader {
@@ -609,7 +611,7 @@ Item {
         property string style: "normal"
         property real strength: 2
         active: false
-        // Out of sight: still drawn, at its own size.
+        // Out of sight: still drawn, at its own size (set off the window in shoot()).
         x: -width - 100
         y: 0
         // In the window's points: its pixels are the page's.
