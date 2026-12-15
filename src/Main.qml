@@ -42,6 +42,27 @@ ApplicationWindow {
     // The view the Plot tab shows whole: "top", "front", "back", "side" (from the
     // audience's right) or "sideLeft"; all four views at once are mode 4.
     property string plotView: "top"
+    // The plot's views as on paper: black ink on white, whatever the theme.
+    property bool paperView: false
+    readonly property color viewBackground: paperView ? "white" : theme.background
+    readonly property color viewInk: paperView ? "black" : theme.foreground
+    readonly property color viewMuted: paperView ? "#808080" : win.muted
+    // F: every view of the plot shown fitted to what is in it, the 3D one back home.
+    function fitViews() {
+        if (win.mode === 2) {
+            if (stageLoader.item) stageLoader.item.home()
+            return
+        }
+        if (win.mode === 4) {
+            planView.fit()
+            frontPane.fit()
+            sidePane.fit()
+            if (quadStage.item) quadStage.item.home()
+            return
+        }
+        if (win.soloElevation) soloPane.fit()
+        else planView.fit()
+    }
     // Whether the plot was last seen as all four views, for the Plot tab to go back to.
     property bool plotAll: false
     onModeChanged: if (mode === 0 || mode === 4) plotAll = mode === 4
@@ -213,9 +234,10 @@ ApplicationWindow {
     Shortcut { sequence: "U"; enabled: !win.typing; onActivated: plan.unpatchSelection() }
     Shortcut {
         sequence: "F"; enabled: !win.typing
-        onActivated: if (win.mode === 2 && stageLoader.item) stageLoader.item.home(); else planView.fit()
+        onActivated: win.fitViews()
     }
     Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
+    Shortcut { sequence: "Shift+P"; enabled: !win.typing; onActivated: win.paperView = !win.paperView }
     Shortcut { sequence: "4"; enabled: !win.typing; onActivated: win.mode = win.mode === 4 ? 0 : 4 }
     // C goes round the 3D camera's viewpoints: from above, the front, the side, three quarters.
     Shortcut {
@@ -335,6 +357,14 @@ ApplicationWindow {
                                 checkable: true
                                 checked: win.mode === 4
                                 onTriggered: win.mode = 4
+                            }
+                            MenuSeparator {}
+                            MenuItem {
+                                objectName: "paperViewItem"
+                                text: qsTr("Paper view: black on white")
+                                checkable: true
+                                checked: win.paperView
+                                onTriggered: win.paperView = !win.paperView
                             }
                         }
                     }
@@ -478,9 +508,9 @@ ApplicationWindow {
                                 objectName: "planView"
                                 anchors.fill: parent
                                 plan: backend.plan
-                                background: theme.background
-                                foreground: theme.foreground
-                                muted: win.muted
+                                background: win.viewBackground
+                                foreground: win.viewInk
+                                muted: win.viewMuted
                                 accent: theme.accent
                                 conflict: win.danger
                                 ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
@@ -894,7 +924,7 @@ ApplicationWindow {
                                 text: qsTr("Top")
                                 font.pixelSize: 12
                                 font.bold: true
-                                color: win.activeView === "top" ? theme.accent : win.muted
+                                color: win.activeView === "top" ? theme.accent : win.viewMuted
                             }
                         }
                         ElevationPane {
@@ -971,7 +1001,7 @@ ApplicationWindow {
                             anchors.left: parent.left
                             anchors.bottom: parent.bottom
                             anchors.margins: 12
-                            width: 300
+                            width: 340
                             height: drawColumn.implicitHeight + 20
                             radius: Math.min(6, theme.radius)
                             color: win.panel
@@ -985,22 +1015,27 @@ ApplicationWindow {
                                 width: parent.width - 20
                                 spacing: 6
                                 Label { text: qsTr("Structure"); font.pixelSize: 11; color: win.muted }
-                                ComboBox {
-                                    id: drawTrussCombo
-                                    objectName: "drawTrussCombo"
+                                // The series, narrowed by maker and by shape, one readable row each.
+                                Item {
+                                    id: trussPicker
+                                    objectName: "trussPicker"
                                     Layout.fillWidth: true
-                                    implicitHeight: 40
-                                    topInset: 0
-                                    bottomInset: 0
-                                    focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
-                                    font.pixelSize: 12
-                                    readonly property var models: [{ id: "", label: qsTr("Pipe ø 48"), detail: "" }].concat(plan.trussModels())
-                                    model: models.map(m => m.detail ? m.label + "  ·  " + m.detail : m.label)
-                                    currentIndex: models.findIndex(m => m.id === win.drawTruss)
-                                    displayText: currentIndex < 0 ? "" : models[currentIndex].label
-                                    onActivated: (i) => {
-                                        win.drawTruss = models[i].id
+                                    implicitHeight: pickerColumn.implicitHeight
+                                    property string maker: ""
+                                    property string shape: ""
+                                    property bool open: false
+                                    readonly property var all: plan.trussModels()
+                                    readonly property var makers: [...new Set(all.map(m => m.maker))].sort()
+                                    readonly property var shapes: ["tube", "ladder", "triangle", "square", "rectangle"]
+                                        .filter(k => all.some(m => m.shape === k && (!maker || m.maker === maker)))
+                                    readonly property var shown: [{ id: "", label: qsTr("Pipe ø 48"), series: qsTr("Pipe ø 48"), maker: "", detail: "" }]
+                                        .concat(all.filter(m => (!maker || m.maker === maker) && (!shape || m.shape === shape)))
+                                    function shapeName(k) {
+                                        return { tube: qsTr("Tube"), ladder: qsTr("Ladder"), triangle: qsTr("Triangular"),
+                                                 square: qsTr("Square"), rectangle: qsTr("Rectangular") }[k]
+                                    }
+                                    function choose(id) {
+                                        win.drawTruss = id
                                         win.drawWays = 0
                                         const lengths = plan.trussLengths(win.drawTruss).map(l => l.length)
                                         // The same length when the series has it, else 3 m, else its longest.
@@ -1008,6 +1043,169 @@ ApplicationWindow {
                                             win.drawLength = lengths.indexOf(3000) >= 0 ? 3000 : (lengths.length ? lengths[lengths.length - 1] : 0)
                                         planArea.pipeStarted = false
                                         if (!win.assembling) { planView.pipePreview = false; planView.pipeTruss = "" }
+                                        open = false
+                                    }
+                                    readonly property var current: all.find(m => m.id === win.drawTruss) || null
+                                    // A shape the new maker does not make lets go.
+                                    onShapesChanged: if (shape && shapes.indexOf(shape) < 0) shape = ""
+                                    ColumnLayout {
+                                        id: pickerColumn
+                                        width: parent.width
+                                        spacing: 4
+                                        // What is drawn now; a click opens the filters and the list.
+                                        Rectangle {
+                                            objectName: "trussCurrent"
+                                            Layout.fillWidth: true
+                                            implicitHeight: 46
+                                            radius: Math.min(4, theme.radius)
+                                            color: currentMouse.containsMouse ? win.line : "transparent"
+                                            border.color: win.line
+                                            Column {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: 10
+                                                width: parent.width - 40
+                                                spacing: 1
+                                                Label {
+                                                    width: parent.width
+                                                    elide: Text.ElideRight
+                                                    text: trussPicker.current ? trussPicker.current.label : qsTr("Pipe ø 48")
+                                                    font.pixelSize: 13
+                                                    font.bold: true
+                                                }
+                                                Label {
+                                                    visible: text !== ""
+                                                    width: parent.width
+                                                    elide: Text.ElideRight
+                                                    text: trussPicker.current ? trussPicker.current.detail : ""
+                                                    font.pixelSize: 11
+                                                    color: win.muted
+                                                }
+                                            }
+                                            Label {
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 12
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: trussPicker.open ? "▴" : "▾"
+                                                color: win.muted
+                                            }
+                                            MouseArea {
+                                                id: currentMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                onClicked: trussPicker.open = !trussPicker.open
+                                            }
+                                        }
+                                        Flow {
+                                            visible: trussPicker.open
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Repeater {
+                                                model: [""].concat(trussPicker.makers)
+                                                Button {
+                                                    required property var modelData
+                                                    readonly property bool on: trussPicker.maker === modelData
+                                                    objectName: "maker" + (modelData || "All")
+                                                    text: modelData || qsTr("All makers")
+                                                    highlighted: on
+                                                    flat: !on
+                                                    focusPolicy: Qt.NoFocus
+                                                    font.pixelSize: 12
+                                                    implicitHeight: 30
+                                                    leftPadding: 10
+                                                    rightPadding: 10
+                                                    implicitWidth: Math.max(44, implicitContentWidth + leftPadding + rightPadding)
+                                                    topInset: 0
+                                                    bottomInset: 0
+                                                    Material.roundedScale: theme.radius
+                                                    Material.foreground: on ? theme.accentForeground : theme.foreground
+                                                    background: Rectangle {
+                                                        radius: Math.min(4, theme.radius)
+                                                        color: parent.on ? theme.accent : (parent.hovered ? win.line : "transparent")
+                                                    }
+                                                    onClicked: trussPicker.maker = modelData
+                                                }
+                                            }
+                                        }
+                                        Flow {
+                                            visible: trussPicker.open
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Repeater {
+                                                model: [""].concat(trussPicker.shapes)
+                                                Button {
+                                                    required property var modelData
+                                                    readonly property bool on: trussPicker.shape === modelData
+                                                    objectName: "shape" + (modelData || "All")
+                                                    text: modelData ? trussPicker.shapeName(modelData) : qsTr("All shapes")
+                                                    highlighted: on
+                                                    flat: !on
+                                                    focusPolicy: Qt.NoFocus
+                                                    font.pixelSize: 12
+                                                    implicitHeight: 30
+                                                    leftPadding: 10
+                                                    rightPadding: 10
+                                                    implicitWidth: Math.max(44, implicitContentWidth + leftPadding + rightPadding)
+                                                    topInset: 0
+                                                    bottomInset: 0
+                                                    Material.roundedScale: theme.radius
+                                                    Material.foreground: on ? theme.accentForeground : theme.foreground
+                                                    background: Rectangle {
+                                                        radius: Math.min(4, theme.radius)
+                                                        color: parent.on ? theme.accent : (parent.hovered ? win.line : "transparent")
+                                                    }
+                                                    onClicked: trussPicker.shape = modelData
+                                                }
+                                            }
+                                        }
+                                        ListView {
+                                            id: trussList
+                                            objectName: "trussList"
+                                            visible: trussPicker.open
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: Math.min(contentHeight, 46 * 4)
+                                            clip: true
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            model: trussPicker.shown
+                                            ScrollBar.vertical: ScrollBar { policy: trussList.contentHeight > trussList.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                readonly property bool on: modelData.id === win.drawTruss
+                                                objectName: "truss_" + (modelData.id || "pipe")
+                                                width: trussList.width - 10
+                                                height: 46
+                                                radius: Math.min(4, theme.radius)
+                                                color: on ? theme.accent : (rowMouse.containsMouse ? win.line : "transparent")
+                                                Column {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    x: 8
+                                                    width: parent.width - 16
+                                                    spacing: 1
+                                                    Label {
+                                                        width: parent.width
+                                                        elide: Text.ElideRight
+                                                        // The maker only while every maker is listed.
+                                                        text: trussPicker.maker || !modelData.maker ? modelData.series : modelData.maker + "  " + modelData.series
+                                                        font.pixelSize: 13
+                                                        font.bold: true
+                                                        color: on ? theme.accentForeground : theme.foreground
+                                                    }
+                                                    Label {
+                                                        visible: text !== ""
+                                                        width: parent.width
+                                                        elide: Text.ElideRight
+                                                        text: modelData.detail
+                                                        font.pixelSize: 11
+                                                        color: on ? theme.accentForeground : win.muted
+                                                    }
+                                                }
+                                                MouseArea {
+                                                    id: rowMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    onClicked: trussPicker.choose(modelData.id)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                                 Label {
@@ -2525,7 +2723,8 @@ ApplicationWindow {
                     { keys: "K", action: qsTr("Sketch look in 3D: lines, fixtures as boxes") },
                     { keys: "O", action: qsTr("Simulate: light the rig from the programmer") },
                     { keys: "W", action: qsTr("Aim the selected fixtures with a click in 3D") },
-                    { keys: "F", action: qsTr("Fit the plan in the window") },
+                    { keys: "F", action: qsTr("Fit every view of the plot in its window") },
+                    { keys: "Shift+P", action: qsTr("Paper view: the plot black on white") },
                     { keys: "/", action: qsTr("Search the library") },
                     { keys: "I", action: qsTr("Add .gdtf files") },
                     { keys: "G", action: qsTr("GDTF Share") },

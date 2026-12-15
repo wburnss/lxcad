@@ -667,6 +667,37 @@ QPainterPath outlineFromAbove(const Glb::Mesh &mesh, const QMatrix4x4 &m) {
     return traceImage(image, x0, y0, scale);
 }
 
+// Triangles laid flat, three corners each (meters): what they cover.
+QPainterPath outlineOfCorners(const QList<QPointF> &flat) {
+    if (flat.size() < 3)
+        return {};
+    double x0 = flat[0].x(), x1 = x0, y0 = flat[0].y(), y1 = y0;
+    for (const QPointF &p : flat) {
+        x0 = std::min(x0, p.x());
+        x1 = std::max(x1, p.x());
+        y0 = std::min(y0, p.y());
+        y1 = std::max(y1, p.y());
+    }
+    const double size = std::max(x1 - x0, y1 - y0);
+    if (size <= 0)
+        return {};
+    const double scale = std::min(1000.0, 500.0 / size); // pixels a meter
+    const int w = int(std::ceil((x1 - x0) * scale)) + 3, h = int(std::ceil((y1 - y0) * scale)) + 3;
+    QImage image(w, h, QImage::Format_Grayscale8);
+    image.fill(0);
+    {
+        QPainter painter(&image);
+        painter.setPen(QPen(Qt::white, 0));
+        painter.setBrush(Qt::white);
+        auto at = [&](const QPointF &p) { return QPointF((p.x() - x0) * scale + 1, (p.y() - y0) * scale + 1); };
+        for (qsizetype t = 0; t + 2 < flat.size(); t += 3) {
+            const QPointF tri[3] = {at(flat[t]), at(flat[t + 1]), at(flat[t + 2])};
+            painter.drawPolygon(tri, 3);
+        }
+    }
+    return traceImage(image, x0, y0, scale);
+}
+
 // All the parts together, from above: the one outline a symbol is drawn round.
 QPainterPath unionOutline(const QList<QPainterPath> &parts) {
     QRectF all;
@@ -695,10 +726,16 @@ QPainterPath unionOutline(const QList<QPainterPath> &parts) {
 // Each part's outline from above, level: from its model where it has one, its
 // box where not. Nothing if a model is far from its part's size (in other
 // units, or turned), as the boxes are right then.
-QList<QPainterPath> silhouette(const QString &path, const QList<GdtfPart> &parts) {
+QList<QPainterPath> silhouette(const QString &path, QList<GdtfPart> &parts) {
     QList<QPainterPath> out;
     bool anyModel = false;
-    for (const GdtfPart &part : parts) {
+    // Off in size: no model is kept, the boxes are right then.
+    const auto dropModels = [&] {
+        for (GdtfPart &p : parts)
+            p.mesh.clear();
+        return QList<QPainterPath>();
+    };
+    for (GdtfPart &part : parts) {
         QList<QPointF> box;
         for (int i = 0; i < 8; ++i) {
             const QVector3D c((i & 1 ? 0.5f : -0.5f) * part.size.x(), (i & 2 ? 0.5f : -0.5f) * part.size.y(),
@@ -712,21 +749,32 @@ QList<QPainterPath> silhouette(const QString &path, const QList<GdtfPart> &parts
         QPainterPath shape;
         if (!part.gltfEntry.isEmpty() || !part.entry3ds.isEmpty()) {
             const QByteArray data = Zip::read(path, part.gltfEntry.isEmpty() ? part.entry3ds : part.gltfEntry);
-            if (data.size() < 8 * 1024 * 1024)
-                shape = outlineFromAbove(part.gltfEntry.isEmpty() ? Glb::from3ds(data, part.size) : Glb::parse(data), part.plan);
+            if (data.size() < 8 * 1024 * 1024) {
+                const Glb::Mesh mesh = part.gltfEntry.isEmpty() ? Glb::from3ds(data, part.size) : Glb::parse(data);
+                shape = outlineFromAbove(mesh, part.plan);
+                // Kept for the elevations, which see it from any side (glTF is Y up, GDTF Z up).
+                part.mesh.clear();
+                part.mesh.reserve(mesh.triangles.size());
+                for (const quint32 i : mesh.triangles)
+                    if (i < quint32(mesh.points.size())) {
+                        const QVector3D &g = mesh.points[i];
+                        part.mesh.append(QVector3D(g.x(), -g.z(), g.y()));
+                    }
+                part.mesh.resize(part.mesh.size() - part.mesh.size() % 3);
+            }
             if (shape.isEmpty())
-                return {};
+                return dropModels();
             const QRectF a = shape.boundingRect(), b = boxPath.boundingRect();
             if (b.width() > 0.01 && b.height() > 0.01
                 && (a.width() / b.width() < 0.5 || a.width() / b.width() > 1.6 || a.height() / b.height() < 0.5
                     || a.height() / b.height() > 1.6))
-                return {};
+                return dropModels();
             anyModel = true;
         }
         out.append(shape.isEmpty() ? boxPath : shape);
     }
     if (!anyModel)
-        return {};
+        return dropModels();
     // Bits too small to read at a plan's scale (a knob, a fin) left off, so the
     // symbol shows the fixture's main parts clearly.
     auto area = [](const QPainterPath &p) {
@@ -797,4 +845,10 @@ GdtfType load(const QString &path, QString *error) {
     return type;
 }
 
+} // namespace Gdtf
+
+namespace Gdtf {
+QPainterPath outlineOf(const QList<QPointF> &corners) {
+    return outlineOfCorners(corners);
+}
 } // namespace Gdtf

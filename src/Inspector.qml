@@ -15,6 +15,15 @@ Rectangle {
     readonly property var typeInfo: info.typeInfo || ({})
 
     // Metres for the eye, millimetres for the plan.
+    // How low and how high the selection reaches: from the stage when there
+    // is one, and from the floor.
+    function lowHigh() {
+        const m = (mm) => (mm / 1000).toLocaleString(Qt.locale(), "f", 3)
+        const lo = info.low, hi = info.high, stage = info.stageTop || 0
+        const floor = qsTr("From the floor: bottom %1 m · top %2 m").arg(m(lo)).arg(m(hi))
+        return stage > 0 ? qsTr("From the stage (%1 m): bottom %2 m · top %3 m").arg(m(stage)).arg(m(lo - stage)).arg(m(hi - stage)) + "\n" + floor
+                         : floor
+    }
     function meters(mm) {
         return mm === undefined || mm === null || mm === "" ? "" : (mm / 1000).toLocaleString(Qt.locale(), 'f', 2)
     }
@@ -164,6 +173,50 @@ Rectangle {
                 label: qsTr("Group name")
                 value: inspector.info.groupName || ""
                 onCommitted: (t) => plan.setGroupName(t)
+            }
+            // Its turn, read on the axis of one of its straight pipes (a truss):
+            // typing an angle turns all of it as one.
+            ColumnLayout {
+                objectName: "axisRow"
+                Layout.fillWidth: true
+                // In the view the selection turns in: from above, from the front, from the side.
+                readonly property string view: win.turnView
+                readonly property var angle: (inspector.info.axisAngles || {})[view]
+                visible: inspector.info.axisChoices !== undefined
+                spacing: 6
+                InspectorField {
+                    objectName: "axisAngle"
+                    Layout.fillWidth: true
+                    label: parent.view === "side" || parent.view === "sideLeft" ? qsTr("Slope from Y, seen from the side")
+                         : parent.view === "top" ? qsTr("Angle from X, seen from above")
+                         : qsTr("Slope from X, seen from the front")
+                    suffix: "°"
+                    numeric: true
+                    enabled: parent.angle !== undefined && parent.angle !== null
+                    value: enabled ? parent.angle.toLocaleString(Qt.locale(), 'f', 1) : ""
+                    onCommitted: (t) => {
+                        const n = inspector.parseNumber(t)
+                        if (!isNaN(n)) plan.setAxisAngle(n, parent.view)
+                    }
+                }
+                ComboBox {
+                    objectName: "axisPipe"
+                    Layout.fillWidth: true
+                    readonly property var choices: inspector.info.axisChoices || []
+                    visible: choices.length > 1
+                    model: choices.map(c => qsTr("along %1").arg(c.label))
+                    currentIndex: choices.findIndex(c => c.uuid === (inspector.info.axisPipes || {})[parent.view])
+                    onActivated: (i) => plan.setAxisPipe(choices[i].uuid)
+                }
+            }
+            // How low and how high its pipes and trusses reach, their outside.
+            Label {
+                objectName: "lowHigh"
+                Layout.fillWidth: true
+                visible: inspector.info.low !== undefined
+                wrapMode: Text.Wrap
+                font.pixelSize: 13
+                text: visible ? inspector.lowHigh() : ""
             }
 
             // Nothing selected: the plan itself.
@@ -926,6 +979,20 @@ Rectangle {
                                 lines.push(inspector.info.trussParts)
                             if (inspector.info.trussWeight > 0)
                                 lines.push(qsTr("%1 kg of truss").arg(Number(inspector.info.trussWeight).toLocaleString(Qt.locale(), "f", 1)))
+                            // The joints, with the maker's kit for each.
+                            const joints = inspector.info.trussJoints || 0
+                            if (joints > 0) {
+                                let line = qsTr("%n joints", "", joints)
+                                if (inspector.info.trussKit)
+                                    line += " × " + inspector.info.trussKit
+                                if (inspector.info.trussKitWeight > 0)
+                                    line += " · " + qsTr("%1 kg").arg(Number(inspector.info.trussKitWeight).toLocaleString(Qt.locale(), "f", 2))
+                                lines.push(line)
+                            }
+                            if (inspector.info.outsideLength > 0)
+                                lines.push(qsTr("Outside: %1 × %2 m")
+                                           .arg(Number(inspector.info.outsideLength / 1000).toLocaleString(Qt.locale(), "f", 3))
+                                           .arg(Number(inspector.info.outsideWidth / 1000).toLocaleString(Qt.locale(), "f", 3)))
                             if (inspector.info.trussMissing > 0)
                                 lines.push(qsTr("No set of standard lengths makes this run: %1 m too long.")
                                            .arg(Number(inspector.info.trussMissing / 1000).toLocaleString(Qt.locale(), "f", 3)))

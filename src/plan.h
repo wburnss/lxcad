@@ -222,6 +222,10 @@ struct ElevationItem {
     QString kind;            // "fixture", "pipe", "box", "drape"
     QList<QPolygonF> shapes; // its outline, a polygon a part
     QList<QLineF> lines;     // details inside it: a truss's chords and lacing
+    // A truss's tubes as the view shows them, its true widths, drawn as the
+    // top view draws them: each one, nearest last, in an outline.
+    struct Tube { QLineF line; double diameter, depth; };
+    QList<Tube> tubes;
     QLineF beam;             // a fixture's beam, from the lens out, or null
     double beamSpread = 0;   // the beam's half width at its far end
     double depth = 0;        // farther from the viewer is larger
@@ -440,6 +444,13 @@ public:
     Q_INVOKABLE QVariantList trussModels() const;
     // "2 × 3 m, 1 × 0.5 m": straight lengths in mm, each with how many.
     static QString describeParts(const QMap<int, int> &counts, const QMap<QString, int> &corners = {});
+    // How many joints the truss among `pipes` takes, by series: between the
+    // pieces of a run, and where an end of a run or of a corner's leg meets
+    // another one.
+    QHash<QString, int> trussJoints(const QList<const Pipe *> &pipes) const;
+    // The outside size of `pipes` seen from above, along the longest run of
+    // them and across it, in mm: { length, width }; empty for none.
+    QVariantMap outsideSize(const QList<const Pipe *> &pipes) const;
     // "90° corner", "T", "cross".
     static QString cornerLabel(double angle, int ways);
     // A type's file name made readable: "Robe_Lighting@Robin_600@v2.gdtf" is "Robe Lighting Robin 600".
@@ -498,6 +509,15 @@ public:
     // Loose fixtures turn each where it is; anything else (a group, a truss
     // and its fixtures, a mixed selection) turns as one about its middle.
     Q_INVOKABLE void rotateSelection(double degrees, const QString &view = QStringLiteral("top"));
+    // The selection's slope read on one of its straight pipes (a truss), its
+    // axis, as a view shows it: from the view's horizontal axis (X from above
+    // and from the front, Y from the side), -90 to 90°, up (or, from above,
+    // toward +Y) positive. The longest one in that view unless another is
+    // picked. Setting it turns the whole selection as one in that view.
+    Q_INVOKABLE void setAxisPipe(const QString &uuid);
+    Q_INVOKABLE void setAxisAngle(double degrees, const QString &view = QStringLiteral("top"));
+    // Its axis's slope in `view`, or nothing when it has none there (seen end on).
+    QVariant axisAngle(const QString &view) const;
     // Turning by hand: begin once, turn by the total angle since then, end once.
     Q_INVOKABLE void beginTurn(const QString &view = QStringLiteral("top"));
     Q_INVOKABLE void turnBy(double degrees);
@@ -814,6 +834,11 @@ private:
     void commit();
     void restore(const QByteArray &state);
     void updateSelectionInfo();
+    const Pipe *axisPipe(const QString &view = QStringLiteral("top")) const; // the selection's axis, or null
+    QString m_axisPipe;           // the one picked for it
+    // Fixtures' outlines in a view from their 3D models, by type, view and
+    // orientation: each part's polygons about the fixture (mm) and its depth.
+    mutable QHash<QString, QList<QPair<double, QList<QPolygonF>>>> m_modelOutlines;
     void updateRows();
     Fixture *fixture(const QString &uuid);
     Pipe *pipeMut(const QString &uuid);

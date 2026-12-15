@@ -219,13 +219,16 @@ void paintRun(QPainter &painter, const QTransform &t, QPointF from, QPointF to, 
     if (truss.shape == TrussModel::Triangle)
         ys.append(0);
     const double chordPx = std::max(style.lineWidth * 1.3, truss.chord * mmPx);
-    const double bracePx = std::max(style.lineWidth * 0.75, chordPx * 0.42);
+    const double bracePx = std::max(style.lineWidth * 0.75, chordPx * truss.braceDiameter() / truss.chord * 0.93);
     const double thinPx = std::max(style.lineWidth * 0.5, chordPx * 0.28);
+    const bool open = truss.openBottom && truss.shape == TrussModel::Triangle;
+    // An open bottom's cross tubes, seen between the sloping faces.
+    const double traversePx = std::max(style.lineWidth * 0.75, truss.rungDiameter() * mmPx);
     QColor through = ink; // the bottom face, seen through the top
     through.setAlphaF(ink.alphaF() * 0.45);
 
     if (fine) {
-        const double pitch = truss.shape == TrussModel::Ladder ? std::max(250.0, truss.width) : truss.width;
+        const double pitch = truss.lacingPitch();
         QPen brace(ink, bracePx, Qt::SolidLine, Qt::RoundCap);
         QPen rung(ink, thinPx, Qt::SolidLine, Qt::FlatCap);
         QPen below(through, thinPx, Qt::SolidLine, Qt::RoundCap);
@@ -233,22 +236,29 @@ void paintRun(QPainter &painter, const QTransform &t, QPointF from, QPointF to, 
             const double s0 = joints[i], s1 = joints[i + 1];
             const int panels = std::max(1, int(std::lround((s1 - s0) / pitch)));
             const double step = (s1 - s0) / panels;
+            if (open) {
+                painter.setPen(QPen(through, traversePx, Qt::SolidLine, Qt::FlatCap));
+                for (double x : truss.traversesIn(s1 - s0))
+                    painter.drawLine(at(s0 + x, -cy), at(s0 + x, cy));
+            }
             if (step * mmPx < 4)
                 continue;
             for (int k = 0; k < panels; ++k) {
                 const double a = s0 + k * step, b = a + step;
                 const double y0 = k % 2 ? cy : -cy;
-                if (k > 0) {
+                if (k > 0 && !open) {
                     painter.setPen(rung);
                     painter.drawLine(at(a, -cy), at(a, cy));
                 }
                 switch (truss.shape) {
                 case TrussModel::Triangle:
                     // The two sloping faces meet on the top chord; the bottom shows through.
-                    painter.setPen(below);
-                    painter.drawLine(at(a, -y0), at(b, y0));
+                    if (!open) {
+                        painter.setPen(below);
+                        painter.drawLine(at(a, -y0), at(b, y0));
+                    }
                     painter.setPen(brace);
-                    if (k % 2 == 0) {
+                    if ((k % 2 == 0) != open) {
                         painter.drawLine(at(a, -cy), at(b, 0));
                         painter.drawLine(at(a, cy), at(b, 0));
                     } else {
@@ -286,16 +296,28 @@ void paintRun(QPainter &painter, const QTransform &t, QPointF from, QPointF to, 
 
     // Couplers on each chord where pieces meet, and an end plate across.
     if (fine) {
-        const double cl = std::max(35.0, truss.chord * 0.8), cw = truss.chord * 0.65;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(ink);
+        // The coupling on every chord: receivers or forks, and their pins.
+        const TrussModel::Coupling &k = truss.coupling;
+        const double cl = k.sleeve, cw = (k.sleeveDiameter > 0 ? k.sleeveDiameter : truss.chord + 6) / 2;
+        const double reach = truss.chord / 2 + 10;
+        const QPen pinPen(ink, std::max(style.lineWidth * 0.75, k.pin * mmPx), Qt::SolidLine, Qt::FlatCap);
         for (int i = 0; i < joints.size(); ++i) {
             const double s = joints[i];
             if (i == 0 && !startPlate)
                 continue;
             const double s0 = std::max(0.0, s - cl), s1 = std::min(len, s + cl);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(ink);
             for (double y : std::as_const(ys))
                 painter.drawPolygon(QPolygonF{at(s0, y - cw), at(s1, y - cw), at(s1, y + cw), at(s0, y + cw)});
+            if (k.kind == TrussModel::Coupling::Fork)
+                continue; // its pin goes on top of the plate, below
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(pinPen);
+            for (double y : std::as_const(ys))
+                for (const double x : {s - k.pinAt, s + k.pinAt})
+                    if (x >= 0 && x <= len)
+                        painter.drawLine(at(x, y - reach), at(x, y + reach));
         }
         painter.setBrush(Qt::NoBrush);
         QPen plate(ink, std::max(style.lineWidth, chordPx * 0.5), Qt::SolidLine, Qt::FlatCap);
@@ -303,6 +325,15 @@ void paintRun(QPainter &painter, const QTransform &t, QPointF from, QPointF to, 
         for (int i = 0; i < joints.size(); ++i)
             if (i > 0 || startPlate)
                 painter.drawLine(at(joints[i], -half), at(joints[i], half));
+        if (k.kind == TrussModel::Coupling::Fork) {
+            // Each fork's pin, laid across it, over the plate.
+            painter.setPen(pinPen);
+            const double r = cw * 1.5;
+            for (int i = 0; i < joints.size(); ++i)
+                if (i > 0 || startPlate)
+                    for (double y : std::as_const(ys))
+                        painter.drawLine(at(joints[i], y - r), at(joints[i], y + r));
+        }
     } else {
         QPen edge(ink, std::max(style.lineWidth, chordPx * 0.5), Qt::SolidLine, Qt::FlatCap);
         painter.setPen(edge);
@@ -755,9 +786,11 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             for (const Plan::TubeLine &tube : std::as_const(tubes)) {
                 const QLineF l = t.map(tube.line);
                 const double w = std::max(style.lineWidth, tube.diameter / 1000.0 * pxPerMeter);
-                painter.setPen(QPen(ink, w + 2 * outline, Qt::SolidLine, Qt::FlatCap));
+                // One seen end on (a pin across, from the side) is a ring.
+                const Qt::PenCapStyle cap = l.length() < 0.5 ? Qt::RoundCap : Qt::FlatCap;
+                painter.setPen(QPen(ink, w + 2 * outline, Qt::SolidLine, cap));
                 painter.drawLine(l);
-                painter.setPen(QPen(style.background, w, Qt::SolidLine, Qt::FlatCap));
+                painter.setPen(QPen(style.background, w, Qt::SolidLine, cap));
                 painter.drawLine(l);
             }
         } else if (!p.isLevel() || std::abs(p.roll) > 0.01) {
@@ -1055,11 +1088,28 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         const QColor own = item.color.isEmpty() ? style.ink : QColor(item.color);
         const QColor ink = item.selected && style.showSelection ? style.accent : item.conflict ? style.conflict : own;
         if (item.kind == QLatin1String("fixture")) {
-            painter.setPen(QPen(ink, lw * (item.selected ? 2 : 1.2)));
-            painter.setBrush(item.selected ? tint(style.accent) : item.color.isEmpty() ? style.symbolFill : tint(own));
-            if (!rig)
-                for (const QPolygonF &poly : item.shapes)
-                    painter.drawPolygon(t.map(poly));
+            const QColor fill = item.selected ? tint(style.accent) : item.color.isEmpty() ? style.symbolFill : tint(own);
+            if (!rig && !item.shapes.isEmpty()) {
+                // As the top view draws it: its parts filled with a fine line
+                // between the ink and the fill, its outline round all of them heavier.
+                const QColor inner = QColor::fromRgbF(ink.redF() * 0.6 + fill.redF() * 0.4, ink.greenF() * 0.6 + fill.greenF() * 0.4,
+                                                      ink.blueF() * 0.6 + fill.blueF() * 0.4, ink.alphaF());
+                QPainterPath all;
+                all.setFillRule(Qt::WindingFill);
+                painter.setBrush(fill);
+                painter.setPen(QPen(inner, lw * 0.6));
+                for (const QPolygonF &poly : item.shapes) {
+                    const QPolygonF on = t.map(poly);
+                    painter.drawPolygon(on);
+                    all.addPolygon(on);
+                    all.closeSubpath();
+                }
+                QPen bold(ink, lw * (item.selected ? 2.2 : 1.6));
+                bold.setJoinStyle(Qt::RoundJoin);
+                painter.setPen(bold);
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(item.shapes.size() > 1 ? all.simplified() : all);
+            }
             // On the sheet, its patch under it when asked for.
             if (style.sheet && style.showPatch && !item.patch.isEmpty()) {
                 const QRectF bounds = t.mapRect(item.bounds());
@@ -1110,6 +1160,26 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                 painter.drawText(box, Qt::AlignLeft | Qt::AlignBottom, item.label);
                 painter.setFont(font);
                 record(item.uuid, "name", box);
+            }
+            continue;
+        }
+        if (!item.tubes.isEmpty()) {
+            // A truss: every tube white in a black outline, as the top view draws it.
+            const double outline = style.lineWidth * (item.selected ? 1.6 : 0.9);
+            for (const ElevationItem::Tube &tube : item.tubes) {
+                const QLineF l = t.map(tube.line);
+                const double w = std::max(style.lineWidth, tube.diameter / 1000.0 * pxPerMeter);
+                const Qt::PenCapStyle cap = l.length() < 0.5 ? Qt::RoundCap : Qt::FlatCap;
+                painter.setPen(QPen(ink, w + 2 * outline, Qt::SolidLine, cap));
+                painter.drawLine(l);
+                painter.setPen(QPen(style.background, w, Qt::SolidLine, cap));
+                painter.drawLine(l);
+            }
+            if (!item.label.isEmpty()) {
+                const QRectF b = t.mapRect(item.bounds());
+                painter.setPen(style.ink);
+                painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 200.0), style.labelPx * 1.6),
+                                 Qt::AlignLeft | Qt::AlignBottom, item.label);
             }
             continue;
         }

@@ -1323,17 +1323,23 @@ QVariantMap Plan::pipeAt(int index, int revision) const {
 QVariantList Plan::trussModels() const {
     QVariantList out;
     for (const TrussModel &t : TrussModel::catalogue()) {
-        QString shape;
+        QString shape, kind;
         switch (t.shape) {
-        case TrussModel::Tube: shape = tr("tube ø %1").arg(t.chord); break;
-        case TrussModel::Ladder: shape = tr("ladder %1").arg(t.width); break;
-        case TrussModel::Triangle: shape = tr("triangle %1").arg(t.width); break;
-        case TrussModel::Square: shape = tr("square %1").arg(t.width); break;
-        case TrussModel::Rectangle: shape = tr("rectangle %1 × %2").arg(t.width).arg(t.height); break;
+        case TrussModel::Tube: shape = tr("tube ø %1").arg(t.chord); kind = QStringLiteral("tube"); break;
+        case TrussModel::Ladder: shape = tr("ladder %1").arg(t.width); kind = QStringLiteral("ladder"); break;
+        case TrussModel::Triangle: shape = tr("triangle %1").arg(t.width); kind = QStringLiteral("triangle"); break;
+        case TrussModel::Square: shape = tr("square %1").arg(t.width); kind = QStringLiteral("square"); break;
+        case TrussModel::Rectangle:
+            shape = tr("rectangle %1 × %2").arg(t.width).arg(t.height);
+            kind = QStringLiteral("rectangle");
+            break;
         }
+        // "ø 50 chords" after the size, so two series of one size tell apart.
+        const QString tubes = t.shape == TrussModel::Tube ? QString() : tr("ø %1 chords").arg(t.chord);
         out.append(QVariantMap{{QStringLiteral("id"), t.id}, {QStringLiteral("label"), t.label()},
                                {QStringLiteral("maker"), t.maker}, {QStringLiteral("series"), t.series},
-                               {QStringLiteral("detail"), shape}});
+                               {QStringLiteral("shape"), kind}, {QStringLiteral("width"), t.width},
+                               {QStringLiteral("detail"), tubes.isEmpty() ? shape : shape + QStringLiteral(" · ") + tubes}});
     }
     return out;
 }
@@ -1446,6 +1452,79 @@ QString Plan::describeParts(const QMap<int, int> &counts, const QMap<QString, in
     for (auto it = corners.constBegin(); it != corners.constEnd(); ++it)
         parts.append(tr("%1 × %2").arg(it.value()).arg(it.key()));
     return parts.join(QStringLiteral(", "));
+}
+
+QHash<QString, int> Plan::trussJoints(const QList<const Pipe *> &pipes) const {
+    QHash<QString, int> out;
+    struct End {
+        QPointF at;
+        double z;
+        QString truss;
+    };
+    QList<End> ends;
+    for (const Pipe *p : pipes) {
+        const TrussModel *model = TrussModel::find(p->truss);
+        if (!model || p->isStand())
+            continue;
+        if (p->isCorner()) {
+            for (const QPointF &e : p->legEnds())
+                ends.append({e, p->height, p->truss});
+            continue;
+        }
+        out[p->truss] += std::max(0, int(model->pieces(p->trueLength(), p->parts).size()) - 1);
+        ends.append({p->a, p->height, p->truss});
+        ends.append({p->b, p->height + p->rise, p->truss});
+    }
+    // Ends that meet, within the 60 mm a structure allows: one joint less than there are ends.
+    QList<bool> done(ends.size(), false);
+    for (int i = 0; i < ends.size(); ++i) {
+        if (done[i])
+            continue;
+        int together = 1;
+        for (int j = i + 1; j < ends.size(); ++j)
+            if (!done[j] && QLineF(ends[i].at, ends[j].at).length() < 60 && std::abs(ends[i].z - ends[j].z) < 60) {
+                done[j] = true;
+                ++together;
+            }
+        out[ends[i].truss] += together - 1;
+    }
+    return out;
+}
+
+QVariantMap Plan::outsideSize(const QList<const Pipe *> &pipes) const {
+    QPointF dir;
+    double longest = -1;
+    for (const Pipe *p : pipes) {
+        const QPointF v = p->isCorner() ? QPointF() : p->b - p->a;
+        const double l = std::hypot(v.x(), v.y());
+        if (l > longest && l > 0) {
+            longest = l;
+            dir = v / l;
+        }
+    }
+    if (longest <= 0) {
+        for (const Pipe *p : pipes)
+            if (p->isCorner() && p->length() > 0) {
+                dir = (p->b - p->a) / p->length();
+                break;
+            }
+    }
+    if (dir.isNull())
+        return {};
+    const QPointF across(-dir.y(), dir.x());
+    double lo = 1e18, hi = -1e18, lo2 = 1e18, hi2 = -1e18;
+    for (const Pipe *p : pipes)
+        for (const QPolygonF &poly : pipeOutline(*p, QStringLiteral("top")))
+            for (const QPointF &pt : poly) {
+                const double u = QPointF::dotProduct(pt, dir), v = QPointF::dotProduct(pt, across);
+                lo = std::min(lo, u);
+                hi = std::max(hi, u);
+                lo2 = std::min(lo2, v);
+                hi2 = std::max(hi2, v);
+            }
+    if (hi < lo)
+        return {};
+    return {{QStringLiteral("length"), hi - lo}, {QStringLiteral("width"), hi2 - lo2}};
 }
 
 QString Plan::cornerLabel(double angle, int ways) {
@@ -2375,6 +2454,69 @@ void Plan::rotateSelection(double degrees, const QString &view) {
         return;
     checkpoint();
     applyTurn(degrees, view);
+    commit();
+}
+
+namespace {
+// A pipe's run as `view` shows it, (u, v) in mm.
+QPointF runInView(const Pipe &p, const QString &view) {
+    return Plan::project(view, p.b3()) - Plan::project(view, p.a3());
+}
+// Its slope there, -90 to 90°: a truss has no way along it.
+double slopeOf(const QPointF &d) {
+    double a = qRadiansToDegrees(std::atan2(d.y(), d.x()));
+    if (a > 90)
+        a -= 180;
+    else if (a <= -90)
+        a += 180;
+    return a;
+}
+} // namespace
+
+const Pipe *Plan::axisPipe(const QString &view) const {
+    const Pipe *best = nullptr;
+    double longest = 0;
+    for (const QString &uuid : m_selection) {
+        const Pipe *p = pipe(uuid);
+        if (!p || p->isCorner() || p->isStand())
+            continue;
+        const QPointF d = runInView(*p, view);
+        const double l = std::hypot(d.x(), d.y());
+        if (l < 1)
+            continue;
+        if (p->uuid == m_axisPipe)
+            return p;
+        if (l > longest + 0.5) {
+            longest = l;
+            best = p;
+        }
+    }
+    return best;
+}
+
+QVariant Plan::axisAngle(const QString &view) const {
+    const Pipe *p = axisPipe(view);
+    return p ? QVariant(qRound(slopeOf(runInView(*p, view)) * 10) / 10.0) : QVariant();
+}
+
+void Plan::setAxisPipe(const QString &uuid) {
+    m_axisPipe = uuid;
+    updateSelectionInfo();
+}
+
+void Plan::setAxisAngle(double degrees, const QString &view) {
+    const Pipe *p = axisPipe(view);
+    if (!p)
+        return;
+    const double turn = std::remainder(degrees - slopeOf(runInView(*p, view)), 180.0);
+    if (std::abs(turn) < 1e-6)
+        return;
+    const QString uuid = p->uuid;
+    checkpoint();
+    applyTurn(turn, view);
+    // The view's turn may run the other way round its angles.
+    if (const Pipe *q = pipe(uuid); q && std::abs(std::remainder(degrees - slopeOf(runInView(*q, view)), 180.0)) > 0.01)
+        applyTurn(-2 * turn, view);
     commit();
 }
 
@@ -3933,6 +4075,33 @@ void Plan::updateSelectionInfo() {
         if (std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return nameOf(p) == first; }))
             info.insert(QStringLiteral("position"), first);
     }
+    // How low and how high they reach, their outside (a truss's chords, its
+    // slope and roll included), as the front view shows them.
+    if (!pipes.isEmpty()) {
+        double lo = 1e18, hi = -1e18;
+        for (const Pipe *p : std::as_const(pipes))
+            for (const QPolygonF &poly : p->isStand() ? QList<QPolygonF>() : pipeOutline(*p, QStringLiteral("front")))
+                for (const QPointF &pt : poly) {
+                    lo = std::min(lo, pt.y());
+                    hi = std::max(hi, pt.y());
+                }
+        if (hi >= lo) {
+            info.insert(QStringLiteral("low"), qRound(lo));
+            info.insert(QStringLiteral("high"), qRound(hi));
+            // And from the stage: the one under them, else the highest one
+            // (a truss over the house still measured from the stage).
+            double stage = 0;
+            for (const Pipe *p : std::as_const(pipes))
+                if (!p->isStand())
+                    stage = std::max(stage, floorAt(p->center()));
+            if (stage <= 0)
+                for (const Tape &t : m_tapes)
+                    if (t.stage && t.isBox() && isVisible(t))
+                        stage = std::max(stage, t.base + t.tall);
+            if (stage > 0)
+                info.insert(QStringLiteral("stageTop"), qRound(stage));
+        }
+    }
     // The structure, when the pipes share one.
     if (!pipes.isEmpty()) {
         const QString truss = pipes.first()->truss;
@@ -3967,6 +4136,18 @@ void Plan::updateSelectionInfo() {
             info.insert(QStringLiteral("trussParts"), describeParts(counts, corners));
             info.insert(QStringLiteral("trussWeight"), weight);
             info.insert(QStringLiteral("trussMissing"), qRound(missing));
+            // What joins them, and their size outside to outside.
+            QList<const Pipe *> list;
+            for (const Pipe *p : std::as_const(pipes))
+                list.append(p);
+            const int joints = trussJoints(list).value(truss);
+            const TrussModel *model = TrussModel::find(truss);
+            info.insert(QStringLiteral("trussJoints"), joints);
+            info.insert(QStringLiteral("trussKit"), model ? model->kitText([](const char *t) { return QCoreApplication::translate("Plan", t); }) : QString());
+            info.insert(QStringLiteral("trussKitWeight"), model ? joints * model->coupling.weight : 0.0);
+            const QVariantMap size = outsideSize(list);
+            info.insert(QStringLiteral("outsideLength"), size.value(QStringLiteral("length")));
+            info.insert(QStringLiteral("outsideWidth"), size.value(QStringLiteral("width")));
         }
     }
 
@@ -4107,6 +4288,27 @@ void Plan::updateSelectionInfo() {
         const bool centered = tapes.first()->centered;
         if (std::all_of(tapes.cbegin(), tapes.cend(), [&](const Tape *t) { return t->centered == centered; }))
             info.insert(QStringLiteral("centered"), centered);
+    }
+    // Its slope in each view, read on the axis of one of its straight pipes.
+    {
+        QVariantList choices;
+        for (const QString &uuid : std::as_const(m_selection))
+            if (const Pipe *p = pipe(uuid); p && !p->isCorner() && !p->isStand() && p->trueLength() >= 1)
+                choices.append(QVariantMap{{QStringLiteral("uuid"), p->uuid},
+                                           {QStringLiteral("label"), tr("%1, %2 m").arg(p->name.isEmpty() ? positionName(*p) : p->name,
+                                                                                    QLocale().toString(p->trueLength() / 1000, 'f', 2))}});
+        if (!choices.isEmpty()) {
+            QVariantMap angles, axes;
+            for (const QString &view : {QStringLiteral("top"), QStringLiteral("front"), QStringLiteral("back"),
+                                        QStringLiteral("side"), QStringLiteral("sideLeft")}) {
+                angles.insert(view, axisAngle(view));
+                const Pipe *p = axisPipe(view);
+                axes.insert(view, p ? p->uuid : QString());
+            }
+            info.insert(QStringLiteral("axisAngles"), angles);
+            info.insert(QStringLiteral("axisPipes"), axes);
+            info.insert(QStringLiteral("axisChoices"), choices);
+        }
     }
     if (info != m_selectionInfo) {
         m_selectionInfo = info;
@@ -4694,7 +4896,11 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.idSize = p.sheetLabelSize;
         item.color = colorOf(p);
         item.selected = m_selection.contains(p.uuid);
-        item.shapes = pipeOutline(p, view, &item.lines, &item.depth);
+        QList<TubeLine> tubes;
+        item.shapes = pipeOutline(p, view, &item.lines, &item.depth, TrussModel::find(p.truss) ? &tubes : nullptr);
+        for (const TubeLine &tube : std::as_const(tubes))
+            item.tubes.append({tube.line, tube.diameter, tube.height});
+        std::stable_sort(item.tubes.begin(), item.tubes.end(), [](const auto &x, const auto &y) { return x.depth < y.depth; });
         out.append(item);
     }
 
@@ -5076,7 +5282,46 @@ QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLi
     auto world = [&](const QVector3D &local) { return origin + q.rotatedVector(local * 1000); };
     const GdtfType *type = m_library ? m_library->visual(f.type) : nullptr;
     QList<QPair<double, QPolygonF>> parts;
-    if (type)
+    // Parts with a 3D model: their shape as the view sees it, traced once for
+    // this type, view and orientation, then moved to where the fixture is.
+    if (type && std::any_of(type->parts.cbegin(), type->parts.cend(), [](const GdtfPart &p) { return !p.mesh.isEmpty(); })) {
+        const QString key = QStringLiteral("%1|%2|%3,%4,%5,%6").arg(type->path, view).arg(q.scalar(), 0, 'f', 4)
+                                .arg(q.x(), 0, 'f', 4).arg(q.y(), 0, 'f', 4).arg(q.z(), 0, 'f', 4);
+        auto it = m_modelOutlines.constFind(key);
+        if (it == m_modelOutlines.constEnd()) {
+            QList<QPair<double, QList<QPolygonF>>> traced;
+            for (const GdtfPart &part : type->parts) {
+                if (part.size.isNull())
+                    continue;
+                const double depth = QVector3D::dotProduct(q.rotatedVector(part.world.map(QVector3D())), toward);
+                QList<QPolygonF> polys;
+                if (!part.mesh.isEmpty()) {
+                    QList<QPointF> flat;
+                    flat.reserve(part.mesh.size());
+                    for (const QVector3D &v : part.mesh)
+                        flat.append(Plan::project(view, q.rotatedVector(part.world.map(v)))); // meters
+                    QTransform mm;
+                    mm.scale(1000, 1000);
+                    for (const QPolygonF &poly : Gdtf::outlineOf(flat).toFillPolygons())
+                        polys.append(mm.map(poly));
+                }
+                if (polys.isEmpty()) {
+                    QList<QPointF> points;
+                    const QVector3D s = part.size / 2;
+                    for (int i = 0; i < 8; ++i)
+                        points.append(Plan::project(view, q.rotatedVector(part.world.map(QVector3D(
+                                                              i & 1 ? s.x() : -s.x(), i & 2 ? s.y() : -s.y(), i & 4 ? s.z() : -s.z())) * 1000)));
+                    polys.append(convexHull(points));
+                }
+                traced.append({depth, polys});
+            }
+            it = m_modelOutlines.insert(key, traced);
+        }
+        const QPointF at = project(origin);
+        for (const auto &[depth, polys] : *it)
+            for (const QPolygonF &poly : polys)
+                parts.append({depth, poly.translated(at)});
+    } else if (type)
         for (const GdtfPart &part : type->parts) {
             if (part.size.isNull())
                 continue;

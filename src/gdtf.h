@@ -89,6 +89,9 @@ struct GdtfPart {
     // focused down, say) set straight, as a plan draws it.
     QMatrix4x4 plan;
     int joint = 0;      // the joint it turns with (0: the body)
+    // Its 3D model's triangles, three corners each, in its own frame (meters,
+    // Z up) as `world` places it: empty without one, or when off in size.
+    QVector<QVector3D> mesh;
 };
 
 struct GdtfBeam {
@@ -164,4 +167,7 @@ GdtfType parseDescription(const QByteArray &xml, QString *error = nullptr);
 qint64 dmxValue(const QString &text, int bytes);
 // CIE "x,y,Y" as an sRGB color at full brightness.
 QColor cieColor(const QString &xyY);
+// The outline of triangles laid flat (three corners each, in meters): what
+// they cover, traced as a path in the same units.
+QPainterPath outlineOf(const QList<QPointF> &corners);
 }

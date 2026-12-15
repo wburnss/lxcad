@@ -1412,7 +1412,7 @@ private slots:
         // ASD SZ 290: 3 m, 2 m, 1 m, 0.5 m… are sold; 8.5 m is 3 + 3 + 2 + 0.5.
         const TrussModel *sz = TrussModel::find("asd-sz290");
         QVERIFY(sz);
-        QCOMPARE(sz->width, 290.0);
+        QCOMPARE(sz->width, 289.0); // 239 between ø 50 chords
         QList<double> lengths;
         for (const TrussModel::Section &s : sz->split(8500))
             lengths.append(s.length);
@@ -1445,13 +1445,13 @@ private slots:
         QCOMPARE(f.plan.pipeAt(0, 0).value("legs").toList().first().toMap().value("length").toDouble(), 8500.0);
         // In 3D: its 4 chords, crossed faces, rungs, frames and couplers.
         QVERIFY(sz->bars(8500).size() > 200);
-        QCOMPARE(TrussModel::find("asd-ex50")->bars(3000).size(), 3); // a tube and its couplers at both ends
+        QCOMPARE(TrussModel::find("asd-ex50")->bars(3000).size(), 5); // a tube, its hub halves at both ends and a pin across each
         QCOMPARE(sz->joints(8500), (QList<double>{0, 4000, 8000, 8500}));
         // A fixture hangs from a bottom chord, the nearer one, under its clamp.
         const QString hung = f.plan.addFixture("Acme@Probe@1.gdtf", "", 1000, 5000 - 200);
         const Fixture &onChord = f.plan.fixtures().last();
         QCOMPARE(onChord.pipe, pipe);
-        QCOMPARE(onChord.pos, QPointF(1000, 5000 - 120)); // 290 / 2 - 50 / 2 off the middle
+        QCOMPARE(onChord.pos, QPointF(1000, 5000 - 119.5)); // 239 / 2 off the middle
         QCOMPARE(onChord.z, 7000.0 - Plan::kClampDrop);
         // Raised with the truss; back on the pipe's axis when the truss is a pipe again.
         f.plan.select(pipe);
@@ -1534,20 +1534,234 @@ private slots:
         QVERIFY(f.plan.pipes().first().parts.isEmpty());
     }
 
+    void asdMatchesItsSheets() {
+        // alusd.com fiche_<series>.pdf: outer section, chord and lacing tubes.
+        struct Row {
+            const char *id;
+            double width, height, chord, brace, corner90, cross;
+        };
+        const Row rows[] = {
+            {"asd-sd150", 150, 133, 20, 10, 175, 175},     {"asd-sc150", 150, 150, 20, 10, 175, 175},
+            {"asd-sd250", 253, 226, 50, 16, 273.5, 273.5},   {"asd-sc250", 253, 253, 50, 16, 373.5, 373.5},
+            {"asd-sx290", 289, 257, 50, 16, 355.5, 355.5},   {"asd-sz290", 289, 289, 50, 16, 355.5, 355.5},
+            {"asd-sc300", 289, 289, 50, 16, 355.5, 355.5},   {"asd-sx390", 389, 344, 50, 20, 405.5, 405.5},
+            {"asd-sc390", 389, 389, 50, 20, 405.5, 405.5},   {"asd-sr5030", 289, 539, 50, 30, 355.5, 355.5},
+            {"asd-ex290", 289, 50, 50, 16, 355.5, 355.5},    {"asd-ex50", 50, 50, 50, 22.5, 225, 225},
+        };
+        for (const Row &r : rows) {
+            const TrussModel *t = TrussModel::find(r.id);
+            QVERIFY2(t, r.id);
+            QCOMPARE(t->width, r.width);
+            QCOMPARE(t->height, r.height);
+            QCOMPARE(t->chord, r.chord);
+            QCOMPARE(t->braceDiameter(), r.brace);
+            QCOMPARE(t->corner(90, 2)->leg, r.corner90);
+            QCOMPARE(t->corner(90, 4)->leg, r.cross);
+        }
+        // Stacco's section and corners under ASD's name; SC 500 has only its lifting cross.
+        const TrussModel *st = TrussModel::find("asd-st500");
+        QCOMPARE(st->width, 547.0);
+        QVERIFY(st->openBottom);
+        QCOMPARE(st->corner(90, 2)->leg, 322.5);
+        const TrussModel *sc = TrussModel::find("asd-sc500");
+        QCOMPARE(sc->corners.size(), 1);
+        QCOMPARE(sc->corner(90, 4)->weight, 56.0);
+        // A T is the flat one (ASD's 3D corner turning down is not), and SD 150 has none.
+        QCOMPARE(TrussModel::find("asd-sx290")->corner(90, 3)->weight, 5.7);
+        QVERIFY(!TrussModel::find("asd-sd150")->corner(90, 3));
+    }
+
+    void stacco500MatchesItsSheet() {
+        // Stacco 500 triangle (poutre-serie-500.pdf): 497 between chords, ø 50,
+        // ø 30 diagonals on the sloping faces, ø 50 cross tubes on the bottom.
+        const TrussModel *t = TrussModel::find("stacco-500");
+        QCOMPARE(t->width, 547.0);
+        QCOMPARE(t->height, 480.0);
+        QCOMPARE(t->braceDiameter(), 30.0);
+        QCOMPARE(t->rungDiameter(), 50.0);
+        QCOMPARE(t->corner(90, 2)->leg, 322.5);
+        // A 2.80 m length: a V every 700 mm on each sloping face (8 diagonals),
+        // none on the bottom, and 4 cross tubes there, its two ends included.
+        int braces = 0, traverses = 0;
+        for (const TrussModel::Bar &bar : t->bars(2800, {2800}, true)) {
+            if (qFuzzyCompare(bar.diameter, 30.f) && bar.a.z() != bar.b.z())
+                ++braces;
+            if (qFuzzyCompare(bar.diameter, 50.f) && bar.a.x() == bar.b.x() && bar.a.z() < 30 && bar.b.z() < 30)
+                ++traverses;
+        }
+        QCOMPARE(braces, 2 * 8 + 2 * 2); // the faces, then the sloping bars of the two end frames
+        QCOMPARE(traverses, 4);
+        QCOMPARE(t->traversesIn(2100).size(), 1);
+        // The faces start from the top chord, at the end frame just inside the forks.
+        const TrussModel::Bar first = t->bars(700, {700}, true).at(3);
+        QVERIFY(first.a.x() == float(t->coupling.sleeve) && first.a.z() > 400);
+
+        // Two 90° corners on 3 × 2.80 m: 9.59 m outside to outside.
+        Fixture_ f;
+        f.plan.addTrussSection(0, 0, 2800, 0, "stacco-500", QString(), QString(), 6000);
+        for (double x : {4200.0, 7000.0}) {
+            const QVariantMap s = f.plan.trussSnap(x, 0, "stacco-500", 2800, 0, 400);
+            QVERIFY(s.value("snapped").toBool());
+            f.plan.addTrussSection(s.value("x1").toDouble(), s.value("y1").toDouble(), s.value("x2").toDouble(),
+                                   s.value("y2").toDouble(), "stacco-500", s.value("pipe").toString(),
+                                   s.value("end").toString(), 6000);
+        }
+        QCOMPARE(f.plan.pipeCount(), 1);
+        QCOMPARE(f.plan.pipes().first().length(), 8400.0);
+        for (double x : {8600.0, -200.0}) {
+            const QVariantMap c = f.plan.cornerSnap(x, 300, "stacco-500", 90, 2, 0, 400);
+            QVERIFY(c.value("snapped").toBool());
+            QVERIFY(!f.plan.addTrussCorner(c.value("x1").toDouble(), c.value("y1").toDouble(), c.value("x2").toDouble(),
+                                           c.value("y2").toDouble(), "stacco-500", c.value("corner").toDouble(), 2,
+                                           c.value("height").toDouble())
+                         .isEmpty());
+        }
+        double lo = 1e9, hi = -1e9;
+        for (const Pipe &p : f.plan.pipes())
+            if (p.isCorner()) {
+                lo = std::min(lo, p.a.x() - t->width / 2);
+                hi = std::max(hi, p.a.x() + t->width / 2);
+            }
+        QCOMPARE(hi - lo, 8400 + 2 * (322.5 + 273.5));
+        // Joined by a fork and pin on each chord: two joints in the run, one at each corner.
+        f.plan.selectAll();
+        const QVariantMap info = f.plan.selectionInfo();
+        QCOMPARE(info.value("trussJoints").toInt(), 4);
+        QCOMPARE(info.value("trussKit").toString(), QString("3 PG0/070 pins"));
+        QCOMPARE(qRound(info.value("outsideLength").toDouble()), 9592);
+        // ASD's square series: a kit a joint, 1 kg each.
+        Fixture_ g;
+        g.plan.addTrussSection(0, 0, 4000, 0, "asd-sz290", QString(), QString(), 6000);
+        {
+            const QVariantMap e = g.plan.trussSnap(5000, 0, "asd-sz290", 4000, 0, 400);
+            QVERIFY(e.value("snapped").toBool());
+            g.plan.addTrussSection(e.value("x1").toDouble(), e.value("y1").toDouble(), e.value("x2").toDouble(),
+                                   e.value("y2").toDouble(), "asd-sz290", e.value("pipe").toString(),
+                                   e.value("end").toString(), 6000);
+        }
+        g.plan.selectAll();
+        QCOMPARE(g.plan.selectionInfo().value("trussJoints").toInt(), 1); // 2 × 4 m
+        QCOMPARE(g.plan.selectionInfo().value("trussKitWeight").toDouble(), 1.0);
+        QCOMPARE(TrussModel::find("prolyte-h30v")->coupling.weight, 0.95); // 4 × (0.148 + 2 × 0.042 + 2 × 0.003)
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+            f.plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/stacco500.lxcad");
+            g.plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/sz290.lxcad");
+        }
+    }
+
+    void aSelectionTurnsToAnAngleOnItsAxis() {
+        // Two pipes and a fixture: the slope read on the longer pipe, as each view shows it.
+        Fixture_ f;
+        const QString a = f.plan.addPipe(0, 0, 4000, 0, 5000);
+        const QString b = f.plan.addPipe(0, 1000, 1000, 2000, 5000);
+        f.plan.selectAll();
+        const auto angle = [&](const char *view) { return f.plan.selectionInfo().value("axisAngles").toMap().value(view); };
+        QCOMPARE(f.plan.selectionInfo().value("axisPipes").toMap().value("top").toString(), a);
+        QCOMPARE(angle("top").toDouble(), 0.0);
+        QCOMPARE(angle("front").toDouble(), 0.0);
+        QCOMPARE(f.plan.selectionInfo().value("axisChoices").toList().size(), 2);
+        f.plan.setAxisAngle(30);
+        QCOMPARE(angle("top").toDouble(), 30.0);
+        QVERIFY(qAbs(QLineF(f.plan.pipe(b)->a, f.plan.pipe(b)->b).length() - std::sqrt(2e6)) < 0.01);
+        // Read on the other one instead: turned as one, still 45° from the first.
+        f.plan.setAxisPipe(b);
+        QCOMPARE(qRound(angle("top").toDouble()), 75);
+        f.plan.setAxisAngle(0);
+        QCOMPARE(qRound(angle("top").toDouble()), 0);
+        // From the front: tilted 20° up from X, all of it.
+        f.plan.setAxisPipe(a);
+        f.plan.setAxisAngle(0);
+        f.plan.setAxisAngle(20, "front");
+        QCOMPARE(qRound(angle("front").toDouble()), 20);
+        const Pipe *pa = f.plan.pipe(a);
+        QVERIFY(qAbs(std::abs(pa->rise) - 4000 * std::sin(qDegreesToRadians(20.0))) < 1);
+        // Seen end on from the side, a run along X has no slope there.
+        f.plan.select(a);
+        f.plan.setAxisAngle(0, "front");
+        QVERIFY(!angle("side").isValid());
+    }
+
+    void aTrussSaysHowLowAndHighItReaches() {
+        // A level SZ 290 trimmed at 6 m: its underside there, 289 mm tall outside.
+        Fixture_ f;
+        f.plan.addTrussSection(0, 0, 4000, 0, "asd-sz290", QString(), QString(), 6000);
+        f.plan.selectAll();
+        const TrussModel *t = TrussModel::find("asd-sz290");
+        QCOMPARE(f.plan.selectionInfo().value("low").toInt(), 6000);
+        QCOMPARE(f.plan.selectionInfo().value("high").toInt(), qRound(6000 + t->height));
+        QVERIFY(!f.plan.selectionInfo().contains("stageTop")); // no stage: from the floor
+        // Over a stage 1 m high: measured from it too.
+        const QString deck = f.plan.addShape("box", -1000, -2000, 5000, 2000);
+        f.plan.select(deck);
+        f.plan.setSelected("tall", 1000);
+        f.plan.setSelected("stage", true);
+        f.plan.selectAll();
+        f.plan.select(f.plan.pipes().first().uuid);
+        QCOMPARE(f.plan.selectionInfo().value("stageTop").toInt(), 1000);
+        QCOMPARE(f.plan.selectionInfo().value("low").toInt(), 6000); // from the floor still
+        // Sloped 20° from the front: it reaches lower and higher.
+        f.plan.setAxisAngle(20, "front");
+        QVERIFY(f.plan.selectionInfo().value("high").toInt() - f.plan.selectionInfo().value("low").toInt()
+                > 4000 * std::sin(qDegreesToRadians(20.0)));
+    }
+
+    void piecesStayApartAtTheirJoints() {
+        // Every maker's series: two pieces meet at 2 m, each with its own chords,
+        // end frame and half coupling, so where one ends and the other begins shows.
+        for (const TrussModel &t : TrussModel::catalogue()) {
+            if (t.shape == TrussModel::Tube)
+                continue;
+            const QList<TrussModel::Bar> bars = t.bars(4000, {2000, 2000}, true);
+            int across = 0;
+            for (const TrussModel::Bar &b : bars) {
+                // Nothing runs through the joint but the spigots joining the couplings.
+                if (b.a.x() < 1990 && b.b.x() > 2010)
+                    QVERIFY2(b.diameter < t.chord, qPrintable(t.id));
+                // An end frame each side of it, apart.
+                if (b.a.x() == b.b.x() && std::abs(b.a.x() - 2000) > 5 && std::abs(b.a.x() - 2000) <= t.coupling.sleeve + 1)
+                    ++across;
+            }
+            QVERIFY2(across >= 2, qPrintable(t.id));
+        }
+    }
+
+    void staccoCornersMatchTheirSheets() {
+        // A 2D corner's sheet size runs from a leg's end to the outside chord's
+        // axis: its leg from the node is half an entraxe less, as long as the
+        // cross's (half its end-to-end size).
+        const struct { const char *id; double sheet2d, entraxe, cross; } rows[] = {
+            {"stacco-150", 195, 140, 250},   {"stacco-300u", 500, 239, 761}, {"stacco-300uc", 500, 239, 761},
+            {"stacco-300e", 370, 239, 500},  {"stacco-300", 420, 273, 570},  {"stacco-400u", 465, 330, 600},
+        };
+        for (const auto &r : rows) {
+            const TrussModel *t = TrussModel::find(r.id);
+            QVERIFY2(t, r.id);
+            QVERIFY2(std::abs(t->corner(90, 2)->leg - (r.sheet2d - r.entraxe / 2)) <= 2, r.id); // the 300's sheet: 420 and 570, 1.5 mm apart
+            QVERIFY2(std::abs(t->corner(90, 4)->leg - r.cross / 2) <= 1, r.id);
+        }
+        QVERIFY(TrussModel::find("stacco-300")->openBottom);
+        QCOMPARE(TrussModel::find("stacco-300")->coupling.kind, TrussModel::Coupling::Fork);
+        QCOMPARE(TrussModel::find("stacco-300u")->braceDiameter(), 16.0);
+    }
+
     void trussTurnsCorners() {
         Fixture_ f;
         const TrussModel *sz = TrussModel::find("asd-sz290");
-        QVERIFY(sz->corner(90, 2) && sz->corner(45, 2) && !sz->corner(90, 3));
-        QCOMPARE(sz->corner(90, 2)->leg, 500.0);
-        QCOMPARE(sz->corner(60, 2)->leg, 1000.0);
+        QVERIFY(sz->corner(90, 2) && sz->corner(45, 2) && sz->corner(90, 3) && sz->corner(90, 4));
+        // The sheet's 500 and 1000 run along the outside edge: the legs from the node are shorter.
+        QCOMPARE(sz->corner(90, 2)->leg, 355.5);  // 500 - 289 / 2
+        QCOMPARE(qRound(sz->corner(60, 2)->leg), 750); // 1000 - 144.5 / tan 30°
+        QCOMPARE(sz->corner(90, 4)->leg, 355.5);  // ASZ 41: 710 end to end
+        QCOMPARE(sz->corner(90, 3)->weight, 6.3); // ASZ 33, flat (ASZ 31 turns down)
         QVERIFY(TrussModel::find("asd-sc250")->corner(90, 4));
+        const double L = sz->corner(90, 2)->leg, node = 3000 + L;
         // A 3 m run along x, at 7 m.
         const QString run = f.plan.addTrussSection(0, 0, 3000, 0, "asd-sz290", QString(), QString(), 7000);
         // A 90° corner near its right end, the pointer above: its first leg back onto
         // the end, its second turning up, at the run's trim.
         QVariantMap c = f.plan.cornerSnap(3400, 300, "asd-sz290", 90, 2, 0, 300);
         QVERIFY(c.value("snapped").toBool());
-        QCOMPARE(QPointF(c.value("x1").toDouble(), c.value("y1").toDouble()), QPointF(3500, 0));
+        QCOMPARE(QPointF(c.value("x1").toDouble(), c.value("y1").toDouble()), QPointF(node, 0));
         QCOMPARE(QPointF(c.value("x2").toDouble(), c.value("y2").toDouble()), QPointF(3000, 0));
         QCOMPARE(c.value("height").toDouble(), 7000.0);
         const double turn = c.value("corner").toDouble();
@@ -1560,27 +1774,27 @@ private slots:
         QCOMPARE(cp.height, 7000.0);
         const QList<QPointF> legs = cp.legEnds();
         QCOMPARE(legs.size(), 2);
-        QVERIFY(QLineF(legs[1], QPointF(3500, 500)).length() < 1e-6);
+        QVERIFY(QLineF(legs[1], QPointF(node, L)).length() < 1e-6);
         // With the pointer below, it turns down instead.
         QVERIFY(f.plan.cornerSnap(-400, -300, "asd-sz290", 90, 2, 0, 300).value("y2").toDouble() == 0);
         // A section off its second leg starts a new run up from there.
-        QVariantMap s = f.plan.trussSnap(3500, 1400, "asd-sz290", 2000, 0, 300);
+        QVariantMap s = f.plan.trussSnap(node, L + 900, "asd-sz290", 2000, 0, 300);
         QVERIFY(s.value("snapped").toBool());
         QCOMPARE(s.value("pipe").toString(), QString());
-        QCOMPARE(QPointF(s.value("x1").toDouble(), s.value("y1").toDouble()), QPointF(3500, 500));
-        QCOMPARE(QPointF(s.value("x2").toDouble(), s.value("y2").toDouble()), QPointF(3500, 2500));
+        QCOMPARE(QPointF(s.value("x1").toDouble(), s.value("y1").toDouble()), QPointF(node, L));
+        QCOMPARE(QPointF(s.value("x2").toDouble(), s.value("y2").toDouble()), QPointF(node, L + 2000));
         f.plan.addTrussSection(s.value("x1").toDouble(), s.value("y1").toDouble(), s.value("x2").toDouble(),
                                s.value("y2").toDouble(), "asd-sz290", QString(), QString(), s.value("height").toDouble());
         QCOMPARE(f.plan.pipeCount(), 3);
         QCOMPARE(f.plan.pipes().last().height, 7000.0);
         // Picked on its legs; it takes no fixtures and keeps its legs when asked for a length.
         f.plan.clearSelection();
-        QCOMPARE(f.plan.itemAt(3500, 300, 10), corner);
+        QCOMPARE(f.plan.itemAt(node, L - 100, 10), corner);
         f.plan.select(corner);
         QCOMPARE(f.plan.selectionInfo().value("corner").toBool(), true);
         f.plan.setSelected("length", 9000);
-        QCOMPARE(f.plan.pipes().at(1).length(), 500.0);
-        QVERIFY(f.plan.snapToPipe(QPointF(3500, 250), 50, nullptr).isEmpty());
+        QCOMPARE(f.plan.pipes().at(1).length(), L);
+        QVERIFY(f.plan.snapToPipe(QPointF(node, L - 100), 50, nullptr).isEmpty());
         // Counted with the rest.
         f.plan.selectAll();
         QCOMPARE(f.plan.selectionInfo().value("trussWeight").toDouble(), 18.5 + 4.7 + 10);
@@ -1602,8 +1816,8 @@ private slots:
         QVERIFY(found != back.pipes().cend());
         QCOMPARE(found->ways, 2);
         QCOMPARE(found->corner, turn);
-        QVERIFY(QLineF(found->a, QPointF(3500, 0)).length() < 1);
-        QVERIFY(QLineF(found->legEnds()[1], QPointF(3500, 500)).length() < 1);
+        QVERIFY(QLineF(found->a, QPointF(node, 0)).length() < 1);
+        QVERIFY(QLineF(found->legEnds()[1], QPointF(node, L)).length() < 1);
         QCOMPARE(qRound(found->height), 7000);
     }
 
@@ -2040,9 +2254,10 @@ private slots:
         QVariantMap c = t.plan.cornerSnap(3400, 300, "asd-sz290", 90, 2, 0, 300);
         const QString corner = t.plan.addTrussCorner(c.value("x1").toDouble(), c.value("y1").toDouble(), c.value("x2").toDouble(),
                                                      c.value("y2").toDouble(), "asd-sz290", c.value("corner").toDouble(), 2, 6000);
-        const QString side = t.plan.addTrussSection(3500, 500, 3500, 3500, "asd-sz290", QString(), QString(), 6000);
+        const double node = c.value("x1").toDouble(), leg = TrussModel::find("asd-sz290")->corner(90, 2)->leg;
+        const QString side = t.plan.addTrussSection(node, leg, node, leg + 3000, "asd-sz290", QString(), QString(), 6000);
         const QString f1 = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 1500, -120);
-        const QString f2 = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 3380, 2000);
+        const QString f2 = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", node - 120, 2000);
         QCOMPARE(t.plan.fixtures()[0].pipe, front);
         QCOMPARE(t.plan.fixtures()[1].pipe, side);
         for (const QString &u : {front, corner, side, f1, f2})
@@ -3783,6 +3998,35 @@ private slots:
         const Pipe pipe = backend.plan()->pipes().first();
         QCOMPARE(pipe.a.y(), pipe.b.y());
         QCOMPARE(window->property("tool").toString(), QString("select"));
+        // Picked, the inspector says how low and how high it reaches.
+        backend.plan()->select(pipe.uuid);
+        QCoreApplication::processEvents();
+        {
+            auto *lowHigh = item(window->contentItem(), "lowHigh");
+            QVERIFY(lowHigh);
+            QVERIFY(lowHigh->isVisible());
+        }
+        // F fits every view of the plot, the elevations too; Shift+P puts them on paper.
+        {
+            window->setProperty("mode", 4);
+            QCoreApplication::processEvents();
+            auto *front = window->findChild<QObject *>("frontPane");
+            QVERIFY(front);
+            auto *elevation = front->property("elevation").value<QObject *>();
+            QVERIFY(elevation);
+            QTest::qWait(150);
+            const double fitted = elevation->property("pxPerMeter").toDouble();
+            elevation->setProperty("pxPerMeter", fitted * 7);
+            QTest::keyClick(window, Qt::Key_F);
+            QCOMPARE(elevation->property("pxPerMeter").toDouble(), fitted);
+            QTest::keyClick(window, Qt::Key_P, Qt::ShiftModifier);
+            QCOMPARE(window->property("paperView").toBool(), true);
+            QCOMPARE(elevation->property("background").value<QColor>(), QColor(Qt::white));
+            QTest::keyClick(window, Qt::Key_P, Qt::ShiftModifier);
+            QCOMPARE(window->property("paperView").toBool(), false);
+            window->setProperty("mode", 0);
+            QCoreApplication::processEvents();
+        }
 
         // Picking a library row and pressing Space hangs one under the pointer.
         auto *list = item(window->contentItem(), "libraryList");
@@ -4207,6 +4451,40 @@ private slots:
         window->setProperty("mode", 0);
         QTest::keyClick(window, Qt::Key_P);
         QTRY_VERIFY(item(window->contentItem(), "drawPanel")->isVisible());
+        {
+            // Narrowed to one maker and one shape: the pipe, then that maker's triangles.
+            auto tap = [&](const char *name) {
+                QQuickItem *it = nullptr;
+                QTest::qWait(100); // the chips lay out again after each filter
+                QTRY_VERIFY((it = item(window->contentItem(), name)));
+                QTest::mouseClick(window, Qt::LeftButton, {}, it->mapToScene(QPointF(it->width() / 2, it->height() / 2)).toPoint());
+            };
+            auto *list = item(window->contentItem(), "trussList");
+            QVERIFY(list);
+            QVERIFY(!list->isVisible());
+            tap("trussCurrent");
+            QTRY_VERIFY(list->isVisible());
+            QTest::qWait(100); // laid out
+            tap("makerProlyte");
+            tap("shapetriangle");
+            QTRY_COMPARE(list->property("count").toInt(), 1 + 3); // H30D, X30D, H40D
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+                QTest::qWait(100);
+                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/picker.png");
+            }
+            QTest::qWait(100);
+            tap("truss_prolyte-h30d");
+            QCOMPARE(window->property("drawTruss").toString(), QString("prolyte-h30d"));
+            QTRY_VERIFY(!list->isVisible()); // closed once picked
+            // Back to every maker and shape.
+            tap("trussCurrent");
+            QTest::qWait(100);
+            tap("makerAll");
+            tap("shapeAll");
+            QTRY_COMPARE(list->property("count").toInt(), 1 + int(TrussModel::catalogue().size()));
+            tap("trussCurrent");
+            QTRY_VERIFY(!list->isVisible());
+        }
         window->setProperty("drawTruss", "asd-sz290");
         window->setProperty("drawLength", 2000.0);
         window->setProperty("drawAngle", 0.0);

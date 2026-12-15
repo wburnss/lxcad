@@ -1,5 +1,6 @@
 #include "plan.h"
 
+#include <QCoreApplication>
 #include <QCollator>
 #include <QLocale>
 
@@ -134,10 +135,13 @@ QList<Plan::Position> Plan::positions() const {
         items.append({label, 1, each});
     };
 
+    QHash<QString, QList<const Pipe *>> trussAt; // a position's truss, for its joints
     for (const Pipe &p : m_pipes) {
         if (!isVisible(p))
             continue;
         Position &at = positionOf(&p);
+        if (!p.truss.isEmpty())
+            trussAt[at.name].append(&p);
         if (!at.floor && !p.isStand()) {
             Span &s = spans[at.name];
             s.lo = std::min({s.lo, p.height, p.height + p.rise});
@@ -159,6 +163,23 @@ QList<Plan::Position> Plan::positions() const {
                 add(at.structure, tr("%1 · %2 m, not a standard length").arg(model->label(), QLocale().toString(p.trueLength() / 1000.0, 'f', 2)), -1);
         } else if (!p.isStand()) {
             add(at.structure, tr("Pipe ø 48 · %1 m").arg(QLocale().toString(p.trueLength() / 1000.0, 'f', 2)), -1);
+        }
+    }
+    // What joins each position's truss: a kit a joint, as its maker sells it.
+    for (auto it = trussAt.constBegin(); it != trussAt.constEnd(); ++it) {
+        if (!byName.contains(it.key()))
+            continue;
+        const QHash<QString, int> joints = trussJoints(it.value());
+        for (auto j = joints.constBegin(); j != joints.constEnd(); ++j) {
+            const TrussModel *model = TrussModel::find(j.key());
+            if (!model || j.value() <= 0)
+                continue;
+            Position &at = out[byName.value(it.key())];
+            const QString kit = model->kitText([](const char *t) { return QCoreApplication::translate("Plan", t); });
+            const QString label = kit.isEmpty() ? tr("%1 · joint").arg(model->label())
+                                                : QStringLiteral("%1 · %2").arg(model->label(), kit);
+            for (int n = 0; n < j.value(); ++n)
+                add(at.structure, label, model->coupling.weight > 0 ? model->coupling.weight : -1);
         }
     }
     for (const Fixture *f : reportFixtures()) {

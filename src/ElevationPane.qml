@@ -37,6 +37,11 @@ Item {
         elevationView.snapShown = false
     }
     function cancelSpread() { cancelDraw() }
+    // Fitted to what is in it again, even after a zoom by hand.
+    function fit() {
+        area.touched = false
+        elevationView.fit()
+    }
     onDrawingChanged: cancelDraw()
     onViewChanged: { cancelDraw(); area.touched = false; fitLater.restart() }
     Connections {
@@ -118,9 +123,9 @@ Item {
         anchors.fill: parent
         view: pane.view
         plan: backend.plan
-        background: theme.background
-        foreground: theme.foreground
-        muted: win.muted
+        background: win.viewBackground
+        foreground: win.viewInk
+        muted: win.viewMuted
         accent: theme.accent
         conflict: win.danger
         // A box or a drape is drawn across and up, as a rectangle.
@@ -271,7 +276,7 @@ Item {
         text: pane.title
         font.pixelSize: 12
         font.bold: true
-        color: win.activeView === pane.view ? theme.accent : win.muted
+        color: win.activeView === pane.view ? theme.accent : win.viewMuted
     }
     Label {
         visible: pane.turned
