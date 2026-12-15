@@ -22,6 +22,7 @@ class PlanView : public QQuickPaintedItem {
     Q_PROPERTY(QColor accent MEMBER m_accent NOTIFY styleChanged)
     Q_PROPERTY(QColor conflict MEMBER m_conflict NOTIFY styleChanged)
     Q_PROPERTY(bool showPatch MEMBER m_showPatch NOTIFY styleChanged)
+    Q_PROPERTY(bool showHanging MEMBER m_showHanging NOTIFY styleChanged)
     // What the next click places: a preview under the pointer.
     Q_PROPERTY(QString ghostType MEMBER m_ghostType NOTIFY overlayChanged)
     Q_PROPERTY(QPointF ghostAt MEMBER m_ghostAt NOTIFY overlayChanged)
@@ -88,6 +89,7 @@ private:
     QColor m_background = Qt::black, m_foreground = Qt::white, m_muted = Qt::gray, m_accent = QColor(0xFF, 0xD6, 0x0A),
            m_conflict = Qt::red;
     bool m_showPatch = true;
+    bool m_showHanging = false;
     QString m_ghostType;
     QPointF m_ghostAt;
     bool m_pipePreview = false;

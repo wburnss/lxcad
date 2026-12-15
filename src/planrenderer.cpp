@@ -716,6 +716,63 @@ namespace {
 // The hoists over the rig: from above a ring with a cross in it, in an
 // elevation its body over the truss on its chain; by each, what it holds of
 // what it may (in the conflict color past it, muted when slack).
+// Trusses on hoists as they hang still on their chains: moved and turned to
+// balance, their bending made larger to be seen (×1, 2, 5, 10…), over where
+// they are drawn; each chain to its anchor.
+void paintHanging(QPainter &painter, const Plan &plan, const QTransform &t, const PlanStyle &style, const QString &view) {
+    if (!style.showHanging || plan.hoists().isEmpty())
+        return;
+    const auto at = [&](const QVector3D &p) { return t.map(view.isEmpty() ? QPointF(p.x(), p.y()) : Plan::project(view, p)); };
+    const double pxPerMm = std::hypot(t.m11(), t.m12());
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    QFont font = painter.font();
+    font.setPixelSize(int(std::max(8.0, style.labelPx * 0.85)));
+    painter.setFont(font);
+    for (const Plan::StructureLoad &s : plan.structureLoads()) {
+        if (!s.ok || s.hungNodes.isEmpty())
+            continue;
+        double biggest = 0;
+        for (const QVector3D &d : s.bend)
+            biggest = std::max(biggest, double(d.length()));
+        double amplify = 1;
+        for (const double step : {1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0})
+            if (biggest * pxPerMm * step <= 14)
+                amplify = step;
+        const auto node = [&](int k, const QVector3D &fallback) {
+            return k < 0 || k >= s.hungNodes.size() ? fallback : s.hungNodes[k] + s.bend.value(k) * float(amplify);
+        };
+        QColor ink = style.accent;
+        QPen pen(ink, std::max(1.5, style.lineWidth * 2.2), Qt::SolidLine, Qt::RoundCap);
+        pen.setCosmetic(true);
+        // Coloured where it bends hard, the accent elsewhere.
+        QRectF bounds;
+        for (const Plan::LoadSegment &g : s.segments) {
+            const QPointF a = at(node(g.na, g.a)), b = at(node(g.nb, g.b));
+            QPen segment = pen;
+            segment.setColor(g.ratio > 1 ? style.conflict : ink);
+            painter.setPen(segment);
+            painter.drawLine(a, b);
+            bounds = bounds.isNull() ? QRectF(a, b).normalized() : bounds.united(QRectF(a, b).normalized());
+        }
+        // Its chains, from where they hold it to their anchors.
+        QPen chain(ink, 1, Qt::DashLine);
+        chain.setCosmetic(true);
+        painter.setPen(chain);
+        for (const Plan::HoistLoad &h : s.hoists)
+            if (!h.slack && h.node >= 0 && h.node < s.hungNodes.size())
+                painter.drawLine(at(node(h.node, h.at)), at(h.anchor));
+        painter.setPen(ink);
+        QString label = Plan::tr("As it hangs");
+        if (amplify > 1)
+            label += QStringLiteral(" · ") + Plan::tr("bending ×%1").arg(QLocale().toString(qRound(amplify)));
+        if (s.settle >= 1)
+            label += QStringLiteral(" · ") + Plan::tr("moved %1 mm").arg(QLocale().toString(qRound(s.settle)));
+        painter.drawText(QRectF(bounds.left(), bounds.bottom() + 4, 600, font.pixelSize() * 1.6), Qt::AlignLeft | Qt::AlignTop, label);
+    }
+    painter.restore();
+}
+
 void paintHoists(QPainter &painter, const Plan &plan, const QTransform &t, const PlanStyle &style, const QString &view) {
     if (plan.hoists().isEmpty())
         return;
@@ -1117,6 +1174,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QRectF box = note.isNote() ? paintNote(painter, t, note, ink, style) : paintDimension(painter, t, note, ink, style);
         record(note.uuid, note.isNote() ? "note" : "dimension", box);
     }
+    paintHanging(painter, plan, t, style, QString());
     paintHoists(painter, plan, t, style, QString());
     // The audience below the plan: its right, stage left, on the right.
     if (style.showDirections)
@@ -1339,6 +1397,7 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
             else
                 paintShape(painter, t, shape, ink, style);
         }
+    paintHanging(painter, plan, t, style, view);
     paintHoists(painter, plan, t, style, view);
     // Which way is which, in the bottom corners (the heights run up the left edge).
     if (style.showDirections) {

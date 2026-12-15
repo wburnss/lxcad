@@ -128,6 +128,7 @@ Item {
         muted: win.viewMuted
         accent: theme.accent
         conflict: win.danger
+        showHanging: backend.showHanging
         // A box or a drape is drawn across and up, as a rectangle.
         pipeShape: pane.piping ? "line" : win.drawShape === "box" || win.drawShape === "drape" ? "rect" : win.drawShape
         onWidthChanged: fitLater.restart()

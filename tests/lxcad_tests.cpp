@@ -1923,6 +1923,21 @@ private slots:
             up += h.kg * std::cos(qDegreesToRadians(h.angle));
         QVERIFY2(std::abs(up - s.kg) < 0.01 * s.kg, qPrintable(QString("%1 / %2").arg(up).arg(s.kg)));
         QVERIFY(std::abs(s.hoists.first().sideKg - s.hoists.last().sideKg) < 0.01 * s.kg);
+        // Where it hangs still, kept for the views: not where it is drawn.
+        QCOMPARE(s.hungNodes.size(), s.drawnNodes.size());
+        QCOMPARE(s.bend.size(), s.drawnNodes.size());
+        {
+            const QTransform t = PlanRenderer::transform(QRectF(0, 0, 800, 600), QPointF(3000, 0), 60);
+            QImage drawn(800, 600, QImage::Format_ARGB32_Premultiplied), hung(drawn.size(), drawn.format());
+            PlanStyle style;
+            for (QImage *image : {&drawn, &hung}) {
+                image->fill(Qt::white);
+                QPainter painter(image);
+                style.showHanging = image == &hung;
+                PlanRenderer::paint(painter, f.plan, t, QRectF(0, 0, 800, 600), style);
+            }
+            QVERIFY(drawn != hung);
+        }
         // Hung plumb again: as before.
         f.plan.select(f.plan.hoists().first().uuid);
         f.plan.setSelected("plumb", true);

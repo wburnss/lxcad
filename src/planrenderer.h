@@ -31,6 +31,7 @@ struct PlanStyle {
     bool showPatch = true;
     bool showIds = true;
     bool showDirections = false; // upstage, downstage, stage left and right at the edges
+    bool showHanging = false;    // trusses on hoists also as they hang still, bent (larger)
     bool showHeights = false;    // in an elevation: how low and how high each truss reaches, by its name
     bool sheet = false;    // the printed sheet: its labels have offsets of their own, in paper mm
     double dpmm = 1;       // on the sheet: device pixels a millimetre of paper

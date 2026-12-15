@@ -31,6 +31,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool magnet READ magnet WRITE setMagnet NOTIFY magnetChanged)
     // The plot's views black on white, kept from one run to the next.
     Q_PROPERTY(bool paperView READ paperView WRITE setPaperView NOTIFY paperViewChanged)
+    // Trusses on hoists drawn too as they hang still on their chains, their bending made larger.
+    Q_PROPERTY(bool showHanging READ showHanging WRITE setShowHanging NOTIFY showHangingChanged)
 
 public:
     // The backend owns everything it is given.
@@ -50,6 +52,8 @@ public:
     void setMagnet(bool on);
     bool paperView() const { return m_paperView; }
     void setPaperView(bool on);
+    bool showHanging() const { return m_showHanging; }
+    void setShowHanging(bool on);
 
     // Opens a .lxcad, an .mvr, or adds .gdtf files to the library.
     Q_INVOKABLE bool openPath(const QString &path);
@@ -78,6 +82,7 @@ signals:
     void turningChanged();
     void magnetChanged();
     void paperViewChanged();
+    void showHangingChanged();
     void recentFilesChanged();
     // R came back up; a quick press with no turning means a quarter turn.
     void turnReleased();
@@ -103,6 +108,7 @@ private:
     bool m_turning = false;
     bool m_magnet = true;
     bool m_paperView = false;
+    bool m_showHanging = false;
     void writeSetting(const QString &key, bool value);
     FilePicker *m_picker;
     Library *m_library;

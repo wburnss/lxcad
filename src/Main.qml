@@ -240,6 +240,7 @@ ApplicationWindow {
     }
     Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
     Shortcut { sequence: "Shift+P"; enabled: !win.typing; onActivated: backend.paperView = !backend.paperView }
+    Shortcut { sequence: "Shift+H"; enabled: !win.typing; onActivated: backend.showHanging = !backend.showHanging }
     Shortcut { sequence: "4"; enabled: !win.typing; onActivated: win.mode = win.mode === 4 ? 0 : 4 }
     // C goes round the 3D camera's viewpoints: from above, the front, the side, three quarters.
     Shortcut {
@@ -376,6 +377,13 @@ ApplicationWindow {
                                 checkable: true
                                 checked: win.paperView
                                 onTriggered: backend.paperView = !backend.paperView
+                            }
+                            MenuItem {
+                                objectName: "hangingItem"
+                                text: qsTr("Trusses as they hang on their chains")
+                                checkable: true
+                                checked: backend.showHanging
+                                onTriggered: backend.showHanging = !backend.showHanging
                             }
                         }
                     }
@@ -530,6 +538,7 @@ ApplicationWindow {
                                 muted: win.viewMuted
                                 accent: theme.accent
                                 conflict: win.danger
+                                showHanging: backend.showHanging
                                 ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
                                 pipeShape: win.tool === "shape" ? win.drawShape : win.tool === "spread" ? "line" : ""
                                 ghostAt: planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : Qt.point(0, 0)
@@ -2769,6 +2778,7 @@ ApplicationWindow {
                     { keys: "F", action: qsTr("Fit every view of the plot in its window") },
                     { keys: "H", action: qsTr("Hang hoists: a click on a truss") },
                     { keys: "Shift+P", action: qsTr("Paper view: the plot black on white") },
+                    { keys: "Shift+H", action: qsTr("Trusses as they hang on their chains") },
                     { keys: "/", action: qsTr("Search the library") },
                     { keys: "I", action: qsTr("Add .gdtf files") },
                     { keys: "G", action: qsTr("GDTF Share") },

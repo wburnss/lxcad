@@ -60,6 +60,7 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
             const QJsonObject settings = QJsonDocument::fromJson(file.readAll()).object();
             m_magnet = settings.value(QStringLiteral("magnet")).toBool(true);
             m_paperView = settings.value(QStringLiteral("paperView")).toBool(false);
+            m_showHanging = settings.value(QStringLiteral("showHanging")).toBool(false);
         }
     }
     // A plan saved or opened goes to the top of the recent files.
@@ -132,6 +133,14 @@ void Backend::setPaperView(bool on) {
     m_paperView = on;
     writeSetting(QStringLiteral("paperView"), on);
     emit paperViewChanged();
+}
+
+void Backend::setShowHanging(bool on) {
+    if (on == m_showHanging)
+        return;
+    m_showHanging = on;
+    writeSetting(QStringLiteral("showHanging"), on);
+    emit showHangingChanged();
 }
 
 void Backend::writeSetting(const QString &key, bool value) {
