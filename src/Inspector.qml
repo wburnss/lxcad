@@ -745,6 +745,12 @@ Rectangle {
                         onClicked: plan.setSelected("plumb", true)
                     }
                 }
+                CheckBox {
+                    objectName: "hoistClimbing"
+                    text: qsTr("Climbing: its body on the truss")
+                    checked: inspector.info.climbing === true
+                    onToggled: plan.setSelected("climbing", checked)
+                }
                 Label {
                     objectName: "hoistLoad"
                     visible: inspector.info.load !== undefined

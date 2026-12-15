@@ -1900,6 +1900,17 @@ private slots:
         Fixture_ g;
         g.plan.fromJson(f.plan.toJson());
         QVERIFY((g.plan.hoists().first().anchor - first.anchor).length() < 0.5f);
+        // Its body under where it is hung unless it climbs; kept as set.
+        QVERIFY(!first.climbing);
+        f.plan.select(first.uuid);
+        f.plan.setSelected("climbing", true);
+        QCOMPARE(f.plan.selectionInfo().value("climbing").toBool(), true);
+        {
+            Plan again(&f.library);
+            QVERIFY(again.fromJson(f.plan.toJson()));
+            QVERIFY(again.hoists().first().climbing);
+        }
+        f.plan.setSelected("climbing", false);
         // The truss 2 m upstage, its anchors where they were: both chains lean
         // the same way, nothing holds it there, it would swing.
         f.plan.select(a);

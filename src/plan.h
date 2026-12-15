@@ -181,6 +181,9 @@ struct Hoist {
     // Where its chain is hung from (a beam, a point in the roof), mm: it stays
     // there when the truss moves, its chain leaning to reach it.
     QVector3D anchor;
+    // Its body on the truss, climbing its chain; else, as is usual, its body
+    // hangs just under where it is hung, its chain down to the truss.
+    bool climbing = false;
 };
 
 struct Layer {

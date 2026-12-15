@@ -2858,6 +2858,7 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         else if (key == QLatin1String("anchorX")) h.anchor.setX(float(value.toDouble()));
         else if (key == QLatin1String("anchorY")) h.anchor.setY(float(value.toDouble()));
         else if (key == QLatin1String("plumb")) h.anchor = plumbAnchor(h, h.anchor.z());
+        else if (key == QLatin1String("climbing")) h.climbing = value.toBool();
     }
     for (Fixture *f : selectedFixtures()) {
         if (key == QLatin1String("name")) f->name = value.toString();
@@ -4113,6 +4114,7 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("name"), h.name);
         info.insert(QStringLiteral("capacity"), h.capacity);
         info.insert(QStringLiteral("at"), h.at);
+        info.insert(QStringLiteral("climbing"), h.climbing);
         {
             const QVector3D point = hoistPoint(h), off = h.anchor - point;
             info.insert(QStringLiteral("anchorX"), h.anchor.x());
@@ -4611,13 +4613,17 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("tapes"), tapes},
         {QStringLiteral("hoists"), [this] {
              QJsonArray list;
-             for (const Hoist &h : m_hoists)
-                 list.append(QJsonObject{{QStringLiteral("uuid"), h.uuid},
-                                         {QStringLiteral("name"), h.name},
-                                         {QStringLiteral("pipe"), h.pipe},
-                                         {QStringLiteral("at"), h.at},
-                                         {QStringLiteral("capacity"), h.capacity},
-                                         {QStringLiteral("anchor"), QJsonArray{h.anchor.x(), h.anchor.y(), h.anchor.z()}}});
+             for (const Hoist &h : m_hoists) {
+                 QJsonObject o{{QStringLiteral("uuid"), h.uuid},
+                               {QStringLiteral("name"), h.name},
+                               {QStringLiteral("pipe"), h.pipe},
+                               {QStringLiteral("at"), h.at},
+                               {QStringLiteral("capacity"), h.capacity},
+                               {QStringLiteral("anchor"), QJsonArray{h.anchor.x(), h.anchor.y(), h.anchor.z()}}};
+                 if (h.climbing)
+                     o.insert(QStringLiteral("climbing"), true);
+                 list.append(o);
+             }
              return list;
          }()},
     };
@@ -4803,6 +4809,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         h.pipe = o.value(QStringLiteral("pipe")).toString();
         h.at = o.value(QStringLiteral("at")).toDouble();
         h.capacity = o.value(QStringLiteral("capacity")).toDouble(500);
+        h.climbing = o.value(QStringLiteral("climbing")).toBool(false);
         const QJsonArray anchor = o.value(QStringLiteral("anchor")).toArray();
         if (anchor.size() == 3)
             h.anchor = QVector3D(float(anchor[0].toDouble()), float(anchor[1].toDouble()), float(anchor[2].toDouble()));

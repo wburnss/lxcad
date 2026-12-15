@@ -824,16 +824,18 @@ void paintHoists(QPainter &painter, const Plan &plan, const QTransform &t, const
                 painter.setPen(pen);
             }
         } else {
-            // Over the truss's top: its chain up to the body, the body, its chain
-            // on up to where it is hung, leaning there if it is not straight over.
+            // From the truss's top up to where it is hung, leaning there if it is
+            // not straight over: its body just under the anchor, its chain down to
+            // the truss; or, climbing, its body on the truss and its chain on up.
             const QVector3D top = at + QVector3D(0, 0, float(on->halfSection()));
             QVector3D up = h.anchor - top;
             if (up.length() < 900)
                 up = QVector3D(0, 0, 1800);
             const QVector3D dir = up.normalized();
+            const double low = h.climbing ? 350 : up.length() - 750, high = low + 400;
             const QPointF base = t.map(Plan::project(view, top));
-            const QPointF bodyLow = t.map(Plan::project(view, top + dir * 350));
-            const QPointF bodyHigh = t.map(Plan::project(view, top + dir * 750));
+            const QPointF bodyLow = t.map(Plan::project(view, top + dir * float(low)));
+            const QPointF bodyHigh = t.map(Plan::project(view, top + dir * float(high)));
             const QPointF roof = t.map(Plan::project(view, top + up));
             painter.drawLine(base, bodyLow);
             painter.drawLine(bodyHigh, roof);
@@ -849,7 +851,14 @@ void paintHoists(QPainter &painter, const Plan &plan, const QTransform &t, const
             painter.restore();
             // Where it is hung: a short beam.
             painter.drawLine(roof + QPointF(-w, 0), roof + QPointF(w, 0));
-            labelAt = QPointF(std::max(bodyLow.x(), bodyHigh.x()) + w + 3, std::min(bodyLow.y(), bodyHigh.y()));
+            // Its label by its body when it climbs; else on its chain a metre over
+            // the truss, where the truss is seen (its body may be up in the roof).
+            if (h.climbing) {
+                labelAt = QPointF(std::max(bodyLow.x(), bodyHigh.x()) + w + 3, std::min(bodyLow.y(), bodyHigh.y()));
+            } else {
+                const QPointF onChain = t.map(Plan::project(view, top + dir * float(std::min(1000.0, low))));
+                labelAt = QPointF(std::max(base.x(), onChain.x()) + w + 3, onChain.y());
+            }
         }
         painter.setPen(selected ? style.accent : over ? style.conflict : load.slack ? style.muted : style.ink);
         const QString text = !load.known ? h.name
