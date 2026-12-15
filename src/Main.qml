@@ -367,6 +367,14 @@ ApplicationWindow {
                             MenuSeparator {}
                             // Each truss's lowest and highest point by its name, in the front, back and side views.
                             MenuItem {
+                                objectName: "hoistLabelsItem"
+                                readonly property var views: ["top", "front", "side"]
+                                text: qsTr("Hoist names and loads")
+                                checkable: true
+                                checked: plan.revision >= 0 && !plan.sheetLabelShown("top", "hoistsHidden")
+                                onTriggered: { for (const v of views) plan.setSheetLabelShown(v, "hoistsHidden", !checked) }
+                            }
+                            MenuItem {
                                 objectName: "heightsItem"
                                 readonly property var views: ["front", "back", "side", "sideLeft"]
                                 text: qsTr("Truss heights in the elevations")
@@ -2246,11 +2254,15 @@ ApplicationWindow {
                                     { text: qsTr("Fixture IDs"), what: "id" },
                                     { text: qsTr("Patch"), what: "patch" },
                                     { text: qsTr("Stage directions"), what: "directions" },
-                                    { text: qsTr("Truss heights"), what: "heights" }
+                                    { text: qsTr("Truss heights"), what: "heights" },
+                                    { text: qsTr("Hoist names and loads"), what: "hoists" }
                                 ]
                                 CheckBox {
                                     required property var modelData
-                                    readonly property bool shown: plan.revision >= 0 && plan.sheetLabelShown(sheetView.kind, modelData.what)
+                                    // Hoists' kept as hidden, so plans from before show them.
+                                    readonly property bool shown: plan.revision >= 0 && (modelData.what === "hoists"
+                                        ? !plan.sheetLabelShown(sheetView.kind, "hoistsHidden")
+                                        : plan.sheetLabelShown(sheetView.kind, modelData.what))
                                     objectName: "sheetLabel_" + modelData.what
                                     visible: sheetView.drawing && (modelData.what !== "heights" || sheetView.kind !== "top")
                                     text: modelData.text
@@ -2259,7 +2271,8 @@ ApplicationWindow {
                                     focusPolicy: Qt.NoFocus
                                     checked: shown
                                     onToggled: {
-                                        plan.setSheetLabelShown(sheetView.kind, modelData.what, checked)
+                                        if (modelData.what === "hoists") plan.setSheetLabelShown(sheetView.kind, "hoistsHidden", !checked)
+                                        else plan.setSheetLabelShown(sheetView.kind, modelData.what, checked)
                                         checked = Qt.binding(() => shown)
                                     }
                                 }

@@ -830,5 +830,6 @@
   "  its anchor: %1 straight down": "  its anchor: %1 straight down",
   "Anchor →": "Anchor →",
   "  its anchor takes %1 kg down and %2 kg sideways, with its hoist and chain": "  its anchor takes %1 kg down and %2 kg sideways, with its hoist and chain",
-  "%1 kg down, %2 kg sideways toward the truss": "%1 kg down, %2 kg sideways toward the truss"
+  "%1 kg down, %2 kg sideways toward the truss": "%1 kg down, %2 kg sideways toward the truss",
+  "Hoist names and loads": "Hoist names and loads"
 }

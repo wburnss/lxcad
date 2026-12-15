@@ -1963,6 +1963,22 @@ private slots:
             }
             QVERIFY2(std::abs(down - s.kg - extra) < 0.01 * s.kg, qPrintable(QString("%1 %2 %3").arg(down).arg(s.kg).arg(extra)));
         }
+        // Their names and loads shown unless hidden, on the sheet as on the plan.
+        {
+            QVERIFY(!f.plan.sheetLabelShown("front", "hoistsHidden"));
+            QImage shown(800, 566, QImage::Format_ARGB32_Premultiplied), hidden(shown.size(), shown.format());
+            for (QImage *image : {&shown, &hidden}) {
+                f.plan.setSheetLabelShown("front", "hoistsHidden", image == &hidden);
+                image->fill(Qt::white);
+                QPainter painter(image);
+                f.plan.paintSheetPage(painter, QRectF(0, 0, 800, 566), 800 / 420.0, "front", 0);
+            }
+            QVERIFY(shown != hidden);
+            Plan again(&f.library);
+            QVERIFY(again.fromJson(f.plan.toJson()));
+            QVERIFY(again.sheetLabelShown("front", "hoistsHidden"));
+            f.plan.setSheetLabelShown("front", "hoistsHidden", false);
+        }
         // Where it hangs still, kept for the views: not where it is drawn.
         QCOMPARE(s.hungNodes.size(), s.drawnNodes.size());
         QCOMPARE(s.bend.size(), s.drawnNodes.size());

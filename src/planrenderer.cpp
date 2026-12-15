@@ -860,6 +860,8 @@ void paintHoists(QPainter &painter, const Plan &plan, const QTransform &t, const
                 labelAt = QPointF(std::max(base.x(), onChain.x()) + w + 3, onChain.y());
             }
         }
+        if (!style.showHoistLabels && !selected)
+            continue;
         painter.setPen(selected ? style.accent : over ? style.conflict : load.slack ? style.muted : style.ink);
         const QString text = !load.known ? h.name
                            : load.slack ? Plan::tr("%1 · slack").arg(h.name)

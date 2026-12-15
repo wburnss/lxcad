@@ -120,6 +120,10 @@ PlanStyle PlanView::style() const {
     style.showHanging = m_showHanging && !shownFlat();
     style.showDirections = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("directions"));
     style.showHeights = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("heights"));
+    // As on the sheet's view of that side: the back as the front, either side as the side.
+    const QString sheet = m_view == QLatin1String("back") ? QStringLiteral("front")
+                          : m_view == QLatin1String("sideLeft") ? QStringLiteral("side") : m_view;
+    style.showHoistLabels = !(m_plan && m_plan->sheetLabelShown(sheet, QStringLiteral("hoistsHidden")));
     return style;
 }
 

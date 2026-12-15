@@ -103,6 +103,8 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     style.showPatch = sheetLabelShown(view, QStringLiteral("patch"));
     style.showDirections = sheetLabelShown(view, QStringLiteral("directions"));
     style.showHeights = sheetLabelShown(view, QStringLiteral("heights"));
+    // Hidden by choice: kept as such, so plans from before show them.
+    style.showHoistLabels = !sheetLabelShown(view, QStringLiteral("hoistsHidden"));
     if (view == QLatin1String("top"))
         PlanRenderer::paint(painter, *this, t, drawing, style);
     else {

@@ -32,7 +32,8 @@ struct PlanStyle {
     bool showIds = true;
     bool showDirections = false; // upstage, downstage, stage left and right at the edges
     bool showHanging = false;    // trusses on hoists also as they hang still, bent (larger)
-    bool showHeights = false;    // in an elevation: how low and how high each truss reaches, by its name
+    bool showHeights = false;
+    bool showHoistLabels = true; // each hoist's name and load by it (a selected one's always)    // in an elevation: how low and how high each truss reaches, by its name
     bool sheet = false;    // the printed sheet: its labels have offsets of their own, in paper mm
     double dpmm = 1;       // on the sheet: device pixels a millimetre of paper
     // As Capture prints: symbols filled with their full color, black outlined,
