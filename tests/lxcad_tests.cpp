@@ -1902,9 +1902,27 @@ private slots:
         QVERIFY((g.plan.hoists().first().anchor - first.anchor).length() < 0.5f);
         // Its body under where it is hung unless it climbs; kept as set.
         QVERIFY(!first.climbing);
+        QCOMPARE(first.weight, Hoist::estimatedWeight(500));
+        {
+            // Hung, its anchor takes what it holds, its chain and itself; the truss none of it.
+            const Plan::StructureLoad &s = f.plan.structureLoads().first();
+            const Plan::HoistLoad &h = s.hoists.first();
+            QVERIFY(h.chainKg > 0);
+            QVERIFY(std::abs(h.anchorKg - (h.kg + h.chainKg + first.weight)) < 0.01);
+            QCOMPARE(s.hoistKg, 0.0);
+        }
+        const double hungKg = f.plan.structureLoads().first().kg;
         f.plan.select(first.uuid);
         f.plan.setSelected("climbing", true);
         QCOMPARE(f.plan.selectionInfo().value("climbing").toBool(), true);
+        {
+            // Climbing, its body weighs on the truss, and its anchor takes it through its chain.
+            const Plan::StructureLoad &s = f.plan.structureLoads().first();
+            const Plan::HoistLoad &h = s.hoists.first();
+            QVERIFY(std::abs(s.kg - hungKg - first.weight) < 0.1);
+            QCOMPARE(s.climbing, 1);
+            QVERIFY(std::abs(h.anchorKg - (h.kg + h.chainKg)) < 0.01);
+        }
         {
             Plan again(&f.library);
             QVERIFY(again.fromJson(f.plan.toJson()));

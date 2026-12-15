@@ -681,6 +681,15 @@ Rectangle {
                         onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n > 0) plan.setSelected("capacity", n) }
                     }
                     InspectorField {
+                        objectName: "hoistWeight"
+                        Layout.fillWidth: true
+                        label: qsTr("Own weight")
+                        suffix: "kg"
+                        numeric: true
+                        value: inspector.info.weight === undefined ? "" : Number(inspector.info.weight).toLocaleString(Qt.locale(), 'f', 0)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n >= 0) plan.setSelected("weight", n) }
+                    }
+                    InspectorField {
                         objectName: "hoistAt"
                         Layout.fillWidth: true
                         visible: inspector.info.hoistCorner !== true
@@ -763,6 +772,16 @@ Rectangle {
                         : inspector.info.load > inspector.info.capacity
                         ? qsTr("Holds %1 kg: over its limit").arg(Math.round(inspector.info.load || 0))
                         : qsTr("Holds %1 kg").arg(Math.round(inspector.info.load || 0))
+                }
+                Label {
+                    objectName: "hoistAnchorLoad"
+                    visible: inspector.info.anchorKg !== undefined
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 13
+                    text: inspector.info.climbing === true
+                        ? qsTr("Its anchor takes %1 kg: what it holds and its chain; its body is on the truss").arg(Math.round(inspector.info.anchorKg || 0))
+                        : qsTr("Its anchor takes %1 kg: what it holds, its chain and itself").arg(Math.round(inspector.info.anchorKg || 0))
                 }
                 LoadSummary { load: inspector.info.structureLoad || ({}) }
             }

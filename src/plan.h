@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <algorithm>
 #include <memory>
 #include <QLineF>
 #include <QHash>
@@ -184,6 +185,12 @@ struct Hoist {
     // Its body on the truss, climbing its chain; else, as is usual, its body
     // hangs just under where it is hung, its chain down to the truss.
     bool climbing = false;
+    // Its own weight, kg, chain bag included; estimated from its limit unless set.
+    double weight = 0;
+    // A chain hoist's weight and its chain's a metre, kg, as makers' are near:
+    // some 30 kg and 0.55 kg/m for 500 kg, 53 kg and 1.1 kg/m for 1 t.
+    static double estimatedWeight(double capacity) { return std::clamp(8 + 0.045 * capacity, 12.0, 150.0); }
+    static double chainKgPerMeter(double capacity) { return std::clamp(0.0011 * capacity, 0.3, 4.0); }
 };
 
 struct Layer {
@@ -422,6 +429,9 @@ public:
         QVector3D at;       // where it holds the frame, mm
         double angle = 0;   // its chain off plumb, degrees
         double sideKg = 0;  // its pull sideways, kg (the chain's along it in kg)
+        double chainKg = 0;  // its chain's own weight, up to its anchor
+        // What its anchor takes: R, its chain, and its body unless it climbs.
+        double anchorKg = 0;
         int node = -1;      // its node in the frame worked out
         QVector3D anchor;   // where its chain is hung from, mm
         double chain = 0;   // its chain's length, hanging still, mm
@@ -460,6 +470,8 @@ public:
         QString truss;        // the series its largest moment is in
         // What makes up its weight, kg.
         double trussKg = 0, cornerKg = 0, couplingKg = 0, fixtureKg = 0;
+        double hoistKg = 0; // climbing hoists' own weight, on the truss
+        int climbing = 0;
         int fixtures = 0, unweighed = 0; // fixtures with a weight; without one
         double allowMoment = 0, allowShear = 0; // the governing series', kN·m, kN
         QVector3D momentAt;   // where its largest moment is

@@ -193,6 +193,7 @@ QString Plan::addHoist(double x, double y, double tolerance) {
     h.uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
     h.pipe = best->uuid;
     h.at = best->isCorner() ? 0 : std::round(bestT * best->trueLength());
+    h.weight = Hoist::estimatedWeight(h.capacity);
     int n = 1;
     QStringList names;
     for (const Hoist &other : m_hoists)
@@ -354,7 +355,14 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
         for (const Hoist *h : std::as_const(hoists))
             for (Member &m : members)
                 if (m.pipe->uuid == h->pipe) {
-                    m.hoists.append({m.pipe->isCorner() ? 0 : std::clamp(h->at, 0.0, m.length()), h->uuid});
+                    const double along = m.pipe->isCorner() ? 0 : std::clamp(h->at, 0.0, m.length());
+                    m.hoists.append({along, h->uuid});
+                    // Climbing, its body hangs on the truss where its hook is.
+                    if (h->climbing && h->weight > 0) {
+                        m.loads.append({along, h->weight * g});
+                        load.hoistKg += h->weight;
+                        ++load.climbing;
+                    }
                     break;
                 }
         // Where an end meets another member along it (a run butted onto
@@ -560,6 +568,10 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
             for (auto k = hoistsAt.cbegin(); k != hoistsAt.cend(); ++k)
                 if (k.value().contains(h->uuid))
                     hl.at = nodes[k.key()].at;
+            if (r.ok) {
+                hl.chainKg = hl.chain / 1000 * Hoist::chainKgPerMeter(h->capacity);
+                hl.anchorKg = (hl.slack ? 0 : hl.kg) + hl.chainKg + (h->climbing ? 0 : h->weight);
+            }
             load.hoists.append(hl);
         }
         if (r.ok) {

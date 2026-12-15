@@ -2847,7 +2847,12 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         if (!m_selection.contains(h.uuid))
             continue;
         if (key == QLatin1String("name")) h.name = value.toString();
-        else if (key == QLatin1String("capacity") && value.toDouble() > 0) h.capacity = value.toDouble();
+        else if (key == QLatin1String("capacity") && value.toDouble() > 0) {
+            // Its weight still the estimate: the new limit's.
+            if (std::abs(h.weight - Hoist::estimatedWeight(h.capacity)) < 0.01)
+                h.weight = Hoist::estimatedWeight(value.toDouble());
+            h.capacity = value.toDouble();
+        }
         else if (key == QLatin1String("at")) {
             const Pipe *on = pipe(h.pipe);
             h.at = std::clamp(value.toDouble(), 0.0, on ? on->trueLength() : 0.0);
@@ -2859,6 +2864,7 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         else if (key == QLatin1String("anchorY")) h.anchor.setY(float(value.toDouble()));
         else if (key == QLatin1String("plumb")) h.anchor = plumbAnchor(h, h.anchor.z());
         else if (key == QLatin1String("climbing")) h.climbing = value.toBool();
+        else if (key == QLatin1String("weight") && value.toDouble() >= 0) h.weight = value.toDouble();
     }
     for (Fixture *f : selectedFixtures()) {
         if (key == QLatin1String("name")) f->name = value.toString();
@@ -4115,6 +4121,7 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("capacity"), h.capacity);
         info.insert(QStringLiteral("at"), h.at);
         info.insert(QStringLiteral("climbing"), h.climbing);
+        info.insert(QStringLiteral("weight"), h.weight);
         {
             const QVector3D point = hoistPoint(h), off = h.anchor - point;
             info.insert(QStringLiteral("anchorX"), h.anchor.x());
@@ -4137,6 +4144,7 @@ void Plan::updateSelectionInfo() {
                         info.insert(QStringLiteral("load"), l.kg);
                         info.insert(QStringLiteral("slack"), l.slack);
                         info.insert(QStringLiteral("sideKg"), l.sideKg);
+                        info.insert(QStringLiteral("anchorKg"), l.anchorKg);
                     }
                 }
         for (const QVariant &v : loadsInfo()) {
@@ -4619,6 +4627,7 @@ QJsonObject Plan::toJson() const {
                                {QStringLiteral("pipe"), h.pipe},
                                {QStringLiteral("at"), h.at},
                                {QStringLiteral("capacity"), h.capacity},
+                               {QStringLiteral("weight"), h.weight},
                                {QStringLiteral("anchor"), QJsonArray{h.anchor.x(), h.anchor.y(), h.anchor.z()}}};
                  if (h.climbing)
                      o.insert(QStringLiteral("climbing"), true);
@@ -4810,6 +4819,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         h.at = o.value(QStringLiteral("at")).toDouble();
         h.capacity = o.value(QStringLiteral("capacity")).toDouble(500);
         h.climbing = o.value(QStringLiteral("climbing")).toBool(false);
+        h.weight = o.value(QStringLiteral("weight")).toDouble(Hoist::estimatedWeight(h.capacity));
         const QJsonArray anchor = o.value(QStringLiteral("anchor")).toArray();
         if (anchor.size() == 3)
             h.anchor = QVector3D(float(anchor[0].toDouble()), float(anchor[1].toDouble()), float(anchor[2].toDouble()));
