@@ -43,7 +43,7 @@ ApplicationWindow {
     // audience's right) or "sideLeft"; all four views at once are mode 4.
     property string plotView: "top"
     // The plot's views as on paper: black ink on white, whatever the theme.
-    property bool paperView: false
+    readonly property bool paperView: backend.paperView
     readonly property color viewBackground: paperView ? "white" : theme.background
     readonly property color viewInk: paperView ? "black" : theme.foreground
     readonly property color viewMuted: paperView ? "#808080" : win.muted
@@ -237,7 +237,7 @@ ApplicationWindow {
         onActivated: win.fitViews()
     }
     Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
-    Shortcut { sequence: "Shift+P"; enabled: !win.typing; onActivated: win.paperView = !win.paperView }
+    Shortcut { sequence: "Shift+P"; enabled: !win.typing; onActivated: backend.paperView = !backend.paperView }
     Shortcut { sequence: "4"; enabled: !win.typing; onActivated: win.mode = win.mode === 4 ? 0 : 4 }
     // C goes round the 3D camera's viewpoints: from above, the front, the side, three quarters.
     Shortcut {
@@ -359,12 +359,21 @@ ApplicationWindow {
                                 onTriggered: win.mode = 4
                             }
                             MenuSeparator {}
+                            // Each truss's lowest and highest point by its name, in the front, back and side views.
+                            MenuItem {
+                                objectName: "heightsItem"
+                                readonly property var views: ["front", "back", "side", "sideLeft"]
+                                text: qsTr("Truss heights in the elevations")
+                                checkable: true
+                                checked: plan.revision >= 0 && plan.sheetLabelShown("front", "heights")
+                                onTriggered: { for (const v of views) plan.setSheetLabelShown(v, "heights", checked) }
+                            }
                             MenuItem {
                                 objectName: "paperViewItem"
                                 text: qsTr("Paper view: black on white")
                                 checkable: true
                                 checked: win.paperView
-                                onTriggered: win.paperView = !win.paperView
+                                onTriggered: backend.paperView = !backend.paperView
                             }
                         }
                     }
@@ -1310,7 +1319,8 @@ ApplicationWindow {
                                 onLoaded: {
                                     item.showBeams = false
                                     item.topReserve = 22
-                                    item.sketch = Qt.binding(() => win.sketch3d)
+                                    // Among the paper views, the 3D one on paper too.
+                                    item.sketch = Qt.binding(() => win.sketch3d || win.paperView)
                                     item.sketchStrength = Qt.binding(() => win.sketchStrength)
                                 }
                             }
@@ -1322,7 +1332,7 @@ ApplicationWindow {
                                 text: qsTr("3D")
                                 font.pixelSize: 12
                                 font.bold: true
-                                color: win.activeView === "3d" ? theme.accent : win.overMuted
+                                color: win.activeView === "3d" ? theme.accent : win.paperView ? win.viewMuted : win.overMuted
                             }
                         }
                         Rectangle { visible: planPage.quad; x: topPane.width; width: 1; height: planPage.height; color: win.line }
@@ -2144,13 +2154,14 @@ ApplicationWindow {
                                 model: [
                                     { text: qsTr("Fixture IDs"), what: "id" },
                                     { text: qsTr("Patch"), what: "patch" },
-                                    { text: qsTr("Stage directions"), what: "directions" }
+                                    { text: qsTr("Stage directions"), what: "directions" },
+                                    { text: qsTr("Truss heights"), what: "heights" }
                                 ]
                                 CheckBox {
                                     required property var modelData
                                     readonly property bool shown: plan.revision >= 0 && plan.sheetLabelShown(sheetView.kind, modelData.what)
                                     objectName: "sheetLabel_" + modelData.what
-                                    visible: sheetView.drawing
+                                    visible: sheetView.drawing && (modelData.what !== "heights" || sheetView.kind !== "top")
                                     text: modelData.text
                                     height: 36
                                     font.pixelSize: 12

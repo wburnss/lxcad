@@ -714,5 +714,10 @@
   "From the stage (%1 m): bottom %2 m · top %3 m": "Depuis la scène (%1 m) : bas %2 m · haut %3 m",
   "Paper view: black on white": "Vue papier : noir sur blanc",
   "Fit every view of the plot in its window": "Cadrer chaque vue du plot dans sa fenêtre",
-  "Paper view: the plot black on white": "Vue papier : le plot en noir sur blanc"
+  "Paper view: the plot black on white": "Vue papier : le plot en noir sur blanc",
+  "Z trim above the stage (%1 m)": "Z hauteur depuis la scène (%1 m)",
+  "Truss heights": "Hauteurs des poutres",
+  "Truss heights in the elevations": "Hauteurs des poutres dans les élévations",
+  "↓%1 ↑%2 m": "↓%1 ↑%2 m",
+  "↓%1 ↑%2 m from the stage": "↓%1 ↑%2 m depuis la scène"
 }

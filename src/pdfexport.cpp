@@ -1,5 +1,6 @@
 // The plan as an A3 or A4 PDF at a standard scale, with a title block and a legend.
 
+#include <QRegularExpression>
 #include <QDate>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -101,6 +102,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     style.showIds = sheetLabelShown(view, QStringLiteral("id"));
     style.showPatch = sheetLabelShown(view, QStringLiteral("patch"));
     style.showDirections = sheetLabelShown(view, QStringLiteral("directions"));
+    style.showHeights = sheetLabelShown(view, QStringLiteral("heights"));
     if (view == QLatin1String("top"))
         PlanRenderer::paint(painter, *this, t, drawing, style);
     else {
@@ -493,7 +495,7 @@ QList<QList<Plan::PositionLine>> Plan::positionBlocks() const {
         const bool fixturesUnknown = std::any_of(p.fixtures.cbegin(), p.fixtures.cend(), [](const PositionItem &i) { return i.each < 0; });
         const bool structureUnknown = std::any_of(p.structure.cbegin(), p.structure.cend(), [](const PositionItem &i) { return i.each < 0; });
         lines.append({PositionLine::Heading,
-                      {p.trim.isEmpty() ? p.name : p.name + QStringLiteral("  ·  ") + p.trim, QString(), QString(),
+                      {QStringList{p.name, p.trim, p.reach}.filter(QRegularExpression(QStringLiteral("\\S"))).join(QStringLiteral("  ·  ")), QString(), QString(),
                        p.fixtures.isEmpty() ? QString() : total(p.fixtureWeight, fixturesUnknown),
                        p.structure.isEmpty() ? QString() : total(p.structureWeight, structureUnknown),
                        total(p.fixtureWeight + p.structureWeight, p.unknown)}});

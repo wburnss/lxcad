@@ -679,5 +679,10 @@
   "From the stage (%1 m): bottom %2 m · top %3 m": "From the stage (%1 m): bottom %2 m · top %3 m",
   "Paper view: black on white": "Paper view: black on white",
   "Fit every view of the plot in its window": "Fit every view of the plot in its window",
-  "Paper view: the plot black on white": "Paper view: the plot black on white"
+  "Paper view: the plot black on white": "Paper view: the plot black on white",
+  "Z trim above the stage (%1 m)": "Z trim above the stage (%1 m)",
+  "Truss heights": "Truss heights",
+  "Truss heights in the elevations": "Truss heights in the elevations",
+  "↓%1 ↑%2 m": "↓%1 ↑%2 m",
+  "↓%1 ↑%2 m from the stage": "↓%1 ↑%2 m from the stage"
 }

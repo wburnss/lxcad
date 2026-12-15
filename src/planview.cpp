@@ -109,6 +109,7 @@ PlanStyle PlanView::style() const {
     style.labelPx = std::clamp(m_pxPerMeter * 0.22, 10.0, 15.0);
     style.showPatch = m_showPatch;
     style.showDirections = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("directions"));
+    style.showHeights = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("heights"));
     return style;
 }
 

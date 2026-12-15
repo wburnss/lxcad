@@ -136,6 +136,7 @@ QList<Plan::Position> Plan::positions() const {
     };
 
     QHash<QString, QList<const Pipe *>> trussAt; // a position's truss, for its joints
+    QHash<QString, QList<const Pipe *>> pipesAt; // all its pipes, for how low and high it reaches
     for (const Pipe &p : m_pipes) {
         if (!isVisible(p))
             continue;
@@ -143,6 +144,7 @@ QList<Plan::Position> Plan::positions() const {
         if (!p.truss.isEmpty())
             trussAt[at.name].append(&p);
         if (!at.floor && !p.isStand()) {
+            pipesAt[at.name].append(&p);
             Span &s = spans[at.name];
             s.lo = std::min({s.lo, p.height, p.height + p.rise});
             s.hi = std::max({s.hi, p.height, p.height + p.rise});
@@ -198,6 +200,14 @@ QList<Plan::Position> Plan::positions() const {
         if (spans.contains(p.name)) {
             const Span s = spans.value(p.name);
             p.trim = std::abs(s.hi - s.lo) < 5 ? metres(s.lo) : metres(s.lo) + QStringLiteral(" → ") + metres(s.hi);
+            // Its outside, lowest and highest, from the stage when there is one.
+            const QList<const Pipe *> pipes = pipesAt.value(p.name);
+            double lo = 0, hi = 0;
+            if (reachOf(pipes, &lo, &hi)) {
+                const double stage = stageTopFor(pipes);
+                const QString low = QLocale().toString((lo - stage) / 1000, 'f', 2), high = QLocale().toString((hi - stage) / 1000, 'f', 2);
+                p.reach = (stage > 0 ? tr("↓%1 ↑%2 m from the stage").arg(low, high) : tr("↓%1 ↑%2 m").arg(low, high));
+            }
         }
         for (const PositionItem &i : std::as_const(p.fixtures)) {
             p.fixtureWeight += std::max(0.0, i.each) * i.count;

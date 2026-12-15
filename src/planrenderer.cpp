@@ -23,6 +23,13 @@ QTransform transform(const QRectF &viewport, const QPointF &center, double pxPer
     return t;
 }
 
+// A pipe's name in an elevation, with how low and how high its truss reaches when asked.
+static QString labelWithHeights(const ElevationItem &item, const PlanStyle &style) {
+    if (!style.showHeights || item.heights.isEmpty())
+        return item.label;
+    return item.label.isEmpty() ? item.heights : item.label + QStringLiteral("   ") + item.heights;
+}
+
 void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, double pxPerMeter,
                  double rotation, const QColor &fill, const QColor &ink, double lineWidth) {
     painter.save();
@@ -1108,7 +1115,7 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                 bold.setJoinStyle(Qt::RoundJoin);
                 painter.setPen(bold);
                 painter.setBrush(Qt::NoBrush);
-                painter.drawPath(item.shapes.size() > 1 ? all.simplified() : all);
+                painter.drawPath(!item.outline.isEmpty() ? t.map(item.outline) : item.shapes.size() > 1 ? all.simplified() : all);
             }
             // On the sheet, its patch under it when asked for.
             if (style.sheet && style.showPatch && !item.patch.isEmpty()) {
@@ -1147,17 +1154,18 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         }
         if (rig) {
             // Drawn already: only its name over it.
-            if (!item.label.isEmpty()) {
+            if (!item.label.isEmpty() || (style.showHeights && !item.heights.isEmpty())) {
                 const QRectF b = t.mapRect(item.bounds());
                 QFont nameFont = font;
                 nameFont.setPixelSize(std::max(1, int(std::round(font.pixelSize() * item.idSize))));
                 painter.setFont(nameFont);
-                const double w = QFontMetricsF(nameFont).horizontalAdvance(item.label) + 4, h = nameFont.pixelSize() * 1.6;
+                const QString text = labelWithHeights(item, style);
+                const double w = QFontMetricsF(nameFont).horizontalAdvance(text) + 4, h = nameFont.pixelSize() * 1.6;
                 const QRectF box = QRectF(b.left(), b.top() - style.labelPx * 1.8, w, h).translated(shift(item.idOffset));
                 if (!item.idOffset.isNull())
                     leader(b, box);
                 painter.setPen(style.ink);
-                painter.drawText(box, Qt::AlignLeft | Qt::AlignBottom, item.label);
+                painter.drawText(box, Qt::AlignLeft | Qt::AlignBottom, text);
                 painter.setFont(font);
                 record(item.uuid, "name", box);
             }
@@ -1175,11 +1183,11 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                 painter.setPen(QPen(style.background, w, Qt::SolidLine, cap));
                 painter.drawLine(l);
             }
-            if (!item.label.isEmpty()) {
+            if (const QString text = labelWithHeights(item, style); !text.isEmpty()) {
                 const QRectF b = t.mapRect(item.bounds());
                 painter.setPen(style.ink);
-                painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 200.0), style.labelPx * 1.6),
-                                 Qt::AlignLeft | Qt::AlignBottom, item.label);
+                painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 400.0), style.labelPx * 1.6),
+                                 Qt::AlignLeft | Qt::AlignBottom, text);
             }
             continue;
         }
@@ -1201,11 +1209,11 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         painter.setPen(QPen(ink, lw * 0.7));
         for (const QLineF &l : item.lines)
             painter.drawLine(t.map(l));
-        if (!item.label.isEmpty()) {
+        if (const QString text = labelWithHeights(item, style); !text.isEmpty()) {
             const QRectF b = t.mapRect(item.bounds());
             painter.setPen(style.ink);
-            painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 200.0), style.labelPx * 1.6),
-                             Qt::AlignLeft | Qt::AlignBottom, item.label);
+            painter.drawText(QRectF(b.left(), b.top() - style.labelPx * 1.8, std::max(b.width(), 400.0), style.labelPx * 1.6),
+                             Qt::AlignLeft | Qt::AlignBottom, text);
         }
     }
     // What was drawn in this view: its shapes, then its notes and dimensions over everything.

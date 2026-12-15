@@ -29,6 +29,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool turning READ turning NOTIFY turningChanged)
     // Whether what is drawn or moved holds on the points of what is near, remembered between runs.
     Q_PROPERTY(bool magnet READ magnet WRITE setMagnet NOTIFY magnetChanged)
+    // The plot's views black on white, kept from one run to the next.
+    Q_PROPERTY(bool paperView READ paperView WRITE setPaperView NOTIFY paperViewChanged)
 
 public:
     // The backend owns everything it is given.
@@ -46,6 +48,8 @@ public:
     bool turning() const { return m_turning; }
     bool magnet() const { return m_magnet; }
     void setMagnet(bool on);
+    bool paperView() const { return m_paperView; }
+    void setPaperView(bool on);
 
     // Opens a .lxcad, an .mvr, or adds .gdtf files to the library.
     Q_INVOKABLE bool openPath(const QString &path);
@@ -73,6 +77,7 @@ signals:
     void saved(const QString &then);
     void turningChanged();
     void magnetChanged();
+    void paperViewChanged();
     void recentFilesChanged();
     // R came back up; a quick press with no turning means a quarter turn.
     void turnReleased();
@@ -97,6 +102,8 @@ private:
 
     bool m_turning = false;
     bool m_magnet = true;
+    bool m_paperView = false;
+    void writeSetting(const QString &key, bool value);
     FilePicker *m_picker;
     Library *m_library;
     LibraryFilter *m_filter;

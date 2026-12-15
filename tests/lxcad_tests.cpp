@@ -1699,6 +1699,14 @@ private slots:
         f.plan.select(f.plan.pipes().first().uuid);
         QCOMPARE(f.plan.selectionInfo().value("stageTop").toInt(), 1000);
         QCOMPARE(f.plan.selectionInfo().value("low").toInt(), 6000); // from the floor still
+        QCOMPARE(f.plan.selectionInfo().value("height").toInt(), 6000);
+        // In the front view, by its name: from the stage, 1 m under it.
+        {
+            const QList<ElevationItem> items = f.plan.elevation("front");
+            const auto head = std::find_if(items.cbegin(), items.cend(), [](const ElevationItem &i) { return !i.heights.isEmpty(); });
+            QVERIFY(head != items.cend());
+            QVERIFY2(head->heights.contains(QLocale().toString(5.0, 'f', 2)), qPrintable(head->heights));
+        }
         // Sloped 20° from the front: it reaches lower and higher.
         f.plan.setAxisAngle(20, "front");
         QVERIFY(f.plan.selectionInfo().value("high").toInt() - f.plan.selectionInfo().value("low").toInt()
@@ -2779,6 +2787,7 @@ private slots:
         QCOMPARE(names, QStringList({byUuid(c).name, byUuid(p1).name, "SR", "US", "Floor"}));
         const Plan::Position us = all[3];
         QCOMPARE(us.trim, QString("+7.00 m"));
+        QVERIFY2(us.reach.contains(QLocale().toString(7.0, 'f', 2)), qPrintable(us.reach));
         QCOMPARE(us.fixtures.size(), 1);
         QCOMPARE(us.fixtures.first().count, 2);
         QCOMPARE(us.fixtureWeight, 25.0);

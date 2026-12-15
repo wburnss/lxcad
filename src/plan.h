@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QImage>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QQuaternion>
 #include <QVector3D>
@@ -221,6 +222,7 @@ struct ElevationItem {
     QString uuid;
     QString kind;            // "fixture", "pipe", "box", "drape"
     QList<QPolygonF> shapes; // its outline, a polygon a part
+    QPainterPath outline;    // a fixture's: round all its parts together
     QList<QLineF> lines;     // details inside it: a truss's chords and lacing
     // A truss's tubes as the view shows them, its true widths, drawn as the
     // top view draws them: each one, nearest last, in an outline.
@@ -230,6 +232,7 @@ struct ElevationItem {
     double beamSpread = 0;   // the beam's half width at its far end
     double depth = 0;        // farther from the viewer is larger
     QString label;           // a fixture's ID, a pipe's name
+    QString heights;         // a structure's head: how low and how high it reaches, as text
     QString patch;           // a fixture's "universe.address", or empty
     double idSize = 1, patchSize = 1; // on the sheet: its labels' sizes, as the plan's (a pipe's name: idSize)
     QPointF idOffset, patchOffset; // on the sheet: a fixture's labels moved, paper mm, +y up (a pipe's name: idOffset)
@@ -419,7 +422,7 @@ public:
     // polygon a part, the farthest first; with its beam from the lens out, and
     // the beam's half width at its end, when the type has one.
     QList<QPolygonF> fixtureOutline(const Fixture &f, const QString &view, QLineF *beam = nullptr,
-                                    double *beamSpread = nullptr) const;
+                                    double *beamSpread = nullptr, QPainterPath *outline = nullptr) const;
     // Tipped off the vertical (tilted, rolled, or on a truss turned so): the
     // plan then draws it as it is seen from above, not by its flat symbol.
     static bool isTipped(const Fixture &f);
@@ -677,6 +680,7 @@ public:
     struct Position {
         QString name;
         QString trim; // its height, or the heights it spans; empty on the floor
+        QString reach; // its outside's lowest and highest points, from the stage when there is one
         bool floor = false;
         QList<PositionItem> fixtures, structure;
         double fixtureWeight = 0, structureWeight = 0;
@@ -801,6 +805,12 @@ public:
     // How high the floor is at `p`: the top of the highest stage box over
     // it, else 0.
     double floorAt(const QPointF &p) const;
+    // What heights of these pipes are measured from: the stage under them,
+    // else the highest one; 0 (the floor) without a stage.
+    double stageTopFor(const QList<const Pipe *> &pipes) const;
+    // How low and how high they reach, their outside (stands left out);
+    // false when nothing does.
+    bool reachOf(const QList<const Pipe *> &pipes, double *low, double *high) const;
     // The stand whose base `p` is on, if any.
     const Pipe *standAt(const QPointF &p, double tolerance) const;
 
@@ -838,7 +848,11 @@ private:
     QString m_axisPipe;           // the one picked for it
     // Fixtures' outlines in a view from their 3D models, by type, view and
     // orientation: each part's polygons about the fixture (mm) and its depth.
-    mutable QHash<QString, QList<QPair<double, QList<QPolygonF>>>> m_modelOutlines;
+    struct ModelOutline {
+        QList<QPair<double, QList<QPolygonF>>> parts;
+        QPainterPath outline; // round all of them, traced once
+    };
+    mutable QHash<QString, ModelOutline> m_modelOutlines;
     void updateRows();
     Fixture *fixture(const QString &uuid);
     Pipe *pipeMut(const QString &uuid);

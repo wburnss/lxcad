@@ -510,6 +510,7 @@ Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(libra
         auto forget = [this] {
             m_sketchCache.clear();
             m_sketchScenes.clear();
+            m_modelOutlines.clear();
         };
         connect(m_library, &QAbstractItemModel::modelReset, this, forget);
         connect(m_library, &Library::countChanged, this, forget);
@@ -521,6 +522,7 @@ Plan::Plan(Library *library, QObject *parent) : QObject(parent), m_library(libra
     // A type arriving in the library changes footprints and the patch's conflicts.
     if (m_library)
         connect(m_library, &Library::typeAdded, this, [this] {
+            m_modelOutlines.clear();
             updateRows();
             updateSelectionInfo();
             ++m_revision;
@@ -1856,6 +1858,35 @@ void Plan::selectLayer(const QString &uuid) {
 }
 
 // ---------------------------------------------------------------- undo
+
+bool Plan::reachOf(const QList<const Pipe *> &pipes, double *low, double *high) const {
+    double lo = 1e18, hi = -1e18;
+    for (const Pipe *p : pipes)
+        for (const QPolygonF &poly : p->isStand() ? QList<QPolygonF>() : pipeOutline(*p, QStringLiteral("front")))
+            for (const QPointF &pt : poly) {
+                lo = std::min(lo, pt.y());
+                hi = std::max(hi, pt.y());
+            }
+    if (hi < lo)
+        return false;
+    *low = lo;
+    *high = hi;
+    return true;
+}
+
+double Plan::stageTopFor(const QList<const Pipe *> &pipes) const {
+    // The stage under them, else the highest one: a truss over the house is
+    // still measured from the stage.
+    double stage = 0;
+    for (const Pipe *p : pipes)
+        if (!p->isStand())
+            stage = std::max(stage, floorAt(p->center()));
+    if (stage <= 0)
+        for (const Tape &t : m_tapes)
+            if (t.stage && t.isBox() && isVisible(t))
+                stage = std::max(stage, t.base + t.tall);
+    return stage;
+}
 
 double Plan::floorAt(const QPointF &p) const {
     double top = 0;
@@ -4078,27 +4109,11 @@ void Plan::updateSelectionInfo() {
     // How low and how high they reach, their outside (a truss's chords, its
     // slope and roll included), as the front view shows them.
     if (!pipes.isEmpty()) {
-        double lo = 1e18, hi = -1e18;
-        for (const Pipe *p : std::as_const(pipes))
-            for (const QPolygonF &poly : p->isStand() ? QList<QPolygonF>() : pipeOutline(*p, QStringLiteral("front")))
-                for (const QPointF &pt : poly) {
-                    lo = std::min(lo, pt.y());
-                    hi = std::max(hi, pt.y());
-                }
-        if (hi >= lo) {
+        double lo = 0, hi = 0;
+        if (reachOf(pipes, &lo, &hi)) {
             info.insert(QStringLiteral("low"), qRound(lo));
             info.insert(QStringLiteral("high"), qRound(hi));
-            // And from the stage: the one under them, else the highest one
-            // (a truss over the house still measured from the stage).
-            double stage = 0;
-            for (const Pipe *p : std::as_const(pipes))
-                if (!p->isStand())
-                    stage = std::max(stage, floorAt(p->center()));
-            if (stage <= 0)
-                for (const Tape &t : m_tapes)
-                    if (t.stage && t.isBox() && isVisible(t))
-                        stage = std::max(stage, t.base + t.tall);
-            if (stage > 0)
+            if (const double stage = stageTopFor(pipes); stage > 0)
                 info.insert(QStringLiteral("stageTop"), qRound(stage));
         }
     }
@@ -4900,6 +4915,18 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.shapes = pipeOutline(p, view, &item.lines, &item.depth, TrussModel::find(p.truss) ? &tubes : nullptr);
         for (const TubeLine &tube : std::as_const(tubes))
             item.tubes.append({tube.line, tube.diameter, tube.height});
+        // Its head: how low and how high the whole structure reaches, from the stage.
+        if (heads.value(p.uuid, -1) == int(&p - m_pipes.data()) && !p.isStand()) {
+            QList<const Pipe *> structure;
+            for (const Pipe &q : m_pipes)
+                if (heads.value(q.uuid, -1) == heads.value(p.uuid, -1) && isVisible(q))
+                    structure.append(&q);
+            double lo = 0, hi = 0;
+            if (reachOf(structure, &lo, &hi)) {
+                const double stage = stageTopFor(structure);
+                item.heights = tr("↓%1 ↑%2 m").arg(QLocale().toString((lo - stage) / 1000, 'f', 2), QLocale().toString((hi - stage) / 1000, 'f', 2));
+            }
+        }
         std::stable_sort(item.tubes.begin(), item.tubes.end(), [](const auto &x, const auto &y) { return x.depth < y.depth; });
         out.append(item);
     }
@@ -4944,7 +4971,7 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.patchSize = f.sheetPatchSize;
         item.patchOffset = f.viewOffsets.value(view + QStringLiteral(":patch"));
         const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
-        item.shapes = fixtureOutline(f, view, &item.beam, &item.beamSpread);
+        item.shapes = fixtureOutline(f, view, &item.beam, &item.beamSpread, &item.outline);
         item.depth = depthOf(origin);
         out.append(item);
     }
@@ -5274,7 +5301,7 @@ bool Plan::isTipped(const Fixture &f) {
     return std::abs(f.orientation().rotatedVector(QVector3D(0, 0, 1)).z()) < 0.999f;
 }
 
-QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLineF *beam, double *beamSpread) const {
+QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLineF *beam, double *beamSpread, QPainterPath *outline) const {
     auto project = [&](const QVector3D &v) { return Plan::project(view, v); };
     const QVector3D toward = viewAxes(view).toward;
     const QQuaternion q = f.orientation();
@@ -5289,7 +5316,7 @@ QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLi
                                 .arg(q.x(), 0, 'f', 4).arg(q.y(), 0, 'f', 4).arg(q.z(), 0, 'f', 4);
         auto it = m_modelOutlines.constFind(key);
         if (it == m_modelOutlines.constEnd()) {
-            QList<QPair<double, QList<QPolygonF>>> traced;
+            ModelOutline traced;
             for (const GdtfPart &part : type->parts) {
                 if (part.size.isNull())
                     continue;
@@ -5313,14 +5340,24 @@ QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLi
                                                               i & 1 ? s.x() : -s.x(), i & 2 ? s.y() : -s.y(), i & 4 ? s.z() : -s.z())) * 1000)));
                     polys.append(convexHull(points));
                 }
-                traced.append({depth, polys});
+                traced.parts.append({depth, polys});
             }
+            QPainterPath all;
+            all.setFillRule(Qt::WindingFill);
+            for (const auto &[depth, polys] : std::as_const(traced.parts))
+                for (const QPolygonF &poly : polys) {
+                    all.addPolygon(poly);
+                    all.closeSubpath();
+                }
+            traced.outline = all.simplified();
             it = m_modelOutlines.insert(key, traced);
         }
         const QPointF at = project(origin);
-        for (const auto &[depth, polys] : *it)
+        for (const auto &[depth, polys] : it->parts)
             for (const QPolygonF &poly : polys)
                 parts.append({depth, poly.translated(at)});
+        if (outline)
+            *outline = it->outline.translated(at);
     } else if (type)
         for (const GdtfPart &part : type->parts) {
             if (part.size.isNull())

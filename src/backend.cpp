@@ -56,7 +56,11 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
     {
         QFile file(QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath(QStringLiteral("settings.json")));
         if (file.open(QIODevice::ReadOnly))
-            m_magnet = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("magnet")).toBool(true);
+        {
+            const QJsonObject settings = QJsonDocument::fromJson(file.readAll()).object();
+            m_magnet = settings.value(QStringLiteral("magnet")).toBool(true);
+            m_paperView = settings.value(QStringLiteral("paperView")).toBool(false);
+        }
     }
     // A plan saved or opened goes to the top of the recent files.
     connect(m_plan, &Plan::filePathChanged, this, [this] {
@@ -118,17 +122,29 @@ void Backend::setMagnet(bool on) {
     if (on == m_magnet)
         return;
     m_magnet = on;
+    writeSetting(QStringLiteral("magnet"), on);
+    emit magnetChanged();
+}
+
+void Backend::setPaperView(bool on) {
+    if (on == m_paperView)
+        return;
+    m_paperView = on;
+    writeSetting(QStringLiteral("paperView"), on);
+    emit paperViewChanged();
+}
+
+void Backend::writeSetting(const QString &key, bool value) {
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QDir().mkpath(folder);
     QSaveFile file(QDir(folder).filePath(QStringLiteral("settings.json")));
     QFile old(file.fileName());
     QJsonObject settings = old.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(old.readAll()).object() : QJsonObject();
-    settings.insert(QStringLiteral("magnet"), on);
+    settings.insert(key, value);
     if (file.open(QIODevice::WriteOnly)) {
         file.write(QJsonDocument(settings).toJson());
         file.commit();
     }
-    emit magnetChanged();
 }
 
 void Backend::writeRecent() {

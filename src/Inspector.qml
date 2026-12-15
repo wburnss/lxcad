@@ -1073,6 +1073,21 @@ Rectangle {
                         zKey: inspector.info.stand === true ? "standTop" : "height"
                         zLabel: inspector.info.stand === true ? qsTr("Top") : qsTr("Z trim")
                     }
+                    // The same trim from the stage under it, typed either way.
+                    InspectorField {
+                        objectName: "trimFromStage"
+                        Layout.fillWidth: true
+                        visible: inspector.info.stand !== true && (inspector.info.stageTop || 0) > 0
+                        label: qsTr("Z trim above the stage (%1 m)").arg(inspector.meters(inspector.info.stageTop))
+                        suffix: "m"
+                        numeric: true
+                        value: inspector.info.height === undefined || inspector.info.height === null ? ""
+                             : inspector.meters(inspector.info.height - inspector.info.stageTop)
+                        onCommitted: (t) => {
+                            const n = inspector.parseNumber(t)
+                            if (!isNaN(n)) plan.setSelected("height", Math.round(n * 1000) + inspector.info.stageTop)
+                        }
+                    }
                     Label {
                         font.pixelSize: 12
                         color: win.muted
