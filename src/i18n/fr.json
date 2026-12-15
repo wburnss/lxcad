@@ -849,5 +849,7 @@
   "Not taken in: the hoists' and chains' own weight, a dynamic factor for hoisting, wind, people on the truss, a large change of shape of the frame itself (its bending is small: it is worked out where it hangs). A guide to be checked by a qualified rigger, not a certificate.": "Non pris en compte : le poids propre des moteurs et des chaînes, un coefficient dynamique de levage, le vent, des personnes sur la structure, un grand changement de forme de la structure elle-même (sa flexion est faible : elle est calculée là où elle pend). Une indication à faire vérifier par un rigger qualifié, pas un certificat.",
   "Trusses as they hang on their chains": "Structures telles qu'elles pendent sur leurs chaînes",
   "As it hangs": "En équilibre",
-  "moved %1 mm": "déplacée de %1 mm"
+  "moved %1 mm": "déplacée de %1 mm",
+  "Laid flat": "À plat",
+  "Top view: tilted structures laid flat, or as they hang": "Vue de dessus : structures inclinées à plat, ou telles qu'elles pendent"
 }

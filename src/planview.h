@@ -23,6 +23,8 @@ class PlanView : public QQuickPaintedItem {
     Q_PROPERTY(QColor conflict MEMBER m_conflict NOTIFY styleChanged)
     Q_PROPERTY(bool showPatch MEMBER m_showPatch NOTIFY styleChanged)
     Q_PROPERTY(bool showHanging MEMBER m_showHanging NOTIFY styleChanged)
+    // From above, its tilted structures laid level, as on the ground.
+    Q_PROPERTY(bool laidFlat MEMBER m_laidFlat NOTIFY styleChanged)
     // What the next click places: a preview under the pointer.
     Q_PROPERTY(QString ghostType MEMBER m_ghostType NOTIFY overlayChanged)
     Q_PROPERTY(QPointF ghostAt MEMBER m_ghostAt NOTIFY overlayChanged)
@@ -90,6 +92,9 @@ private:
            m_conflict = Qt::red;
     bool m_showPatch = true;
     bool m_showHanging = false;
+    bool m_laidFlat = false;
+    const Plan &shown() const;
+    bool shownFlat() const;
     QString m_ghostType;
     QPointF m_ghostAt;
     bool m_pipePreview = false;

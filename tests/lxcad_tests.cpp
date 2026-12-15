@@ -2427,6 +2427,46 @@ private slots:
         QVERIFY(again.fixtures()[1].standing);
     }
 
+    void aTiltedTrussLiesFlatFromAbove() {
+        // A truss sloped 60°: from above, laid level as it is put together on
+        // the ground, its fixture and its hoist along it at their true places.
+        Fixture_ t;
+        const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        t.plan.select(truss);
+        t.plan.setSelected("truss", "asd-sz290");
+        const QString lamp = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 2000, -145);
+        QCOMPARE(t.plan.fixtures().first().pipe, truss);
+        QVERIFY(!t.plan.addHoist(-2500, 0, 100).isEmpty());
+        QVERIFY(!t.plan.hasTilted());
+        QCOMPARE(&t.plan.laidFlat(), &t.plan);
+        t.plan.select(truss);
+        t.plan.rotateSelection(60, "front");
+        QVERIFY(t.plan.hasTilted());
+        const Plan &flat = t.plan.laidFlat();
+        QVERIFY(&flat != &t.plan);
+        // Level, its whole length seen from above; the plan itself untouched.
+        QVERIFY(std::abs(flat.pipes().first().rise) < 1);
+        QVERIFY2(std::abs(flat.pipes().first().length() - 6000) < 2, qPrintable(QString::number(flat.pipes().first().length())));
+        QVERIFY(t.plan.pipes().first().length() < 3100);
+        const Fixture real = t.plan.fixtures().first(), laid = flat.fixtures().first();
+        QVERIFY2(std::abs(laid.pos.x() - flat.pipes().first().center().x()) > 1800, qPrintable(QString::number(laid.pos.x())));
+        QCOMPARE(flat.hoists().first().anchor.x(), float(flat.hoistPoint(flat.hoists().first()).x()));
+        // Picked where it shows, and pointed back to where it really is.
+        QCOMPARE(t.plan.flatItemAt(laid.pos.x(), laid.pos.y(), 100), lamp);
+        const QPointF back = t.plan.unflatten(laid.pos.x(), laid.pos.y());
+        QVERIFY2(QLineF(back, real.pos).length() < 400, qPrintable(QString("%1 %2").arg(back.x()).arg(real.pos.x())));
+        const QPointF end = t.plan.unflatten(flat.pipes().first().a.x(), flat.pipes().first().a.y());
+        QVERIFY2(QLineF(end, t.plan.pipes().first().a).length() < 200, qPrintable(QString("%1").arg(end.x())));
+        // A band drawn round it there picks it.
+        t.plan.clearSelection();
+        t.plan.selectInFlat(laid.pos.x() - 200, laid.pos.y() - 400, laid.pos.x() + 200, laid.pos.y() + 400, false);
+        QVERIFY(t.plan.selection().contains(lamp));
+        // Level again: nothing to lay flat.
+        t.plan.select(truss);
+        t.plan.rotateSelection(-60, "front");
+        QVERIFY(!t.plan.hasTilted());
+    }
+
     void trussesRollAndTheirFixturesFollowOrNot() {
         Fixture_ t;
         const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);

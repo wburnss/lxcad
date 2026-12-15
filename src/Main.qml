@@ -80,6 +80,8 @@ ApplicationWindow {
     readonly property bool showBeams: backend.simulator.active
     // The 3D views as a line drawing (lighter: fixtures as boxes, no models).
     property bool sketch3d: false
+    // The top view with its tilted structures laid level, as put together on the ground.
+    property bool topFlat: false
     // The sketch's detail, 0.5 outlines only to 4 every crease.
     property real sketchStrength: 2
     // Text over the 3D view: ink on the sketch's paper, else the theme's.
@@ -241,6 +243,7 @@ ApplicationWindow {
     Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
     Shortcut { sequence: "Shift+P"; enabled: !win.typing; onActivated: backend.paperView = !backend.paperView }
     Shortcut { sequence: "Shift+H"; enabled: !win.typing; onActivated: backend.showHanging = !backend.showHanging }
+    Shortcut { sequence: "Shift+F"; enabled: !win.typing; onActivated: { win.topFlat = !win.topFlat; planView.fit() } }
     Shortcut { sequence: "4"; enabled: !win.typing; onActivated: win.mode = win.mode === 4 ? 0 : 4 }
     // C goes round the 3D camera's viewpoints: from above, the front, the side, three quarters.
     Shortcut {
@@ -539,6 +542,7 @@ ApplicationWindow {
                                 accent: theme.accent
                                 conflict: win.danger
                                 showHanging: backend.showHanging
+                                laidFlat: planArea.flat
                                 ghostType: win.tool === "place" && planArea.pointerInside ? win.placeType : ""
                                 pipeShape: win.tool === "shape" ? win.drawShape : win.tool === "spread" ? "line" : ""
                                 ghostAt: planArea.pointerInside ? planView.toPlan(planArea.pointerX, planArea.pointerY) : Qt.point(0, 0)
@@ -575,6 +579,12 @@ ApplicationWindow {
                                 property point pressOrigin
                                 property point pressPlan
                                 property bool moved: false
+                                // Laid flat: where it is pointed at, in the plan as it hangs. Not
+                                // while drawing, which goes where things really are.
+                                readonly property bool flat: win.topFlat && plan.revision >= 0 && plan.hasTilted() && !win.assembling
+                                                             && ["pipe", "tape", "shape", "spread"].indexOf(win.tool) < 0
+                                function real(p) { return flat ? plan.unflatten(p.x, p.y) : p }
+                                function hitAt(p, tolerance) { return flat ? plan.flatItemAt(p.x, p.y, tolerance) : plan.itemAt(p.x, p.y, tolerance) }
 
                                 // Pipes snap to a 25 cm grid and to straight lines, unless Shift is held.
                                 function pipePoint(x, y, free) {
@@ -636,11 +646,13 @@ ApplicationWindow {
                                     moved = false
                                     if (mouse.button !== Qt.LeftButton) { panning = true; return }
                                     if (win.tool === "place") {
-                                        plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
+                                        const at = real(pressPlan)
+                                        plan.addFixture(win.placeType, win.placeMode, at.x, at.y)
                                         return
                                     }
                                     if (win.tool === "hoist") {
-                                        if (plan.addHoist(pressPlan.x, pressPlan.y, 12 * 1000 / planView.pxPerMeter + 300) === "")
+                                        const at = real(pressPlan)
+                                        if (plan.addHoist(at.x, at.y, 12 * 1000 / planView.pxPerMeter + 300) === "")
                                             backend.say(qsTr("Click on a truss or a pipe to hang a hoist on it"))
                                         return
                                     }
@@ -714,7 +726,7 @@ ApplicationWindow {
                                         labelDragging = true
                                         return
                                     }
-                                    const hit = plan.itemAt(pressPlan.x, pressPlan.y, tolerance)
+                                    const hit = hitAt(pressPlan, tolerance)
                                     if (hit !== "") {
                                         if (additive) plan.select(hit, true, alone)
                                         else if (alone || plan.selection.indexOf(hit) < 0) plan.select(hit, false, alone)
@@ -751,11 +763,11 @@ ApplicationWindow {
                                     if (dragging) {
                                         if (!moved) plan.beginMove()
                                         moved = true
-                                        const p = planView.toPlan(mouse.x, mouse.y)
+                                        const p = real(planView.toPlan(mouse.x, mouse.y)), from = real(pressPlan)
                                         // Moves go in 5 cm steps; Shift moves freely. With the magnet,
                                         // what moves holds on what is near it.
                                         const free = (mouse.modifiers & Qt.ShiftModifier) !== 0
-                                        let d = planView.snapped(p.x - pressPlan.x, p.y - pressPlan.y, free ? 0 : 50)
+                                        let d = planView.snapped(p.x - from.x, p.y - from.y, free ? 0 : 50)
                                         planView.snapShown = false
                                         if (backend.magnet && !free) {
                                             const s = plan.moveSnap(d.x, d.y, 12 * 1000 / planView.pxPerMeter)
@@ -772,7 +784,7 @@ ApplicationWindow {
                                     // A right click that didn't pan opens the menu, on what is under it.
                                     if (mouse.button === Qt.RightButton && win.tool === "select"
                                             && Math.hypot(mouse.x - pressOrigin.x, mouse.y - pressOrigin.y) < 4) {
-                                        const hit = plan.itemAt(pressPlan.x, pressPlan.y, 8 * 1000 / planView.pxPerMeter)
+                                        const hit = hitAt(pressPlan, 8 * 1000 / planView.pxPerMeter)
                                         if (hit !== "" && plan.selection.indexOf(hit) < 0) plan.select(hit, false)
                                         planMenu.at = pressPlan
                                         planMenu.popup()
@@ -783,7 +795,8 @@ ApplicationWindow {
                                     labelDragging = false
                                     if (banding && moved) {
                                         const p = planView.toPlan(mouse.x, mouse.y)
-                                        plan.selectIn(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
+                                        if (flat) plan.selectInFlat(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
+                                        else plan.selectIn(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
                                     }
                                     planView.band = Qt.rect(0, 0, 0, 0)
                                     dragging = false
@@ -958,6 +971,37 @@ ApplicationWindow {
                                 font.pixelSize: 12
                                 font.bold: true
                                 color: win.activeView === "top" ? theme.accent : win.viewMuted
+                            }
+                            // A tilted structure: seen as it hangs, or laid flat as on the ground.
+                            Row {
+                                objectName: "flatSwitch"
+                                visible: plan.revision >= 0 && plan.hasTilted()
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 6
+                                spacing: 2
+                                Repeater {
+                                    model: [{ flat: false, text: qsTr("As it hangs") }, { flat: true, text: qsTr("Laid flat") }]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool on: win.topFlat === modelData.flat
+                                        width: flatText.implicitWidth + 16
+                                        height: 22
+                                        radius: 4
+                                        color: on ? theme.accent : Qt.rgba(0.5, 0.5, 0.5, 0.18)
+                                        Label {
+                                            id: flatText
+                                            anchors.centerIn: parent
+                                            text: modelData.text
+                                            font.pixelSize: 11
+                                            color: on ? theme.background : win.viewInk
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: { win.topFlat = modelData.flat; fitLater.restart() }
+                                        }
+                                    }
+                                }
                             }
                         }
                         ElevationPane {
@@ -2779,6 +2823,7 @@ ApplicationWindow {
                     { keys: "H", action: qsTr("Hang hoists: a click on a truss") },
                     { keys: "Shift+P", action: qsTr("Paper view: the plot black on white") },
                     { keys: "Shift+H", action: qsTr("Trusses as they hang on their chains") },
+                    { keys: "Shift+F", action: qsTr("Top view: tilted structures laid flat, or as they hang") },
                     { keys: "/", action: qsTr("Search the library") },
                     { keys: "I", action: qsTr("Add .gdtf files") },
                     { keys: "G", action: qsTr("GDTF Share") },

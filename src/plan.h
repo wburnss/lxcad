@@ -6,6 +6,7 @@
 #include <QLineF>
 #include <QHash>
 #include <QMap>
+#include <QSet>
 #include <QObject>
 #include <QPointF>
 #include <QImage>
@@ -395,6 +396,15 @@ public:
     const Hoist *hoist(const QString &uuid) const;
     // Where a hoist picks its pipe up: on its axis, at the middle of its section.
     QVector3D hoistPoint(const Hoist &h) const;
+    // Seen from above with each tilted structure laid level about its middle,
+    // what hangs on it with it, its chains plumb: hoists and fixtures in their
+    // places as on the ground. The plan itself when nothing is tilted.
+    const Plan &laidFlat() const;
+    Q_INVOKABLE bool hasTilted() const;
+    // A point of the laid-flat view, from above, where it is in the plan.
+    Q_INVOKABLE QPointF unflatten(double x, double y) const;
+    Q_INVOKABLE QString flatItemAt(double x, double y, double tolerance) const;
+    Q_INVOKABLE void selectInFlat(double x1, double y1, double x2, double y2, bool additive);
     // Its anchor straight over where it holds its pipe, `height` high (at
     // least a metre over the truss).
     QVector3D plumbAnchor(const Hoist &h, double height) const;
@@ -967,6 +977,19 @@ private:
     QJsonArray m_snapshots;
     QHash<QString, QString> m_groupNames; // group id -> its name
     QString m_filePath;
+    // A tilted structure laid level: its pipes, turned by `turn` about `about`;
+    // `flat` what it covers from above once laid flat, and a margin.
+    struct Leveling {
+        QSet<QString> pipes;
+        QQuaternion turn;
+        QVector3D about;
+        QRectF flat;
+    };
+    QList<Leveling> levelings() const;
+    void level(const Leveling &l);
+    mutable std::unique_ptr<Plan> m_flat;
+    mutable QList<Leveling> m_levelings;
+    mutable int m_flatFor = -1;
     QList<Pipe> m_pipes;
     QList<Hoist> m_hoists;
     // The structures' loads, worked out again after any change.

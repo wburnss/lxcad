@@ -812,5 +812,7 @@
   "Not taken in: the hoists' and chains' own weight, a dynamic factor for hoisting, wind, people on the truss, a large change of shape of the frame itself (its bending is small: it is worked out where it hangs). A guide to be checked by a qualified rigger, not a certificate.": "Not taken in: the hoists' and chains' own weight, a dynamic factor for hoisting, wind, people on the truss, a large change of shape of the frame itself (its bending is small: it is worked out where it hangs). A guide to be checked by a qualified rigger, not a certificate.",
   "Trusses as they hang on their chains": "Trusses as they hang on their chains",
   "As it hangs": "As it hangs",
-  "moved %1 mm": "moved %1 mm"
+  "moved %1 mm": "moved %1 mm",
+  "Laid flat": "Laid flat",
+  "Top view: tilted structures laid flat, or as they hang": "Top view: tilted structures laid flat, or as they hang"
 }

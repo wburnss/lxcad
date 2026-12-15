@@ -81,7 +81,7 @@ void PlanView::panBy(double dx, double dy) {
 void PlanView::fit() {
     if (!m_plan || width() <= 0 || height() <= 0)
         return;
-    const QRectF r = (m_view == QLatin1String("top") ? m_plan->extent() : m_plan->extentInView(m_view)).adjusted(-1500, -1500, 1500, 1500);
+    const QRectF r = (m_view == QLatin1String("top") ? shown().extent() : m_plan->extentInView(m_view)).adjusted(-1500, -1500, 1500, 1500);
     m_pxPerMeter = std::clamp(std::min(width() / r.width(), height() / r.height()) * 1000, 2.0, 2000.0);
     m_center = r.center();
     emit viewChanged();
@@ -91,6 +91,14 @@ QPointF PlanView::snapped(double x, double y, double step) const {
     if (step <= 0)
         return {x, y};
     return {std::round(x / step) * step, std::round(y / step) * step};
+}
+
+const Plan &PlanView::shown() const {
+    return shownFlat() ? m_plan->laidFlat() : *m_plan;
+}
+
+bool PlanView::shownFlat() const {
+    return m_laidFlat && m_plan && m_view == QLatin1String("top");
 }
 
 PlanStyle PlanView::style() const {
@@ -108,7 +116,8 @@ PlanStyle PlanView::style() const {
     style.symbolFill = fill;
     style.labelPx = std::clamp(m_pxPerMeter * 0.22, 10.0, 15.0);
     style.showPatch = m_showPatch;
-    style.showHanging = m_showHanging;
+    // Laid flat, it is not where it hangs.
+    style.showHanging = m_showHanging && !shownFlat();
     style.showDirections = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("directions"));
     style.showHeights = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("heights"));
     return style;
@@ -122,7 +131,7 @@ QVariantMap PlanView::labelAt(double x, double y) const {
     QPainter painter(&scratch);
     QList<PlanRenderer::LabelBox> labels;
     if (m_view == QLatin1String("top"))
-        PlanRenderer::paint(painter, *m_plan, transform(), QRectF(0, 0, width(), height()), style(), &labels);
+        PlanRenderer::paint(painter, shown(), transform(), QRectF(0, 0, width(), height()), style(), &labels);
     else
         PlanRenderer::paintElevation(painter, *m_plan, transform(), QRectF(0, 0, width(), height()), style(), m_view, [] {}, &labels);
     // The last drawn is on top.
@@ -141,7 +150,7 @@ void PlanView::paint(QPainter *painter) {
     // An elevation, or the plan; then what is being drawn, the band and the magnet over either.
     const bool top = m_view == QLatin1String("top");
     if (top)
-        PlanRenderer::paint(*painter, *m_plan, t, viewport, style);
+        PlanRenderer::paint(*painter, shown(), t, viewport, style);
     else
         PlanRenderer::paintElevation(*painter, *m_plan, t, viewport, style, m_view);
 
