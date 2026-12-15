@@ -25,7 +25,7 @@ Section sectionOf(const TrussModel *model);
 
 struct Node {
     QVector3D at;          // mm
-    bool support = false;  // a hoist: held up (and sideways), free to turn
+    bool support = false;  // a hoist: held up, free to turn and (nearly) to swing
     double load = 0;       // N, down
 };
 

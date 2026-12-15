@@ -1892,7 +1892,8 @@ ApplicationWindow {
                             property point dragPoint
                             function name(kind, nth, of) {
                                 const names = { top: qsTr("Plan"), front: qsTr("Front"), side: qsTr("Side"), "3d": qsTr("3D view"), shot: qsTr("3D view"),
-                                                report: qsTr("Fixture report"), positions: qsTr("Weight by position") }
+                                                report: qsTr("Fixture report"), positions: qsTr("Weight by position"),
+                                                loads: qsTr("Load calculation") }
                                 return names[kind] + (of > 1 ? " " + (nth + 1) + "/" + of : "")
                             }
                             delegate: Item {
@@ -1982,7 +1983,7 @@ ApplicationWindow {
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
                                     ToolTip.visible: hovered
-                                    ToolTip.text: tile.modelData === "report" || tile.modelData === "positions"
+                                    ToolTip.text: tile.modelData === "report" || tile.modelData === "positions" || tile.modelData === "loads"
                                                   ? qsTr("Take the whole report out of the PDF") : qsTr("Take this page out of the PDF")
                                     ToolTip.delay: 400
                                     onClicked: plan.removeSheetPage(tile.index)
@@ -2064,7 +2065,8 @@ ApplicationWindow {
                                     { text: qsTr("Front"), kind: "front" },
                                     { text: qsTr("Side"), kind: "side" },
                                     { text: qsTr("Fixture report"), kind: "report" },
-                                    { text: qsTr("Weight by position"), kind: "positions" }
+                                    { text: qsTr("Weight by position"), kind: "positions" },
+                                    { text: qsTr("Load calculation"), kind: "loads" }
                                 ]
                                 Button {
                                     required property var modelData
@@ -2144,7 +2146,8 @@ ApplicationWindow {
                                     { text: qsTr("Side"), kind: "side" },
                                     { text: qsTr("3D"), kind: "3d" },
                                     { text: qsTr("Report"), kind: "report" },
-                                    { text: qsTr("Weights"), kind: "positions" }
+                                    { text: qsTr("Weights"), kind: "positions" },
+                                    { text: qsTr("Loads"), kind: "loads" }
                                 ]
                                 CheckBox {
                                     required property var modelData

@@ -11,6 +11,9 @@
 namespace Structure {
 
 namespace {
+// A hoist's chain sideways: a pendulum's pull back, about its load over
+// its length (some 1500 N on 3 m of chain), N/mm.
+constexpr double kPendulum = 0.5;
 
 double tubeArea(double d, double wall) {
     const double inner = std::max(0.0, d - 2 * wall);
@@ -296,13 +299,15 @@ Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
     result.slack = QList<bool>(n, false);
     std::vector<double> u;
     for (int round = 0; round <= n; ++round) {
-        // A hoist holds its point up and sideways (its chain), and lets it turn.
+        // A hoist holds its point up and lets it turn. Sideways its chain only
+        // hangs: it gives way as a pendulum does, with a spring too soft to
+        // push or pull the frame along (no thrust where the frame slopes).
         std::vector<int> freeDofs, index(dofs, -1);
         int supports = 0;
         for (int i = 0; i < n; ++i) {
             supports += holding[i] ? 1 : 0;
             for (int r = 0; r < 6; ++r)
-                if (!(holding[i] && r < 3)) {
+                if (!(holding[i] && r == 2)) {
                     index[i * 6 + r] = int(freeDofs.size());
                     freeDofs.push_back(i * 6 + r);
                 }
@@ -321,6 +326,9 @@ Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
             b[i] = F[freeDofs[i]];
             for (int j = 0; j <= i; ++j)
                 A[size_t(i) * m + j] = K[size_t(freeDofs[i]) * dofs + freeDofs[j]];
+            const int node = freeDofs[i] / 6, r = freeDofs[i] % 6;
+            if (holding[node] && r < 2)
+                A[size_t(i) * m + i] += kPendulum;
         }
         if (!cholesky(A, m)) {
             result.problem = supports == 1 ? Problem::OneHoist : Problem::Floating;

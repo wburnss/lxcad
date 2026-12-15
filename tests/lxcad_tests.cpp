@@ -1741,6 +1741,25 @@ private slots:
         }
         // On one hoist it cannot be worked out.
         QVERIFY(!beam(6000, 6, stiff, 0.2, {0}).ok);
+        // Level for 3 m, then up 30° for 3 m more, hung at both ends, 1000 N
+        // 1.5 m in: the lever rule seen from above, 3/4 and 1/4. Chains only
+        // hang: held sideways too, the bent truss would push them apart and
+        // shift the share.
+        {
+            QList<Structure::Node> nodes;
+            QList<Structure::Element> elements;
+            const QVector3D up(float(std::cos(qDegreesToRadians(30.0))), 0, float(std::sin(qDegreesToRadians(30.0))));
+            for (int i = 0; i <= 12; ++i) {
+                const QVector3D at = i <= 6 ? QVector3D(500.0f * i, 0, 0) : QVector3D(3000, 0, 0) + up * float(500.0 * (i - 6) / up.x());
+                nodes.append(Structure::Node{at, i == 0 || i == 12, i == 3 ? 1000.0 : 0.0});
+            }
+            for (int i = 0; i < 12; ++i)
+                elements.append(Structure::Element{i, i + 1, Structure::sectionOf(TrussModel::find("prolyte-h30v")), QVector3D(0, 0, 1), 0});
+            const Structure::Result bent = Structure::solve(nodes, elements);
+            QVERIFY(bent.ok);
+            QVERIFY2(std::abs(bent.reactions[0] - 750) < 1, qPrintable(QString::number(bent.reactions[0])));
+            QVERIFY(std::abs(bent.reactions[12] - 250) < 1);
+        }
     }
 
     void hoistsHoldTheRigAndSayWhat() {
@@ -1816,6 +1835,23 @@ private slots:
                 held += h.kg;
         }
         QVERIFY(std::abs(total - held) < 0.1);
+        // Its load calculation, a page in the PDF: the frame drawn, its sums.
+        const Plan::StructureLoad &s = f.plan.structureLoads().first();
+        QVERIFY(s.segments.size() > 8);
+        QVERIFY(std::abs(s.trussKg + s.cornerKg + s.couplingKg + s.fixtureKg - s.kg) < 0.5);
+        QCOMPARE(s.fixtures, 1);
+        f.plan.setSheetPage("loads", true);
+        QVERIFY(f.plan.sheetPageList().contains("loads"));
+        QImage page(1200, 850, QImage::Format_RGB32);
+        page.fill(Qt::white);
+        QPainter painter(&page);
+        f.plan.paintSheetPage(painter, QRectF(0, 0, 1200, 850), 1200 / 400.0, "loads", 0);
+        painter.end();
+        int ink = 0;
+        for (int y = 0; y < page.height(); y += 4)
+            for (int x = 0; x < page.width(); x += 4)
+                ink += page.pixel(x, y) != qRgb(255, 255, 255);
+        QVERIFY(ink > 500);
     }
 
     void aTrussLaidAcrossAFrameHangsOnItsHoists() {

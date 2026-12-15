@@ -394,6 +394,17 @@ public:
         QString uuid;
         double kg = 0;
         bool slack = false; // it would have to push: it holds nothing
+        QVector3D at;       // where it holds the frame, mm
+    };
+    // A piece of the frame as worked out, and what bends it.
+    struct LoadSegment {
+        QVector3D a, b;  // mm
+        double moment = 0; // kN·m
+        double ratio = -1; // of what its truss allows; -1 not published
+    };
+    struct PointLoad {
+        QVector3D at; // mm
+        double kg = 0;
     };
     struct StructureLoad {
         QString name;
@@ -409,6 +420,13 @@ public:
         double shearRatio = -1;
         double sag = 0;       // its largest deflection, mm
         QString truss;        // the series its largest moment is in
+        // What makes up its weight, kg.
+        double trussKg = 0, cornerKg = 0, couplingKg = 0, fixtureKg = 0;
+        int fixtures = 0, unweighed = 0; // fixtures with a weight; without one
+        double allowMoment = 0, allowShear = 0; // the governing series', kN·m, kN
+        QVector3D momentAt;   // where its largest moment is
+        QList<LoadSegment> segments;
+        QList<PointLoad> points; // the fixtures, where they hang
     };
     const QList<StructureLoad> &structureLoads() const;
     // The same for QML: a map a structure.
@@ -834,6 +852,9 @@ public:
     };
     QList<QList<PositionLine>> positionBlocks() const;
     void paintPositionReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
+    // The load calculation: a page a structure on hoists.
+    int loadSheetCount() const;
+    void paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, int index) const;
     void paintReport(QPainter &painter, const QRectF &page, double dpmm, int index) const;
 
     QJsonObject toJson() const;

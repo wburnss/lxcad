@@ -199,12 +199,17 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                         m.loads.append({joints[k], model->coupling.weight * g});
                     m.loads.append({0, model->coupling.weight * g / 2});
                     m.loads.append({length, model->coupling.weight * g / 2});
+                    load.couplingKg += model->coupling.weight * std::max<qsizetype>(1, joints.size() - 1);
                 }
             } else {
                 load.estimated = true; // a pipe: aluminium ø 48.3 × 4 taken
             }
+            load.trussKg += m.perMm * length / g;
             members.append(m);
         }
+        for (const Member &m : std::as_const(members))
+            if (m.pipe->isCorner())
+                load.cornerKg += m.perMm * m.length() / g;
         // The fixtures on it, where they hang along their pipe.
         for (const Fixture &f : m_fixtures) {
             if (!uuids.contains(f.pipe) || !isVisible(f))
@@ -213,6 +218,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
             const double kg = type && type->weight > 0 ? type->weight : 0;
             if (kg <= 0) {
                 load.estimated = true;
+                ++load.unweighed;
                 continue;
             }
             const QVector3D at(float(f.pos.x()), float(f.pos.y()), float(f.z));
@@ -237,8 +243,12 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                     bestT = t;
                 }
             }
-            if (best)
+            if (best) {
                 best->loads.append({bestT * best->length(), kg * g});
+                load.fixtureKg += kg;
+                ++load.fixtures;
+                load.points.append({best->a + (best->b - best->a) * float(bestT), kg});
+            }
         }
         // The hoists, on their pipe: a corner's at its node.
         for (const Hoist *h : std::as_const(hoists))
@@ -434,17 +444,27 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                         hl.kg = r.reactions[k.key()] / g / k.value().size();
                         hl.slack = r.slack[k.key()];
                     }
+            for (auto k = hoistsAt.cbegin(); k != hoistsAt.cend(); ++k)
+                if (k.value().contains(h->uuid))
+                    hl.at = nodes[k.key()].at;
             load.hoists.append(hl);
         }
         if (r.ok) {
             for (int e = 0; e < firstTie; ++e) {
                 const double moment = r.moment[e] / 1e6, shear = r.shear[e] / 1000;
+                const TrussModel *model = elementModel[e];
+                const QVector3D a = nodes[elements[e].a].at, b = nodes[elements[e].b].at;
+                load.segments.append({a, b, moment, model && model->allowMoment > 0 ? moment / model->allowMoment : -1});
+                if (moment > load.moment)
+                    load.momentAt = (a + b) / 2;
                 load.moment = std::max(load.moment, moment);
                 load.shear = std::max(load.shear, shear);
-                const TrussModel *model = elementModel[e];
                 if (model && model->allowMoment > 0 && moment / model->allowMoment > load.momentRatio) {
                     load.momentRatio = moment / model->allowMoment;
                     load.truss = model->label();
+                    load.allowMoment = model->allowMoment;
+                    load.allowShear = model->allowShear;
+                    load.momentAt = (a + b) / 2;
                 }
                 if (model && model->allowShear > 0)
                     load.shearRatio = std::max(load.shearRatio, shear / model->allowShear);

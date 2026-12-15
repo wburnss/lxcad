@@ -620,7 +620,8 @@ QJsonValue rectJson(const QRectF &r) {
 
 const QStringList &sheetKinds() {
     static const QStringList kinds{QStringLiteral("top"), QStringLiteral("front"), QStringLiteral("side"), QStringLiteral("3d"),
-                                   QStringLiteral("shot"), QStringLiteral("report"), QStringLiteral("positions")};
+                                   QStringLiteral("shot"), QStringLiteral("report"), QStringLiteral("positions"),
+                                   QStringLiteral("loads")};
     return kinds;
 }
 } // namespace
@@ -746,7 +747,7 @@ void Plan::fitSketchPages() {
         if (at < 0) {
             at = int(pages.size()) - 1;
             for (int i = 0; i < pages.size(); ++i)
-                if (pages[i] == QLatin1String("report") || pages[i] == QLatin1String("positions")) {
+                if (pages[i] == QLatin1String("report") || pages[i] == QLatin1String("positions") || pages[i] == QLatin1String("loads")) {
                     at = i - 1;
                     break;
                 }
@@ -762,7 +763,8 @@ QList<int> Plan::sheetPageUnits() const {
     for (int u = 0; u < m_sheetPages.size(); ++u) {
         const QString &kind = m_sheetPages[u];
         const int n = kind == QLatin1String("report") ? reportPageCount()
-                      : kind == QLatin1String("positions") ? positionReportPageCount() : 1;
+                      : kind == QLatin1String("positions") ? positionReportPageCount()
+                      : kind == QLatin1String("loads") ? std::max(1, loadSheetCount()) : 1;
         for (int i = 0; i < n; ++i)
             out.append(u);
     }
@@ -828,6 +830,8 @@ void Plan::paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, co
         paintReport(painter, page, dpmm, report);
     else if (kind == QLatin1String("positions"))
         paintPositionReport(painter, page, dpmm, report);
+    else if (kind == QLatin1String("loads"))
+        paintLoadSheet(painter, page, dpmm, report);
     else
         paintSheet(painter, page, dpmm, nullptr, kind);
 }
