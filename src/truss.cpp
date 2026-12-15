@@ -303,6 +303,8 @@ const QList<TrussModel> &TrussModel::catalogue() {
         // the axes; corners 1000 / 500 on the outside, 1200 / 600 for the 40s,
         // a T and a cross 713 or 813 end to end). Corner weights are not
         // published (0), and only the corners in those drawings are listed.
+        // Checked again 2026-12-15: the corner pages and the H30V/H30D data
+        // sheets give no corner sizes or weights, only the STEP drawings do.
         with(prolyte("prolyte-h30v", "H30V", S::Square, 287, 287, 48, 16,
             lengths({0.25, 0.29, 0.5, 0.71, 0.75, 1, 1.5, 2, 2.5, 3, 4},
                     {2.7, 2.9, 4.2, 5.4, 5.7, 7, 10.1, 12.9, 15.7, 18.9, 24.6})),
