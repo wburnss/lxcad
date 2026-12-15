@@ -2599,6 +2599,33 @@ private slots:
             }
     }
 
+    void altHangsAFixtureOnATopChord() {
+        // A level square truss: a click on a chord's line hangs a fixture on the
+        // lower one; with Alt, on the one straight over it.
+        Fixture_ t;
+        const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
+        t.plan.select(truss);
+        t.plan.setSelected("truss", "asd-sz290");
+        const QString low = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 0, -120);
+        const QString high = t.plan.addFixture("Acme@Probe@1.gdtf", "Basic", 500, -120, true);
+        double z[2] = {};
+        for (const Fixture &f : t.plan.fixtures()) {
+            QCOMPARE(f.pipe, truss);
+            z[f.uuid == high] = f.z;
+        }
+        QVERIFY2(std::abs(z[1] - z[0] - 240) < 20, qPrintable(QString("%1 %2").arg(z[0]).arg(z[1])));
+        // Dropped with Alt: up there too; without, back down.
+        t.plan.select(low);
+        t.plan.beginMove();
+        t.plan.moveSelectionBy(-500, 0);
+        t.plan.endMove(true);
+        QVERIFY(std::abs(t.plan.fixtures().first().z - z[1]) < 1);
+        t.plan.beginMove();
+        t.plan.moveSelectionBy(-500, 0);
+        t.plan.endMove();
+        QVERIFY(std::abs(t.plan.fixtures().first().z - z[0]) < 1);
+    }
+
     void trussesRollAndTheirFixturesFollowOrNot() {
         Fixture_ t;
         const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);

@@ -160,14 +160,14 @@ const Plan::Leveling *Plan::levelingOf(const QString &pipe) const {
     return nullptr;
 }
 
-bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn) {
+bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn, bool high) {
     const Plan &flat = laidFlat();
     if (&flat == this)
         return false;
     QPointF on;
     double z = 0;
     // Any of its chords there, the nearest; as near, the lowest.
-    const QString uuid = flat.snapToChord(flatAt, 600, &on, &z); // as plan.cpp's kSnap
+    const QString uuid = flat.snapToChord(flatAt, 600, &on, &z, high); // as plan.cpp's kSnap
     const Leveling *l = levelingOf(uuid);
     if (!l)
         return false; // nothing there, or a level pipe: the plan's own way
@@ -182,13 +182,13 @@ bool Plan::hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn) {
     return true;
 }
 
-QString Plan::addFixtureFlat(const QString &type, const QString &mode, double x, double y) {
+QString Plan::addFixtureFlat(const QString &type, const QString &mode, double x, double y, bool high) {
     if (&laidFlat() == this)
         return addFixture(type, mode, x, y);
     const QPointF real = unflatten(x, y);
     const QString uuid = addFixture(type, mode, real.x(), real.y());
     for (Fixture &f : m_fixtures)
-        if (f.uuid == uuid && hangFromFlat(f, QPointF(x, y), true)) {
+        if (f.uuid == uuid && hangFromFlat(f, QPointF(x, y), true, high)) {
             // The same step to undo as its adding.
             commit();
             break;
@@ -196,7 +196,7 @@ QString Plan::addFixtureFlat(const QString &type, const QString &mode, double x,
     return uuid;
 }
 
-void Plan::moveSelectionFlatBy(double x0, double y0, double x1, double y1) {
+void Plan::moveSelectionFlatBy(double x0, double y0, double x1, double y1, bool high) {
     if (!m_moving)
         return;
     // Pipes, tapes and the rest by the same move in the plan.
@@ -221,7 +221,7 @@ void Plan::moveSelectionFlatBy(double x0, double y0, double x1, double y1) {
         // Going with its pipe: as it goes.
         if (!f.pipe.isEmpty() && m_moveStart.contains(f.pipe))
             continue;
-        if (hangFromFlat(f, flatStart.value(f.uuid) + QPointF(d.x(), d.y()), false))
+        if (hangFromFlat(f, flatStart.value(f.uuid) + QPointF(d.x(), d.y()), false, high))
             m_hungFlat.insert(f.uuid);
     }
     ++m_revision;

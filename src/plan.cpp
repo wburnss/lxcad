@@ -2037,7 +2037,7 @@ QList<Plan::Rail> Plan::rails(const Pipe &p, bool every) {
     return out;
 }
 
-QString Plan::snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z) const {
+QString Plan::snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z, bool high) const {
     QString best;
     double bestDistance = tolerance;
     for (const Pipe &pipe : m_pipes) {
@@ -2048,8 +2048,8 @@ QString Plan::snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, d
                 continue;
             QPointF c;
             const double d = distanceToSegment(p, rail.a, rail.b, &c);
-            // Strictly nearer: one straight over a lower one leaves it the lower.
-            if (d < bestDistance - 0.5) {
+            // The rails come lowest first: as near, the lower one stays, or the higher replaces it.
+            if (high ? d < bestDistance + 0.5 : d < bestDistance - 0.5) {
                 bestDistance = d;
                 best = pipe.uuid;
                 if (onPipe)
@@ -2125,7 +2125,7 @@ const Pipe *Plan::standAt(const QPointF &p, double tolerance) const {
     return best;
 }
 
-void Plan::attachToPipe(Fixture &f, double tolerance) {
+void Plan::attachToPipe(Fixture &f, double tolerance, bool anyChord) {
     // On a stand: standing on its top, as on the floor. One standing stays
     // off pipes; one hung is hung on a pipe first, put on a stand if none.
     auto onStand = [&] {
@@ -2145,7 +2145,8 @@ void Plan::attachToPipe(Fixture &f, double tolerance) {
     }
     QPointF on;
     double z = 0;
-    const QString uuid = snapToPipe(f.pos, tolerance, &on, &z);
+    // Alt: any chord, the top one of a pair one over the other.
+    const QString uuid = anyChord ? snapToChord(f.pos, tolerance, &on, &z, true) : snapToPipe(f.pos, tolerance, &on, &z);
     if (uuid.isEmpty()) {
         if (!onStand())
             f.pipe.clear();
@@ -2250,7 +2251,7 @@ QString Plan::addTape(double x1, double y1, double x2, double y2) {
     return t.uuid;
 }
 
-QString Plan::addFixture(const QString &type, const QString &mode, double x, double y) {
+QString Plan::addFixture(const QString &type, const QString &mode, double x, double y, bool anyChord) {
     const GdtfType *t = m_library ? m_library->type(type) : nullptr;
     if (!t) {
         fail(tr("%1 is not in the library").arg(type));
@@ -2264,7 +2265,7 @@ QString Plan::addFixture(const QString &type, const QString &mode, double x, dou
     f.name = t->shortName.isEmpty() ? t->name : t->shortName;
     f.pos = QPointF(x, y);
     f.layer = m_currentLayer;
-    attachToPipe(f, kSnap);
+    attachToPipe(f, kSnap, anyChord);
     if (f.pipe.isEmpty()) {
         f.z = 0;
         f.standing = true;
@@ -3471,7 +3472,7 @@ void Plan::moveSelectionBy(double dx, double dy) {
     emit changed();
 }
 
-void Plan::endMove() {
+void Plan::endMove(bool anyChord) {
     if (!m_moving)
         return;
     m_moving = false;
@@ -3491,7 +3492,7 @@ void Plan::endMove() {
         // One on the floor stays there, whatever it is dragged under, unless
         // onto a stand.
         const QString before = f.pipe;
-        attachToPipe(f, kSnap);
+        attachToPipe(f, kSnap, anyChord);
         if (f.pipe.isEmpty() && !before.isEmpty()) {
             f.z = 0;
             f.standing = true;

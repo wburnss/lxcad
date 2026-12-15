@@ -868,5 +868,6 @@
   "Anchor →": "Accroche →",
   "  its anchor takes %1 kg down and %2 kg sideways, with its hoist and chain": "  son accroche reprend %1 kg vertical et %2 kg latéral, moteur et chaîne compris",
   "%1 kg down, %2 kg sideways toward the truss": "%1 kg vers le bas, %2 kg latéral vers la structure",
-  "Hoist names and loads": "Noms et charges des moteurs"
+  "Hoist names and loads": "Noms et charges des moteurs",
+  "Hanging or dropping a fixture: on the chord under the pointer, a square truss's top one": "En posant ou en lâchant un projecteur : sur la lisse sous le curseur, celle du haut d'un truss carré"
 }

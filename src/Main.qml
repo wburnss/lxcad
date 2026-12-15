@@ -82,6 +82,9 @@ ApplicationWindow {
     property bool sketch3d: false
     // The top view with its tilted structures laid level, as put together on the ground.
     property bool topFlat: false
+    // Alt or AltGr (reported apart on Linux) held: a fixture goes on the chord
+    // under the pointer, the top one of a pair one over the other.
+    function chordKey(modifiers) { return (modifiers & (Qt.AltModifier | Qt.GroupSwitchModifier)) !== 0 }
     // The sketch's detail, 0.5 outlines only to 4 every crease.
     property real sketchStrength: 2
     // Text over the 3D view: ink on the sketch's paper, else the theme's.
@@ -654,8 +657,11 @@ ApplicationWindow {
                                     moved = false
                                     if (mouse.button !== Qt.LeftButton) { panning = true; return }
                                     if (win.tool === "place") {
-                                        if (flat) plan.addFixtureFlat(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
-                                        else plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y)
+                                        if (flat) plan.addFixtureFlat(win.placeType, win.placeMode, pressPlan.x, pressPlan.y,
+                                                                      win.chordKey(mouse.modifiers))
+                                        // Alt: on whichever chord is nearest, the top one too.
+                                        else plan.addFixture(win.placeType, win.placeMode, pressPlan.x, pressPlan.y,
+                                                             win.chordKey(mouse.modifiers))
                                         return
                                     }
                                     if (win.tool === "hoist") {
@@ -779,7 +785,8 @@ ApplicationWindow {
                                         planView.snapShown = false
                                         // Laid flat: on the chords as they are laid there.
                                         if (flat) {
-                                            plan.moveSelectionFlatBy(pressPlan.x, pressPlan.y, pressPlan.x + d.x, pressPlan.y + d.y)
+                                            plan.moveSelectionFlatBy(pressPlan.x, pressPlan.y, pressPlan.x + d.x, pressPlan.y + d.y,
+                                                                     win.chordKey(mouse.modifiers))
                                             return
                                         }
                                         if (backend.magnet && !free) {
@@ -802,7 +809,8 @@ ApplicationWindow {
                                         planMenu.at = pressPlan
                                         planMenu.popup()
                                     }
-                                    if (dragging && moved) plan.endMove()
+                                    // Let go with Alt held: on whichever chord is nearest.
+                                    if (dragging && moved) plan.endMove(win.chordKey(mouse.modifiers))
                                     if (dragging) planView.snapShown = false
                                     if (labelDragging) plan.endLabelMove()
                                     labelDragging = false
@@ -2816,6 +2824,7 @@ ApplicationWindow {
                     { keys: "4", action: qsTr("All four views: the top, front, side and 3D; in an elevation, drag to move across and up") },
                     { keys: "R", action: qsTr("Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle") },
                     { keys: "Alt+click", action: qsTr("Pick one thing out of its group") },
+                    { keys: "Alt / AltGr", action: qsTr("Hanging or dropping a fixture: on the chord under the pointer, a square truss's top one") },
                     { keys: qsTr("Drag a label"), action: qsTr("Move a pipe's name, a fixture's ID or its patch off its place") },
                     { keys: "Esc", action: qsTr("Back to selecting") },
                     { keys: "Del", action: qsTr("Delete") },

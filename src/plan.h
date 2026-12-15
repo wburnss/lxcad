@@ -418,8 +418,9 @@ public:
     // Placed and dragged in the laid-flat view: on the chord under the pointer
     // there (either of its lower chords, as on the ground), then turned back
     // up with its truss as it hangs.
-    Q_INVOKABLE QString addFixtureFlat(const QString &type, const QString &mode, double x, double y);
-    Q_INVOKABLE void moveSelectionFlatBy(double x0, double y0, double x1, double y1);
+    // `high` (Alt): of a chord straight over another, the higher.
+    Q_INVOKABLE QString addFixtureFlat(const QString &type, const QString &mode, double x, double y, bool high = false);
+    Q_INVOKABLE void moveSelectionFlatBy(double x0, double y0, double x1, double y1, bool high = false);
     // Its anchor straight over where it holds its pipe, `height` high (at
     // least a metre over the truss).
     QVector3D plumbAnchor(const Hoist &h, double height) const;
@@ -610,7 +611,8 @@ public:
     // A floor stand at (x, y): an ASD EX 50 tube on a round base, its top
     // `top` mm up (1.25 to 2.5 m); what is put on it stands on its top.
     Q_INVOKABLE QString addStand(double x, double y, double top = 2000);
-    Q_INVOKABLE QString addFixture(const QString &type, const QString &mode, double x, double y);
+    // With `anyChord`, on whichever chord of a truss is nearest (Alt), not only its lowest.
+    Q_INVOKABLE QString addFixture(const QString &type, const QString &mode, double x, double y, bool anyChord = false);
     Q_INVOKABLE QString addTape(double x1, double y1, double x2, double y2);
     // A shape, "line", "arrow", "rect", "ellipse", "box" or "drape", from (x1, y1) to (x2, y2).
     // A drape hangs from the pipe it is drawn along, to the floor.
@@ -713,7 +715,7 @@ public:
     // Dragging: begin once, move by the total offset since then, end once.
     Q_INVOKABLE void beginMove();
     Q_INVOKABLE void moveSelectionBy(double dx, double dy);
-    Q_INVOKABLE void endMove();
+    Q_INVOKABLE void endMove(bool anyChord = false);
     // During a move, raises the selected fixtures by `dz` mm in all since it
     // began (the 3D view, Shift held); they stay where they are put, off any pipe.
     Q_INVOKABLE void liftSelectionBy(double dz);
@@ -948,8 +950,9 @@ public:
     // Its lowest chords, what fixtures hang from; with `every`, all its chords,
     // the lowest first (laid flat, any chord may take one, as on the ground).
     static QList<Rail> rails(const Pipe &p, bool every = false);
-    // snapToPipe on every chord, not only the lowest.
-    QString snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z) const;
+    // snapToPipe on every chord, not only the lowest; where one is straight over
+    // another (a square truss seen from above), the lower, or with `high` the higher.
+    QString snapToChord(const QPointF &p, double tolerance, QPointF *onPipe, double *z, bool high = false) const;
     // From the underside of the tube to where the fixture hangs: a hook clamp.
     static constexpr double kClampDrop = 80;
 
@@ -985,7 +988,7 @@ private:
     Pipe *pipeMut(const QString &uuid);
     QList<Fixture *> selectedFixtures();
     QList<Fixture *> fixturesInScope(); // selected ones, or all when none are
-    void attachToPipe(Fixture &f, double tolerance);
+    void attachToPipe(Fixture &f, double tolerance, bool anyChord = false);
     // Onto the nearest rail of its own pipe again, after the pipe changed.
     void rehang(Fixture &f, const Pipe &p);
     void setStandTop(Pipe &p, double top);
@@ -1014,7 +1017,7 @@ private:
     QList<Leveling> levelings() const;
     void level(const Leveling &l);
     const Leveling *levelingOf(const QString &pipe) const;
-    bool hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn);
+    bool hangFromFlat(Fixture &f, const QPointF &flatAt, bool turn, bool high = false);
     QHash<QString, QString> m_movePipe; // each moving fixture's pipe when it set off
     QSet<QString> m_hungFlat;           // fixtures hung by a laid-flat drag: left as they are
     mutable std::unique_ptr<Plan> m_flat;
