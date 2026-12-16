@@ -226,6 +226,27 @@ Popup {
                 focusPolicy: Qt.NoFocus
                 onClicked: dialog.share.checkAll(checkState === Qt.Checked)
             }
+            Button {
+                id: makersButton
+                objectName: "shareManufacturersLatest"
+                property var latest: ({ count: 0, size: 0 })
+                function refresh() { latest = dialog.share.manufacturersLatest() }
+                Component.onCompleted: refresh()
+                Connections {
+                    target: dialog.share
+                    function onResultsChanged() { makersButton.refresh() }
+                }
+                visible: dialog.share.queueTotal === 0 && latest.count > 0
+                text: qsTr("Tick the manufacturers' latest")
+                flat: true
+                Material.roundedScale: theme.radius
+                focusPolicy: Qt.NoFocus
+                onClicked: dialog.share.checkManufacturersLatest()
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: qsTr("The latest revision the manufacturer made of every fixture type not in the library: %Ln files, %1", "", latest.count)
+                              .arg(dialog.formatSize(latest.size))
+            }
             Item { Layout.fillWidth: true }
             Label {
                 visible: dialog.share.queueTotal > 0

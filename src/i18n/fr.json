@@ -564,6 +564,12 @@
     "many": "Cocher les %Ln de résultats absents de la bibliothèque",
     "other": "Cocher les %Ln résultats absents de la bibliothèque"
   },
+  "Tick the manufacturers' latest": "Cocher les dernières des fabricants",
+  "The latest revision the manufacturer made of every fixture type not in the library: %Ln files, %1": {
+    "one": "La dernière révision du fabricant du type absent de la bibliothèque : %Ln fichier, %1",
+    "many": "La dernière révision du fabricant de chaque type absent de la bibliothèque : %Ln de fichiers, %1",
+    "other": "La dernière révision du fabricant de chaque type absent de la bibliothèque : %Ln fichiers, %1"
+  },
   "Downloading %1 of %2…": "Téléchargement %1 sur %2…",
   "Stop": "Arrêter",
   "Download %Ln": {

@@ -4617,6 +4617,29 @@ private slots:
         QCOMPARE(share.checkedCount(), 1);
     }
 
+    void shareTicksTheManufacturersLatest() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        GdtfShare share(&library);
+        auto entry = [](int rid, const char *fixture, qint64 modified, const char *uploader, double size) {
+            return QJsonObject{{"rid", rid}, {"manufacturer", "Acme"}, {"fixture", fixture}, {"revision", "r"},
+                               {"lastModified", modified}, {"uploader", uploader}, {"uuid", QString(fixture) + "-uuid"},
+                               {"filesize", size}, {"modes", QJsonArray{}}};
+        };
+        // Spot: two by the maker and a later one by a user; Wash: a user's only.
+        share.setList({entry(1, "Spot", 100, "Manuf.", 1000), entry(2, "Spot", 200, "Manuf.", 3000),
+                       entry(3, "Spot", 300, "User", 9000), entry(4, "Wash", 150, "User", 5000),
+                       entry(5, "Beam", 120, "Manuf.", 2000)});
+        // Whatever the search.
+        share.setQuery("wash");
+        const QVariantMap latest = share.manufacturersLatest();
+        QCOMPARE(latest.value("count").toInt(), 2);
+        QCOMPARE(latest.value("size").toDouble(), 5000.0);
+        share.checkManufacturersLatest();
+        QCOMPARE(share.checkedCount(), 2);
+        QCOMPARE(share.checkedSize(), 5000.0);
+    }
+
     void libraryMovesToAChosenFolder() {
         QTemporaryDir dir;
         auto *picker = new FakePicker;

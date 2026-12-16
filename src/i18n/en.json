@@ -537,6 +537,11 @@
     "one": "Tick the match not in the library",
     "other": "Tick all %Ln matches not in the library"
   },
+  "Tick the manufacturers' latest": "Tick the manufacturers' latest",
+  "The latest revision the manufacturer made of every fixture type not in the library: %Ln files, %1": {
+    "one": "The latest revision the manufacturer made of the fixture type not in the library: %Ln file, %1",
+    "other": "The latest revision the manufacturer made of every fixture type not in the library: %Ln files, %1"
+  },
   "Downloading %1 of %2…": "Downloading %1 of %2…",
   "Stop": "Stop",
   "Download %Ln": {

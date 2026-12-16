@@ -14,7 +14,7 @@ This guide walks through the app. The **?** key lists every shortcut.
 
 ## The fixture library
 
-- Fixture types are GDTF files. Add them from a file, or from **GDTF Share** with your account: its window searches the share and fetches the files.
+- Fixture types are GDTF files. Add them from a file, or from **GDTF Share** with your account: its window searches the share and fetches the files. **Tick the manufacturers' latest** ticks, in one go, the latest revision each maker published of every type you do not have yet (some 4,400 files, 7.4 GB), then **Download** fetches them one after the other.
 - The same window lists the newer revisions of the types you have and fetches them; plans that used the old ones move onto the new.
 - Conventional fixtures come with LXCAD as Generic types: PAR 64, profiles, PCs and blinders.
 - An MVR scene opened adds its fixture types to the library.

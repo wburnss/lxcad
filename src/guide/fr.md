@@ -14,7 +14,7 @@ Ce guide fait le tour de l'application. La touche **?** liste tous les raccourci
 
 ## La bibliothèque de projecteurs
 
-- Les types de projecteurs sont des fichiers GDTF. Ajoute-les depuis un fichier, ou depuis **GDTF Share** avec ton compte : sa fenêtre cherche sur le site et télécharge les fichiers.
+- Les types de projecteurs sont des fichiers GDTF. Ajoute-les depuis un fichier, ou depuis **GDTF Share** avec ton compte : sa fenêtre cherche sur le site et télécharge les fichiers. **Cocher les dernières des fabricants** coche d'un coup la dernière révision publiée par chaque fabricant de tous les types que tu n'as pas encore (environ 4 400 fichiers, 7,4 Go), puis **Télécharger** les récupère l'un après l'autre.
 - La même fenêtre liste les révisions plus récentes des types que tu as et les télécharge ; les plans qui utilisaient les anciennes passent sur les nouvelles.
 - Des projecteurs traditionnels sont fournis comme types Generic : PAR 64, découpes, PC et blinders.
 - Une scène MVR ouverte ajoute ses types de projecteurs à la bibliothèque.

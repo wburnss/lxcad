@@ -79,6 +79,12 @@ public:
     Q_INVOKABLE void setChecked(int rid, bool checked);
     // Ticks every match of the search not in the library yet, shown or not; false clears every tick.
     Q_INVOKABLE void checkAll(bool checked);
+    // Ticks the latest revision the manufacturer made of every fixture type
+    // on GDTF Share, whatever the search: those with a revision in the library
+    // already are left out (Update library brings them up to date).
+    Q_INVOKABLE void checkManufacturersLatest();
+    // What that would tick: { count, size } (size in bytes).
+    Q_INVOKABLE QVariantMap manufacturersLatest() const;
     // Downloads the ticked entries one after the other.
     Q_INVOKABLE void downloadChecked();
     // Stops a batch after the file on its way.
@@ -117,6 +123,7 @@ private:
     void nextDownload();
     bool inLibrary(int rid) const;
     QJsonObject entry(int rid) const;
+    QList<int> manufacturersLatestRids() const;
     QList<int> m_matchedRids; // every match of the search, latest revision of each fixture
     QSet<int> m_checked;
     QList<int> m_downloadQueue;

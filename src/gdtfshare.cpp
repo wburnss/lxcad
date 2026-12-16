@@ -350,6 +350,48 @@ void GdtfShare::checkAll(bool checked) {
     filter();
 }
 
+QList<int> GdtfShare::manufacturersLatestRids() const {
+    // The fixture types with a revision in the library already, by uuid.
+    QSet<QString> have;
+    QHash<QString, QJsonObject> latest;
+    for (const QJsonValue &v : std::as_const(m_list)) {
+        const QJsonObject o = v.toObject();
+        const QString key = o.value(QStringLiteral("uuid")).toString(o.value(QStringLiteral("manufacturer")).toString()
+                                                                    + QLatin1Char(' ') + o.value(QStringLiteral("fixture")).toString());
+        if (inLibrary(o.value(QStringLiteral("rid")).toVariant().toInt()))
+            have.insert(key);
+        if (!o.value(QStringLiteral("uploader")).toString().startsWith(QLatin1String("Manuf")))
+            continue;
+        const auto it = latest.constFind(key);
+        if (it == latest.constEnd()
+            || o.value(QStringLiteral("lastModified")).toVariant().toLongLong() > it->value(QStringLiteral("lastModified")).toVariant().toLongLong())
+            latest.insert(key, o);
+    }
+    QList<int> rids;
+    for (auto it = latest.cbegin(); it != latest.cend(); ++it)
+        if (!have.contains(it.key()))
+            rids.append(it->value(QStringLiteral("rid")).toVariant().toInt());
+    return rids;
+}
+
+QVariantMap GdtfShare::manufacturersLatest() const {
+    const QList<int> rids = manufacturersLatestRids();
+    const QSet<int> set(rids.cbegin(), rids.cend());
+    double size = 0;
+    for (const QJsonValue &v : std::as_const(m_list)) {
+        const QJsonObject o = v.toObject();
+        if (set.contains(o.value(QStringLiteral("rid")).toVariant().toInt()))
+            size += o.value(QStringLiteral("filesize")).toVariant().toDouble();
+    }
+    return {{QStringLiteral("count"), int(rids.size())}, {QStringLiteral("size"), size}};
+}
+
+void GdtfShare::checkManufacturersLatest() {
+    for (int rid : manufacturersLatestRids())
+        m_checked.insert(rid);
+    filter();
+}
+
 void GdtfShare::downloadChecked() {
     if (m_queueTotal > 0 || m_checked.isEmpty())
         return;
