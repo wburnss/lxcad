@@ -58,6 +58,7 @@ void SheetView::countPages() {
     const QString was = kind();
     const QStringList pages = m_plan ? m_plan->sheetPageList() : QStringList{QStringLiteral("top")};
     const bool changed = pages != m_pages;
+    const QStringList before = m_pages;
     m_pages = pages;
     if (int(m_pages.size()) != m_pageCount) {
         m_pageCount = int(m_pages.size());
@@ -67,6 +68,15 @@ void SheetView::countPages() {
         m_page = m_wanted;
     else if (changed && !was.isEmpty() && m_pages.value(m_page) != was && m_pages.contains(was))
         m_page = int(m_pages.indexOf(was));
+    else if (changed && !was.isEmpty() && !m_pages.contains(was)) {
+        // Its kind taken out (laid flat unticked): the page before it still
+        // there, the plan for the laid flat one; else what took its place.
+        for (int i = std::min(m_page, int(before.size())) - 1; i >= 0; --i)
+            if (m_pages.contains(before[i])) {
+                m_page = int(m_pages.indexOf(before[i]));
+                break;
+            }
+    }
     if (m_page >= m_pageCount)
         m_page = std::max(0, m_pageCount - 1);
     if (changed)
@@ -218,15 +228,62 @@ bool resizesOnTheLeft(const Plan &plan, const QString &view) {
 } // namespace
 
 bool SheetView::blockEdgeAt(double x, double y) const {
+    return !blockHandleAt(x, y).isEmpty();
+}
+
+namespace {
+// Its height's edge: the top when it sits low on the plan, else the bottom.
+bool resizesAtTheTop(const Plan &plan, const QString &view) {
+    return plan.blockOnPlan(view) && plan.blockPlace(view).y() >= 0.5;
+}
+} // namespace
+
+QString SheetView::blockHandleAt(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);
     if (!drawing() || page.isEmpty())
-        return false;
-    const QRectF block = m_plan->sheetBlock(page, dpmm, nullptr, kind());
-    const double edge = resizesOnTheLeft(*m_plan, kind()) ? block.left() : block.right();
+        return QString();
+    const QString view = kind();
+    const QRectF frame = m_plan->sheetBlockFrame(page, dpmm, view);
+    const double side = resizesOnTheLeft(*m_plan, view) ? frame.left() : frame.right();
+    const double end = resizesAtTheTop(*m_plan, view) ? frame.top() : frame.bottom();
     // A few pixels either side of it, or more when the sheet is large on screen.
     const double reach = std::max(5.0, 1.5 * dpmm);
-    return std::abs(x - edge) <= reach && y >= block.top() && y <= block.bottom();
+    const bool onSide = std::abs(x - side) <= reach, onEnd = std::abs(y - end) <= reach;
+    const bool alongSide = y >= frame.top() - reach && y <= frame.bottom() + reach;
+    const bool alongEnd = x >= frame.left() - reach && x <= frame.right() + reach;
+    if (onSide && onEnd)
+        return QStringLiteral("corner");
+    if (onSide && alongSide)
+        return QStringLiteral("side");
+    if (onEnd && alongEnd)
+        return QStringLiteral("end");
+    return QString();
+}
+
+void SheetView::resizeBlockBy(const QString &handle, double x, double y) {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!drawing() || page.isEmpty())
+        return;
+    const QString view = kind();
+    const QRectF frame = m_plan->sheetBlockFrame(page, dpmm, view);
+    if (frame.width() <= 0 || frame.height() <= 0)
+        return;
+    const double width = resizesOnTheLeft(*m_plan, view) ? frame.right() - x : x - frame.left();
+    const double height = resizesAtTheTop(*m_plan, view) ? frame.bottom() - y : y - frame.top();
+    if (handle == QLatin1String("side")) {
+        m_plan->resizeBlockWidth(m_plan->blockWidth(view) * width / frame.width(), view);
+    } else if (handle == QLatin1String("end")) {
+        m_plan->resizeBlockHeight(std::max(1.0, height) / dpmm, view);
+    } else if (handle == QLatin1String("corner")) {
+        // All of it, text too, as its width goes; a height set goes with it.
+        const double ratio = width / frame.width();
+        const double before = m_plan->blockSize(view);
+        m_plan->resizeBlock(before * ratio, view);
+        if (m_plan->blockHeight(view) > 0)
+            m_plan->resizeBlockHeight(m_plan->blockHeight(view) * m_plan->blockSize(view) / before, view);
+    }
 }
 
 void SheetView::resizeBlockTo(double x) {

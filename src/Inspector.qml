@@ -428,44 +428,64 @@ Rectangle {
                 // Whom to call: in the title block of the plan and the elevations, when ticked.
                 CheckBox {
                     objectName: "contactShown"
-                    text: qsTr("Contact in the title block")
-                    checked: plan.contact.shown === true
-                    onToggled: { plan.setContact("shown", checked); checked = Qt.binding(() => plan.contact.shown === true) }
+                    text: qsTr("Contacts in the title block")
+                    checked: plan.contactsShown
+                    onToggled: { plan.contactsShown = checked; checked = Qt.binding(() => plan.contactsShown) }
                 }
-                GridLayout {
-                    Layout.fillWidth: true
-                    visible: plan.contact.shown === true
-                    columns: 2
-                    columnSpacing: 8
-                    rowSpacing: 8
-                    InspectorField {
-                        objectName: "contactFirstName"
+                Repeater {
+                    model: plan.contactsShown ? plan.contacts : []
+                    delegate: ColumnLayout {
+                        id: contactCard
+                        required property var modelData
+                        required property int index
                         Layout.fillWidth: true
-                        label: qsTr("First name")
-                        value: plan.contact.firstName || ""
-                        onCommitted: (t) => plan.setContact("firstName", t)
+                        spacing: 6
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Contact %1").arg(contactCard.index + 1)
+                                color: win.muted
+                                font.pixelSize: 12
+                            }
+                            ToolButton {
+                                objectName: "contactRemove" + contactCard.index
+                                text: "✕"
+                                focusPolicy: Qt.NoFocus
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Remove this contact")
+                                onClicked: plan.removeContact(contactCard.index)
+                            }
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: 8
+                            rowSpacing: 8
+                            Repeater {
+                                model: [["role", qsTr("Role")], ["company", qsTr("Company")],
+                                        ["firstName", qsTr("First name")], ["lastName", qsTr("Last name")],
+                                        ["phone", qsTr("Phone")], ["email", qsTr("Email")]]
+                                delegate: InspectorField {
+                                    required property var modelData
+                                    objectName: "contact" + contactCard.index + "_" + modelData[0]
+                                    Layout.fillWidth: true
+                                    label: modelData[1]
+                                    value: contactCard.modelData[modelData[0]] || ""
+                                    onCommitted: (t) => plan.setContact(contactCard.index, modelData[0], t)
+                                }
+                            }
+                        }
                     }
-                    InspectorField {
-                        objectName: "contactLastName"
-                        Layout.fillWidth: true
-                        label: qsTr("Last name")
-                        value: plan.contact.lastName || ""
-                        onCommitted: (t) => plan.setContact("lastName", t)
-                    }
-                    InspectorField {
-                        objectName: "contactPhone"
-                        Layout.fillWidth: true
-                        label: qsTr("Phone")
-                        value: plan.contact.phone || ""
-                        onCommitted: (t) => plan.setContact("phone", t)
-                    }
-                    InspectorField {
-                        objectName: "contactEmail"
-                        Layout.fillWidth: true
-                        label: qsTr("Email")
-                        value: plan.contact.email || ""
-                        onCommitted: (t) => plan.setContact("email", t)
-                    }
+                }
+                Button {
+                    objectName: "contactAdd"
+                    visible: plan.contactsShown
+                    text: qsTr("Add a contact")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
+                    onClicked: plan.addContact()
                 }
                 Label {
                     Layout.fillWidth: true

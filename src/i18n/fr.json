@@ -895,10 +895,16 @@
     "many": "%1 · groupe de %Ln",
     "other": "%1 · groupe de %Ln"
   },
-  "Contact in the title block": "Contact dans le cartouche",
   "First name": "Prénom",
   "Last name": "Nom",
   "Phone": "Téléphone",
   "Email": "Mail",
-  "Contact": "Contact"
+  "Contact": "Contact",
+  "Contacts in the title block": "Contacts dans le cartouche",
+  "Contact %1": "Contact %1",
+  "Remove this contact": "Retirer ce contact",
+  "Role": "Fonction",
+  "Company": "Entreprise",
+  "Add a contact": "Ajouter un contact",
+  "Contacts": "Contacts"
 }

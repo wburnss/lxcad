@@ -568,25 +568,67 @@ void Plan::setVenue(const QString &venue) {
     commit();
 }
 
-QVariantMap Plan::contact() const {
-    return {{QStringLiteral("shown"), m_contact.shown}, {QStringLiteral("lastName"), m_contact.lastName},
-            {QStringLiteral("firstName"), m_contact.firstName}, {QStringLiteral("phone"), m_contact.phone},
-            {QStringLiteral("email"), m_contact.email}};
+namespace {
+const char *const kContactKeys[] = {"firstName", "lastName", "role", "company", "phone", "email"};
+QString *contactField(Plan::Contact &c, const QString &key) {
+    if (key == QLatin1String("firstName")) return &c.firstName;
+    if (key == QLatin1String("lastName")) return &c.lastName;
+    if (key == QLatin1String("role")) return &c.role;
+    if (key == QLatin1String("company")) return &c.company;
+    if (key == QLatin1String("phone")) return &c.phone;
+    if (key == QLatin1String("email")) return &c.email;
+    return nullptr;
+}
+} // namespace
+
+QVariantList Plan::contacts() const {
+    QVariantList out;
+    for (Contact c : m_contacts) {
+        QVariantMap m;
+        for (const char *key : kContactKeys)
+            m.insert(QLatin1String(key), *contactField(c, QLatin1String(key)));
+        out.append(m);
+    }
+    return out;
 }
 
-void Plan::setContact(const QString &key, const QVariant &value) {
-    Contact c = m_contact;
-    if (key == QLatin1String("shown")) c.shown = value.toBool();
-    else if (key == QLatin1String("lastName")) c.lastName = value.toString().trimmed();
-    else if (key == QLatin1String("firstName")) c.firstName = value.toString().trimmed();
-    else if (key == QLatin1String("phone")) c.phone = value.toString().trimmed();
-    else if (key == QLatin1String("email")) c.email = value.toString().trimmed();
-    else return;
-    if (c.shown == m_contact.shown && c.lastName == m_contact.lastName && c.firstName == m_contact.firstName
-        && c.phone == m_contact.phone && c.email == m_contact.email)
+void Plan::setContactsShown(bool shown) {
+    if (shown == m_contactsShown)
         return;
     checkpoint();
-    m_contact = c;
+    m_contactsShown = shown;
+    // Shown with none yet: one to fill in.
+    if (shown && m_contacts.isEmpty())
+        m_contacts.append(Contact());
+    commit();
+}
+
+int Plan::addContact() {
+    checkpoint();
+    m_contacts.append(Contact());
+    m_contactsShown = true;
+    commit();
+    return int(m_contacts.size()) - 1;
+}
+
+void Plan::removeContact(int index) {
+    if (index < 0 || index >= m_contacts.size())
+        return;
+    checkpoint();
+    m_contacts.removeAt(index);
+    commit();
+}
+
+void Plan::setContact(int index, const QString &key, const QString &value) {
+    if (index < 0 || index >= m_contacts.size())
+        return;
+    Contact c = m_contacts[index];
+    QString *field = contactField(c, key);
+    if (!field || *field == value.trimmed())
+        return;
+    *field = value.trimmed();
+    checkpoint();
+    m_contacts[index] = c;
     commit();
 }
 
@@ -934,6 +976,42 @@ void Plan::resizeBlock(double size, const QString &view) {
     else
         m_blockSizes.insert(view, size);
     commit();
+}
+
+void Plan::resizeBlockWidth(double width, const QString &view) {
+    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+        return;
+    width = std::clamp(std::round(width * 100) / 100, 0.5, 2.5);
+    if (std::abs(width - 1) < 0.03)
+        width = 1;
+    if (width == blockWidth(view))
+        return;
+    if (width == 1)
+        m_blockWidths.remove(view);
+    else
+        m_blockWidths.insert(view, width);
+    commit();
+}
+
+void Plan::resizeBlockHeight(double heightMm, const QString &view) {
+    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+        return;
+    heightMm = heightMm <= 0 ? 0 : std::max(20.0, std::round(heightMm));
+    if (heightMm == blockHeight(view))
+        return;
+    if (heightMm == 0)
+        m_blockHeights.remove(view);
+    else
+        m_blockHeights.insert(view, heightMm);
+    commit();
+}
+
+void Plan::resetBlockSize(const QString &view) {
+    beginBlockMove();
+    resizeBlock(1, view);
+    resizeBlockWidth(1, view);
+    resizeBlockHeight(0, view);
+    endBlockMove();
 }
 
 void Plan::setBlockSize(double size, const QString &view) {
@@ -4957,10 +5035,17 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("version"), 1},
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
-        {QStringLiteral("contact"), m_contact.isEmpty() && !m_contact.shown ? QJsonValue() : QJsonValue(QJsonObject{
-             {QStringLiteral("shown"), m_contact.shown}, {QStringLiteral("lastName"), m_contact.lastName},
-             {QStringLiteral("firstName"), m_contact.firstName}, {QStringLiteral("phone"), m_contact.phone},
-             {QStringLiteral("email"), m_contact.email}})},
+        {QStringLiteral("contacts"), m_contacts.isEmpty() && !m_contactsShown ? QJsonValue() : [this] {
+             QJsonArray list;
+             for (Contact c : m_contacts) {
+                 QJsonObject o;
+                 for (const char *key : kContactKeys)
+                     if (const QString v = *contactField(c, QLatin1String(key)); !v.isEmpty())
+                         o.insert(QLatin1String(key), v);
+                 list.append(o);
+             }
+             return QJsonValue(QJsonObject{{QStringLiteral("shown"), m_contactsShown}, {QStringLiteral("list"), list}});
+         }()},
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("loadsInFrench"), m_loadsInFrench},
         {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
@@ -5029,6 +5114,18 @@ QJsonObject Plan::toJson() const {
              for (auto it = m_blockSizes.cbegin(); it != m_blockSizes.cend(); ++it)
                  sizes.insert(it.key(), it.value());
              return QJsonValue(sizes);
+         }()},
+        {QStringLiteral("blockWidth"), m_blockWidths.isEmpty() ? QJsonValue() : [this] {
+             QJsonObject o;
+             for (auto it = m_blockWidths.cbegin(); it != m_blockWidths.cend(); ++it)
+                 o.insert(it.key(), it.value());
+             return QJsonValue(o);
+         }()},
+        {QStringLiteral("blockHeight"), m_blockHeights.isEmpty() ? QJsonValue() : [this] {
+             QJsonObject o;
+             for (auto it = m_blockHeights.cbegin(); it != m_blockHeights.cend(); ++it)
+                 o.insert(it.key(), it.value());
+             return QJsonValue(o);
          }()},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("layers"), layers},
@@ -5106,11 +5203,26 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     }
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
+    m_contacts.clear();
+    m_contactsShown = false;
     {
-        const QJsonObject c = json.value(QStringLiteral("contact")).toObject();
-        m_contact = {c.value(QStringLiteral("shown")).toBool(), c.value(QStringLiteral("lastName")).toString(),
-                     c.value(QStringLiteral("firstName")).toString(), c.value(QStringLiteral("phone")).toString(),
-                     c.value(QStringLiteral("email")).toString()};
+        const auto read = [&](const QJsonObject &o) {
+            Contact c;
+            for (const char *key : kContactKeys)
+                *contactField(c, QLatin1String(key)) = o.value(QLatin1String(key)).toString();
+            return c;
+        };
+        const QJsonObject all = json.value(QStringLiteral("contacts")).toObject();
+        m_contactsShown = all.value(QStringLiteral("shown")).toBool();
+        for (const QJsonValue &v : all.value(QStringLiteral("list")).toArray())
+            m_contacts.append(read(v.toObject()));
+        // The one contact of before.
+        const QJsonObject one = json.value(QStringLiteral("contact")).toObject();
+        if (!one.isEmpty() && m_contacts.isEmpty()) {
+            m_contactsShown = one.value(QStringLiteral("shown")).toBool();
+            if (const Contact c = read(one); !c.isEmpty())
+                m_contacts.append(c);
+        }
     }
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     m_loadsInFrench = json.value(QStringLiteral("loadsInFrench")).toBool();
@@ -5215,6 +5327,16 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
             if (size != 1)
                 m_blockSizes.insert(QLatin1String(view), std::clamp(size, kMinBlockSize, kMaxBlockSize));
         }
+        m_blockWidths.clear();
+        m_blockHeights.clear();
+        const QJsonObject widths = json.value(QStringLiteral("blockWidth")).toObject();
+        const QJsonObject heights = json.value(QStringLiteral("blockHeight")).toObject();
+        for (const char *view : {"top", "front", "side"}) {
+            if (const double w = widths.value(QLatin1String(view)).toDouble(1); w != 1)
+                m_blockWidths.insert(QLatin1String(view), std::clamp(w, 0.5, 2.5));
+            if (const double h = heights.value(QLatin1String(view)).toDouble(0); h > 0)
+                m_blockHeights.insert(QLatin1String(view), std::max(20.0, h));
+        }
     }
     m_pipes.clear();
     m_fixtures.clear();
@@ -5281,7 +5403,8 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
 void Plan::clear() {
     m_title.clear();
     m_venue.clear();
-    m_contact = {};
+    m_contacts.clear();
+    m_contactsShown = false;
     m_paper = QStringLiteral("A3");
     m_loadsInFrench = false;
     // The 3D pages are pictures taken from the 3D view: none until one is.
@@ -5292,6 +5415,8 @@ void Plan::clear() {
     m_reportColumns = defaultReportColumns();
     m_blockPlaces.clear();
     m_blockSizes.clear();
+    m_blockWidths.clear();
+    m_blockHeights.clear();
     m_sheetOffsets.clear();
     m_groupNames.clear();
     m_groupParents.clear();

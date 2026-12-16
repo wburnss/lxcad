@@ -74,6 +74,11 @@ public:
     // side towards the drawing. Whether (x, y) is on it, and that edge taken
     // to x (between Plan::beginBlockMove and endBlockMove).
     Q_INVOKABLE bool blockEdgeAt(double x, double y) const;
+    // Which of its handles is at (x, y): "side" (its width alone), "end" (its
+    // height alone: its bottom, or its top when it sits low on the plan),
+    // "corner" (all of it, text too) or nothing; and that handle taken to (x, y).
+    Q_INVOKABLE QString blockHandleAt(double x, double y) const;
+    Q_INVOKABLE void resizeBlockBy(const QString &handle, double x, double y);
     // Whether (x, y) is in the frame of the drawing; the drawing moved in it
     // by (dx, dy) pixels (between Plan::beginSheetMove and endSheetMove).
     Q_INVOKABLE bool drawingAt(double x, double y) const;

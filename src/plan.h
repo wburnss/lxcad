@@ -275,9 +275,10 @@ class Plan : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
     Q_PROPERTY(QString venue READ venue WRITE setVenue NOTIFY changed)
-    // Whom to call about the plan, in its title block when shown:
-    // { shown, lastName, firstName, phone, email }.
-    Q_PROPERTY(QVariantMap contact READ contact NOTIFY changed)
+    // Whom to call about the plan, in its title block when shown: each
+    // { firstName, lastName, role, company, phone, email }.
+    Q_PROPERTY(QVariantList contacts READ contacts NOTIFY changed)
+    Q_PROPERTY(bool contactsShown READ contactsShown WRITE setContactsShown NOTIFY changed)
     Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
     // The load calculation's pages again in French, each after its own.
     Q_PROPERTY(bool loadsInFrench READ loadsInFrench WRITE setLoadsInFrench NOTIFY changed)
@@ -317,9 +318,20 @@ public:
     void setTitle(const QString &title);
     QString venue() const { return m_venue; }
     void setVenue(const QString &venue);
-    QVariantMap contact() const;
-    // key: "shown" (bool), "lastName", "firstName", "phone" or "email".
-    Q_INVOKABLE void setContact(const QString &key, const QVariant &value);
+    struct Contact {
+        QString firstName, lastName, role, company, phone, email;
+        bool isEmpty() const {
+            return firstName.isEmpty() && lastName.isEmpty() && role.isEmpty() && company.isEmpty() && phone.isEmpty() && email.isEmpty();
+        }
+    };
+    QVariantList contacts() const;
+    bool contactsShown() const { return m_contactsShown; }
+    void setContactsShown(bool shown);
+    // Another, empty, at the end (and shown); one taken out; one's
+    // "firstName", "lastName", "role", "company", "phone" or "email".
+    Q_INVOKABLE int addContact();
+    Q_INVOKABLE void removeContact(int index);
+    Q_INVOKABLE void setContact(int index, const QString &key, const QString &value);
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
     int sketchDetail() const { return m_sketchDetail; }
@@ -907,6 +919,16 @@ public:
     Q_INVOKABLE void setBlockSize(double size, const QString &view = QStringLiteral("top"));
     // Resizing it by hand, between beginBlockMove and endBlockMove.
     void resizeBlock(double size, const QString &view = QStringLiteral("top"));
+    // Its width alone, times its usual one at its text's size (0.5 to 2.5),
+    // and its height alone, paper mm (0: as tall as what is in it).
+    Q_INVOKABLE double blockWidth(const QString &view = QStringLiteral("top")) const { return m_blockWidths.value(view, 1.0); }
+    Q_INVOKABLE double blockHeight(const QString &view = QStringLiteral("top")) const { return m_blockHeights.value(view, 0.0); }
+    void resizeBlockWidth(double width, const QString &view = QStringLiteral("top"));
+    void resizeBlockHeight(double heightMm, const QString &view = QStringLiteral("top"));
+    // Back to its usual size, width and height.
+    Q_INVOKABLE void resetBlockSize(const QString &view = QStringLiteral("top"));
+    // The title block's frame as drawn: as tall as what is in it, or as set.
+    QRectF sheetBlockFrame(const QRectF &page, double dpmm, const QString &view = QStringLiteral("top")) const;
     // The title block's frame on the sheet's `page`.
     // `room` gets the height it may take.
     QRectF sheetBlock(const QRectF &page, double dpmm, double *room = nullptr, const QString &view = QStringLiteral("top")) const;
@@ -1041,11 +1063,8 @@ private:
     Library *m_library;
     QString m_title;
     QString m_venue;
-    struct Contact {
-        bool shown = false;
-        QString lastName, firstName, phone, email;
-        bool isEmpty() const { return lastName.isEmpty() && firstName.isEmpty() && phone.isEmpty() && email.isEmpty(); }
-    } m_contact;
+    QList<Contact> m_contacts;
+    bool m_contactsShown = false;
     QString m_paper = QStringLiteral("A3");
     bool m_loadsInFrench = false;
     int m_sketchDetail = 0;
@@ -1131,6 +1150,8 @@ private:
     QStringList m_sheetPages{QStringLiteral("top"), QStringLiteral("report"), QStringLiteral("positions")};
     QHash<QString, QPointF> m_blockPlaces;
     QHash<QString, double> m_blockSizes; // only those not 1
+    QHash<QString, double> m_blockWidths; // only those not 1
+    QHash<QString, double> m_blockHeights; // paper mm, only those set
     QHash<QString, QPointF> m_sheetOffsets;
     // Writes the title block from `at`, `width` wide and at most `room` high,
     // `k` times the usual size; draws it only when `draw`. Its height.

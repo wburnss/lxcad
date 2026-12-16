@@ -857,10 +857,16 @@
     "one": "%1 · group of %Ln",
     "other": "%1 · group of %Ln"
   },
-  "Contact in the title block": "Contact in the title block",
   "First name": "First name",
   "Last name": "Last name",
   "Phone": "Phone",
   "Email": "Email",
-  "Contact": "Contact"
+  "Contact": "Contact",
+  "Contacts in the title block": "Contacts in the title block",
+  "Contact %1": "Contact %1",
+  "Remove this contact": "Remove this contact",
+  "Role": "Role",
+  "Company": "Company",
+  "Add a contact": "Add a contact",
+  "Contacts": "Contacts"
 }

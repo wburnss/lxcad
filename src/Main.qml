@@ -1710,6 +1710,7 @@ ApplicationWindow {
                                 property bool labelDragging: false
                                 property bool blockDragging: false
                                 property bool blockResizing: false
+                                property string blockHandle: "" // the title block's handle being dragged
                                 property bool drawingMoving: false
                                 // A report column taken by its heading, and where it would go.
                                 property string columnKey: ""
@@ -1725,8 +1726,12 @@ ApplicationWindow {
                                 property bool onPlan: false // the label dragged is a note's or a dimension's
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                 cursorShape: turning ? Qt.ClosedHandCursor : sheetView.kind === "3d" ? Qt.OpenHandCursor
-                                           : blockResizing || (sheetView.drawing && containsMouse && plan.revision >= 0
-                                                               && sheetView.blockEdgeAt(mouseX, mouseY)) ? Qt.SizeHorCursor
+                                           : (blockResizing ? blockHandle : sheetView.drawing && containsMouse && plan.revision >= 0
+                                                               ? sheetView.blockHandleAt(mouseX, mouseY) : "") === "side" ? Qt.SizeHorCursor
+                                           : (blockResizing ? blockHandle : sheetView.drawing && containsMouse && plan.revision >= 0
+                                                               ? sheetView.blockHandleAt(mouseX, mouseY) : "") === "end" ? Qt.SizeVerCursor
+                                           : (blockResizing ? blockHandle : sheetView.drawing && containsMouse && plan.revision >= 0
+                                                               ? sheetView.blockHandleAt(mouseX, mouseY) : "") === "corner" ? Qt.SizeFDiagCursor
                                            : labelDragging || blockDragging || columnKey !== "" ? Qt.ClosedHandCursor
                                            : drawingMoving || (win.sheetMoving && sheetView.drawing && containsMouse && plan.revision >= 0
                                                                && sheetView.drawingAt(mouseX, mouseY)) ? Qt.SizeAllCursor
@@ -1777,8 +1782,10 @@ ApplicationWindow {
                                         frameBand = Qt.rect(mouse.x, mouse.y, 0, 0)
                                         return
                                     }
-                                    // The title block's inner edge: dragged to make it smaller or bigger.
-                                    if (sheetView.drawing && mouse.button === Qt.LeftButton && sheetView.blockEdgeAt(mouse.x, mouse.y)) {
+                                    // The title block's edges: its side for its width, its end for its
+                                    // height, the corner between them for all of it, text too.
+                                    if (sheetView.drawing && mouse.button === Qt.LeftButton && sheetView.blockHandleAt(mouse.x, mouse.y) !== "") {
+                                        blockHandle = sheetView.blockHandleAt(mouse.x, mouse.y)
                                         plan.beginBlockMove()
                                         blockResizing = true
                                         return
@@ -1834,7 +1841,7 @@ ApplicationWindow {
                                         return
                                     }
                                     if (blockResizing) {
-                                        sheetView.resizeBlockTo(mouse.x)
+                                        sheetView.resizeBlockBy(blockHandle, mouse.x, mouse.y)
                                         return
                                     }
                                     if (drawingMoving) {
@@ -1901,7 +1908,7 @@ ApplicationWindow {
                                 }
                                 onDoubleClicked: (mouse) => {
                                     // On the title block's edge: back to its usual size.
-                                    if (sheetView.drawing && sheetView.blockEdgeAt(mouse.x, mouse.y)) plan.setBlockSize(1, sheetView.kind)
+                                    if (sheetView.drawing && sheetView.blockEdgeAt(mouse.x, mouse.y)) plan.resetBlockSize(sheetView.kind)
                                     // In the drawing's frame: moving the drawing in it, on or off.
                                     else if (sheetView.drawing && sheetView.drawingAt(mouse.x, mouse.y) && !sheetView.blockAt(mouse.x, mouse.y))
                                         win.sheetMoving = !win.sheetMoving
@@ -2142,6 +2149,7 @@ ApplicationWindow {
                             Repeater {
                                 model: [
                                     { text: qsTr("Plan"), kind: "top" },
+                                    { text: qsTr("Laid flat"), kind: "flat" },
                                     { text: qsTr("Front"), kind: "front" },
                                     { text: qsTr("Side"), kind: "side" },
                                     { text: qsTr("Fixture report"), kind: "report" },

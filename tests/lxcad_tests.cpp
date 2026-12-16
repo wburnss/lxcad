@@ -686,27 +686,89 @@ private slots:
         QCOMPARE(picked(), sorted({ids[0], ids[1]})); // Left still
     }
 
-    void aContactInTheTitleBlock() {
+    void aPageTakenOutShowsTheOneBefore() {
+        Fixture_ f;
+        for (const char *k : {"top", "front", "report"})
+            f.plan.setSheetPage(k, true);
+        f.plan.setSheetPage("positions", false);
+        SheetView v;
+        v.setPlan(&f.plan);
+        // Shown, then taken out: the page before it, not the one after.
+        v.show("front");
+        QCOMPARE(v.kind(), QString("front"));
+        f.plan.setSheetPage("front", false);
+        QCOMPARE(v.kind(), QString("top"));
+        // Another taken out: it stays where it is.
+        f.plan.setSheetPage("front", true);
+        v.show("top");
+        f.plan.setSheetPage("front", false);
+        QCOMPARE(v.kind(), QString("top"));
+    }
+
+    void contactsInTheTitleBlock() {
         Fixture_ f;
         f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 0, 0);
-        f.plan.setContact("firstName", " Alex ");
-        f.plan.setContact("lastName", "Example");
-        f.plan.setContact("phone", "+33 6 00 00 00 00");
-        f.plan.setContact("email", "alex@example.com");
-        QCOMPARE(f.plan.contact().value("firstName").toString(), QString("Alex"));
+        QCOMPARE(f.plan.addContact(), 0);
+        f.plan.setContact(0, "firstName", " Alex ");
+        f.plan.setContact(0, "lastName", "Example");
+        f.plan.setContact(0, "role", "Lighting designer");
+        f.plan.setContact(0, "company", "Example Lights");
+        f.plan.setContact(0, "phone", "+33 6 00 00 00 00");
+        QCOMPARE(f.plan.addContact(), 1);
+        f.plan.setContact(1, "firstName", "Sam");
+        f.plan.setContact(1, "role", "Rigger");
+        f.plan.setContact(1, "email", "sam@example.com");
+        QCOMPARE(f.plan.contacts().size(), 2);
+        QCOMPARE(f.plan.contacts()[0].toMap().value("firstName").toString(), QString("Alex"));
         QTemporaryDir dir;
-        // Off until asked for: not on the sheet.
+        f.plan.setContactsShown(false);
         QVERIFY(f.plan.exportPdf(dir.filePath("off.pdf")));
-        f.plan.setContact("shown", true);
+        f.plan.setContactsShown(true);
         QVERIFY(f.plan.exportPdf(dir.filePath("on.pdf")));
         QVERIFY(QFileInfo(dir.filePath("on.pdf")).size() > QFileInfo(dir.filePath("off.pdf")).size());
         // Kept in the file, and undone like the rest.
         Plan copy(&f.library);
         QVERIFY(copy.fromJson(f.plan.toJson()));
-        QCOMPARE(copy.contact().value("email").toString(), QString("alex@example.com"));
-        QCOMPARE(copy.contact().value("shown").toBool(), true);
+        QCOMPARE(copy.contacts().size(), 2);
+        QCOMPARE(copy.contacts()[1].toMap().value("email").toString(), QString("sam@example.com"));
+        QCOMPARE(copy.contacts()[0].toMap().value("company").toString(), QString("Example Lights"));
+        QVERIFY(copy.contactsShown());
+        f.plan.removeContact(0);
+        QCOMPARE(f.plan.contacts().size(), 1);
         f.plan.undo();
-        QCOMPARE(f.plan.contact().value("shown").toBool(), false);
+        QCOMPARE(f.plan.contacts().size(), 2);
+        // The one contact of before still opens.
+        QJsonObject old = f.plan.toJson();
+        old.remove("contacts");
+        old.insert("contact", QJsonObject{{"shown", true}, {"firstName", "Old"}, {"phone", "1"}});
+        Plan legacy(&f.library);
+        QVERIFY(legacy.fromJson(old));
+        QCOMPARE(legacy.contacts().size(), 1);
+        QVERIFY(legacy.contactsShown());
+    }
+
+    void titleBlockWidthAndHeight() {
+        Fixture_ f;
+        for (int i = 0; i < 6; ++i)
+            f.plan.addFixture(QString("Acme@Probe%1@1.gdtf").arg(i), "Standard", i * 1000, 0);
+        const QRectF page(0, 0, 400, 277);
+        const QRectF before = f.plan.sheetBlockFrame(page, 1);
+        f.plan.beginBlockMove();
+        f.plan.resizeBlockWidth(2);
+        f.plan.resizeBlockHeight(150);
+        f.plan.endBlockMove();
+        const QRectF after = f.plan.sheetBlockFrame(page, 1);
+        QVERIFY(after.width() > before.width() * 1.9);
+        QCOMPARE(after.height(), 150.0);
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.blockWidth(), 2.0);
+        QCOMPARE(copy.blockHeight(), 150.0);
+        f.plan.resetBlockSize();
+        QCOMPARE(f.plan.blockWidth(), 1.0);
+        QCOMPARE(f.plan.blockHeight(), 0.0);
     }
 
     void namesGroups() {
@@ -5118,17 +5180,33 @@ private slots:
             backend.plan()->undo();
             QVERIFY(!backend.plan()->hasSheetOffset());
             {
+                // Its side: its width alone.
+                const double y = sheet->height() * 0.15;
                 double x = 0;
-                for (; x < sheet->width() && !sheet->blockEdgeAt(x, sheet->height() * 0.5); x += 1) {}
+                for (; x < sheet->width() && sheet->blockHandleAt(x, y) != "side"; x += 1) {}
                 QVERIFY(x < sheet->width());
-                const QPoint edge = sheet->mapToScene(QPointF(x, sheet->height() * 0.5)).toPoint();
+                const QPoint edge = sheet->mapToScene(QPointF(x, y)).toPoint();
                 QTest::mousePress(window, Qt::LeftButton, {}, edge);
                 QTest::mouseMove(window, edge + QPoint(10, 0));
                 QTest::mouseMove(window, edge + QPoint(40, 0));
                 QTest::mouseRelease(window, Qt::LeftButton, {}, edge + QPoint(40, 0));
-                QVERIFY(backend.plan()->blockSize() < 0.95);
-                backend.plan()->undo();
+                QVERIFY(backend.plan()->blockWidth() < 0.95);
                 QCOMPARE(backend.plan()->blockSize(), 1.0);
+                backend.plan()->undo();
+                QCOMPARE(backend.plan()->blockWidth(), 1.0);
+                // Its bottom: its height alone.
+                const double bx = x + 30;
+                double by = 0;
+                for (; by < sheet->height() && sheet->blockHandleAt(bx, by) != "end"; by += 1) {}
+                QVERIFY(by < sheet->height());
+                const QPoint end = sheet->mapToScene(QPointF(bx, by)).toPoint();
+                QTest::mousePress(window, Qt::LeftButton, {}, end);
+                QTest::mouseMove(window, end + QPoint(0, 10));
+                QTest::mouseMove(window, end + QPoint(0, 40));
+                QTest::mouseRelease(window, Qt::LeftButton, {}, end + QPoint(0, 40));
+                QVERIFY(backend.plan()->blockHeight() > 0);
+                backend.plan()->undo();
+                QCOMPARE(backend.plan()->blockHeight(), 0.0);
             }
             // Alt+click on a layer's eye shows it alone; again, all of them.
             {

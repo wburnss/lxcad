@@ -33,7 +33,7 @@ constexpr double kInsetScale = 0.72;
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut, const QString &view) const {
     // Beside the title block, or the whole sheet when the block is on it.
     const bool onPlan = m_blockPlaces.contains(view);
-    const double sidebar = onPlan ? 0 : sidebarMm(m_paper) * blockSize(view) * dpmm + 6 * dpmm;
+    const double sidebar = onPlan ? 0 : sidebarMm(m_paper) * blockSize(view) * blockWidth(view) * dpmm + 6 * dpmm;
     const QRectF drawing(page.left(), page.top(), page.width() - sidebar, page.height());
     // The largest standard scale the whole plan fits at, or the part of it
     // chosen; an elevation all of it, from the floor up.
@@ -73,21 +73,39 @@ QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut, const 
     int scale = 100;
     QRectF drawing;
     sheetTransform(page, dpmm, &scale, &drawing, view);
+    const double setHeight = blockHeight(view) * dpmm; // 0: as tall as what is in it
     if (!m_blockPlaces.contains(view)) {
+        const double h = setHeight > 0 ? std::min(page.height(), setHeight) : page.height();
         if (roomOut)
-            *roomOut = page.height();
-        return QRectF(drawing.right() + 6 * dpmm, page.top(), sidebarMm(m_paper) * blockSize(view) * dpmm, page.height());
+            *roomOut = h;
+        return QRectF(drawing.right() + 6 * dpmm, page.top(), sidebarMm(m_paper) * blockSize(view) * blockWidth(view) * dpmm, h);
     }
-    // As tall as what is in it, where it was put in the room left.
+    // As tall as what is in it (or as set), where it was put in the room left.
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
-    const double w = insetMm(m_paper) * blockSize(view) * dpmm, room = drawing.height() - 4 * dpmm;
-    const double h = std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale * blockSize(view), scale, false, nullptr, view));
+    const double w = insetMm(m_paper) * blockSize(view) * blockWidth(view) * dpmm, room = drawing.height() - 4 * dpmm;
+    const double h = setHeight > 0 ? std::min(room, setHeight)
+                                   : std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale * blockSize(view), scale, false, nullptr, view));
     if (roomOut)
-        *roomOut = room;
+        *roomOut = setHeight > 0 ? h : room;
     const double x = drawing.left() + 2 * dpmm + blockPlace(view).x() * std::max(0.0, drawing.width() - w - 4 * dpmm);
     const double y = drawing.top() + 2 * dpmm + blockPlace(view).y() * std::max(0.0, drawing.height() - h - 4 * dpmm);
     return QRectF(x, y, w, h);
+}
+
+QRectF Plan::sheetBlockFrame(const QRectF &page, double dpmm, const QString &view) const {
+    double room = 0;
+    QRectF block = sheetBlock(page, dpmm, &room, view);
+    if (m_blockPlaces.contains(view) || blockHeight(view) > 0)
+        return block;
+    // Beside the drawing: as tall as what is in it.
+    int scale = 100;
+    sheetTransform(page, dpmm, &scale, nullptr, view);
+    QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&scratch);
+    block.setHeight(std::min(block.height(), titleBlock(painter, block.topLeft(), block.width(), room, dpmm, blockSize(view), scale, false,
+                                                        nullptr, view)));
+    return block;
 }
 
 void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<QPair<QString, QRectF>> *legendBoxes,
@@ -131,7 +149,7 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     const double h = titleBlock(painter, block.topLeft(), block.width(), room, dpmm, k, scale, true, legendBoxes, view);
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
-    painter.drawRect(QRectF(block.left(), block.top(), block.width(), std::min(block.height(), h)));
+    painter.drawRect(QRectF(block.left(), block.top(), block.width(), blockHeight(view) > 0 ? block.height() : std::min(block.height(), h)));
     painter.restore();
 }
 
@@ -165,22 +183,36 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
     if (view != QLatin1String("top"))
         write(view == QLatin1String("front") ? tr("Front view, from the audience") : tr("Side view, from stage left"), 3.2,
               true);
-    // Whom to call, when asked for: under a rule, name, phone and mail.
-    if (m_contact.shown && !m_contact.isEmpty()) {
+    // Whom to call, when asked for: under a rule, each with their role,
+    // name, company, phone and mail.
+    QList<Contact> shown;
+    for (const Contact &c : m_contacts)
+        if (!c.isEmpty())
+            shown.append(c);
+    if (m_contactsShown && !shown.isEmpty()) {
         y += 2 * mm;
         if (draw) {
             painter.setPen(QPen(Qt::black, 0.2 * mm));
             painter.drawLine(QPointF(x, y), QPointF(x + w, y));
         }
         y += 2 * mm;
-        write(tr("Contact"), 2.7, false, Qt::darkGray);
-        const QString name = QStringList{m_contact.firstName, m_contact.lastName.toUpper()}.join(QLatin1Char(' ')).trimmed();
-        if (!name.isEmpty())
-            write(name, 3.6, true);
-        if (!m_contact.phone.isEmpty())
-            write(m_contact.phone, 3.2, false);
-        if (!m_contact.email.isEmpty())
-            write(m_contact.email, 3.2, false);
+        write(shown.size() > 1 ? tr("Contacts") : tr("Contact"), 2.7, false, Qt::darkGray);
+        for (int i = 0; i < shown.size(); ++i) {
+            const Contact &c = shown[i];
+            if (i > 0)
+                y += 1.5 * mm;
+            if (!c.role.isEmpty())
+                write(c.role, 2.9, false, Qt::darkGray);
+            const QString name = QStringList{c.firstName, c.lastName.toUpper()}.join(QLatin1Char(' ')).trimmed();
+            if (!name.isEmpty())
+                write(name, 3.6, true);
+            if (!c.company.isEmpty())
+                write(c.company, 3.2, false);
+            if (!c.phone.isEmpty())
+                write(c.phone, 3.2, false);
+            if (!c.email.isEmpty())
+                write(c.email, 3.2, false);
+        }
     }
     y += 4 * mm;
 
@@ -199,48 +231,65 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
             it = legend.insert(key, {t, t ? t->label() : typeLabel(f.type), f.mode, footprint(f), 0, QColor(color)});
         ++it->count;
     }
-    const double tx = x + 17 * mm, tw = w - 17 * mm;
-    int listed = 0;
+    // As many columns as its width takes (a wider block: more side by side),
+    // filled a row at a time, each row as tall as its tallest entry.
+    const double gap = 4 * mm;
+    const int columns = std::max(1, int((w + gap) / (55 * mm + gap)));
+    const double cw = (w - gap * (columns - 1)) / columns;
+    QFont name = painter.font();
+    name.setPixelSize(std::max(1, int(3.2 * mm)));
+    name.setBold(true);
+    QFont small = name;
+    small.setBold(false);
+    small.setPixelSize(std::max(1, int(2.7 * mm)));
+    struct Laid { QString key; const Entry *e; QString title, detail; double titleH, detailH, height; };
+    QList<Laid> laid;
     for (const QString &key : legendKeys()) {
         if (!legend.contains(key))
             continue;
         const Entry &e = legend[key];
-        QFont name = painter.font();
-        name.setPixelSize(std::max(1, int(3.2 * mm)));
-        name.setBold(true);
-        QFont small = name;
-        small.setBold(false);
-        small.setPixelSize(std::max(1, int(2.7 * mm)));
         const QString title = QStringLiteral("%1 × %2").arg(e.count).arg(e.label);
         QString detail = tr("%1, %Ln channels", "", e.footprint).arg(e.mode);
         if (e.type && e.type->beamAngle > 0)
             detail += QStringLiteral("\n") + tr("Beam %1°").arg(QLocale().toString(e.type->beamAngle, 'g', 3));
+        const double tw = cw - 17 * mm;
         painter.setFont(name);
-        const QRectF titleBox = painter.boundingRect(QRectF(tx, y, tw, 1e6), Qt::TextWordWrap, title);
+        const double titleH = painter.boundingRect(QRectF(0, 0, tw, 1e6), Qt::TextWordWrap, title).height();
         painter.setFont(small);
-        const QRectF detailBox = painter.boundingRect(QRectF(tx, y, tw, 1e6), Qt::TextWordWrap, detail);
-        const double height = std::max(14 * mm, titleBox.height() + detailBox.height() + 3 * mm);
+        const double detailH = painter.boundingRect(QRectF(0, 0, tw, 1e6), Qt::TextWordWrap, detail).height();
+        laid.append({key, &e, title, detail, titleH, detailH, std::max(14 * mm, titleH + detailH + 3 * mm)});
+    }
+    int listed = 0;
+    for (int row = 0; row * columns < laid.size(); ++row) {
+        double height = 0;
+        for (int c = 0; c < columns && row * columns + c < laid.size(); ++c)
+            height = std::max(height, laid[row * columns + c].height);
         if (y + height > bottom - 8 * mm) {
             write(tr("and %Ln more types, in the report", "", int(legend.size()) - listed), 2.7, false, Qt::darkGray);
             break;
         }
-        if (draw) {
-            const double symbolPxPerMeter = e.type ? std::min(11 * mm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * mm)
-                                                   : 30 * mm;
-            PlanRenderer::paintSymbol(painter, e.type, QPointF(x + 7 * mm, y + 7 * mm), symbolPxPerMeter, 0,
-                                      e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black),
-                                      (m_paper == QLatin1String("A4") ? 0.12 : 0.18) * dpmm);
-            painter.setFont(name);
-            painter.setPen(Qt::black);
-            painter.drawText(QRectF(tx, y, tw, titleBox.height()), Qt::TextWordWrap, title);
-            painter.setFont(small);
-            painter.setPen(Qt::darkGray);
-            painter.drawText(QRectF(tx, y + titleBox.height() + 0.5 * mm, tw, detailBox.height()), Qt::TextWordWrap, detail);
+        for (int c = 0; c < columns && row * columns + c < laid.size(); ++c) {
+            const Laid &l = laid[row * columns + c];
+            const Entry &e = *l.e;
+            const double cx = x + c * (cw + gap), tx = cx + 17 * mm, tw = cw - 17 * mm;
+            if (draw) {
+                const double symbolPxPerMeter = e.type ? std::min(11 * mm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * mm)
+                                                       : 30 * mm;
+                PlanRenderer::paintSymbol(painter, e.type, QPointF(cx + 7 * mm, y + 7 * mm), symbolPxPerMeter, 0,
+                                          e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black),
+                                          (m_paper == QLatin1String("A4") ? 0.12 : 0.18) * dpmm);
+                painter.setFont(name);
+                painter.setPen(Qt::black);
+                painter.drawText(QRectF(tx, y, tw, l.titleH), Qt::TextWordWrap, l.title);
+                painter.setFont(small);
+                painter.setPen(Qt::darkGray);
+                painter.drawText(QRectF(tx, y + l.titleH + 0.5 * mm, tw, l.detailH), Qt::TextWordWrap, l.detail);
+            }
+            if (legendBoxes)
+                legendBoxes->append({l.key, QRectF(cx, y, cw, l.height)});
+            ++listed;
         }
-        if (legendBoxes)
-            legendBoxes->append({key, QRectF(x, y, w, height)});
         y += height;
-        ++listed;
     }
     painter.restore();
     return y - at.y() + 3 * mm;
