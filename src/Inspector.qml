@@ -413,21 +413,22 @@ Rectangle {
                 font.pixelSize: 13
                 text: visible ? inspector.lowHigh() : ""
             }
-            // Drawn off where it hangs still: its chains leaning more than they
-            // would. Moved there, as a whole, its anchors staying.
-            Button {
-                objectName: "letHang"
+            // Kept where it hangs still on its chains, after every change: its
+            // anchors staying, it and what hangs on it moved there.
+            CheckBox {
+                objectName: "hangs"
                 Layout.fillWidth: true
-                visible: (inspector.info.hangSettle || 0) >= 5
-                text: qsTr("Let it hang (moves %1 mm)").arg(inspector.info.hangSettle || 0)
-                flat: true
-                focusPolicy: Qt.NoFocus
+                visible: inspector.info.canHang === true
+                text: inspector.info.hangs !== true && (inspector.info.hangSettle || 0) >= 5
+                      ? qsTr("Let it hang (now %1 mm off)").arg(inspector.info.hangSettle)
+                      : qsTr("Let it hang")
+                checked: inspector.info.hangs === true
                 font.pixelSize: 12
-                Material.roundedScale: theme.radius
+                focusPolicy: Qt.NoFocus
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
-                ToolTip.text: qsTr("Moves the structure where it hangs still on its chains, their anchors staying where they are.")
-                onClicked: plan.letHang()
+                ToolTip.text: qsTr("Keeps the structure where it hangs still on its chains, their anchors staying where they are.")
+                onToggled: { plan.setHangs(checked); checked = Qt.binding(() => inspector.info.hangs === true) }
             }
 
             // Nothing selected: the plan itself.

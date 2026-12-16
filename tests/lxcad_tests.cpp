@@ -2148,6 +2148,25 @@ private slots:
         // One undo puts it back.
         f.plan.undo();
         QVERIFY(std::abs(f.plan.pipe(a)->a.y() - 600) < 1);
+        // Kept hanging: ticked, it goes there, and stays there whatever moves it;
+        // kept in the file.
+        f.plan.select(a);
+        QVERIFY(f.plan.selectionInfo().value("canHang").toBool());
+        QVERIFY(!f.plan.selectionInfo().value("hangs").toBool());
+        f.plan.setHangs(true);
+        QVERIFY(f.plan.selectionInfo().value("hangs").toBool());
+        QVERIFY(std::abs(f.plan.pipe(a)->a.y()) < 20);
+        f.plan.nudgeSelection(0, 400);
+        QVERIFY(std::abs(f.plan.pipe(a)->a.y()) < 20);
+        QVERIFY(f.plan.structureLoads().first().settle < 10);
+        {
+            Plan again(&f.library);
+            QVERIFY(again.fromJson(f.plan.toJson()));
+            QVERIFY(again.pipe(a)->hangs);
+        }
+        f.plan.setHangs(false);
+        f.plan.nudgeSelection(0, 400);
+        QVERIFY(std::abs(f.plan.pipe(a)->a.y() - 400) < 20);
     }
 
     void anAnchorStaysWhereTheTrussMoves() {

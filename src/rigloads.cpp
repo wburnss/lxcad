@@ -702,19 +702,53 @@ void rigidFit(const QList<QVector3D> &from, const QList<QVector3D> &to, QVector3
 }
 } // namespace
 
-bool Plan::letHang() {
-    // The structures picked: by a pipe of theirs or a hoist on one.
-    const QHash<QString, int> heads = structureHeads();
+namespace {
+// The structures picked: by a pipe of theirs or a hoist on one, by their head.
+QSet<int> pickedStructures(const QStringList &selection, const QList<Pipe> &pipes, const QList<Hoist> &hoists,
+                           const QHash<QString, int> &heads) {
     QSet<int> picked;
-    for (const Pipe &p : std::as_const(m_pipes))
-        if (m_selection.contains(p.uuid))
+    for (const Pipe &p : pipes)
+        if (selection.contains(p.uuid))
             picked.insert(heads.value(p.uuid, -1));
-    for (const Hoist &h : std::as_const(m_hoists))
-        if (m_selection.contains(h.uuid))
+    for (const Hoist &h : hoists)
+        if (selection.contains(h.uuid))
             picked.insert(heads.value(h.pipe, -1));
     picked.remove(-1);
-    const bool all = m_selection.isEmpty();
-    bool started = false, any = false;
+    return picked;
+}
+} // namespace
+
+bool Plan::letHang() {
+    const QSet<int> picked = pickedStructures(m_selection, m_pipes, m_hoists, structureHeads());
+    checkpoint();
+    if (!moveToHangStill(m_selection.isEmpty() ? nullptr : &picked)) {
+        m_undo.removeLast();
+        return false;
+    }
+    commit();
+    return true;
+}
+
+void Plan::setHangs(bool on) {
+    const QHash<QString, int> heads = structureHeads();
+    const QSet<int> picked = pickedStructures(m_selection, m_pipes, m_hoists, heads);
+    if (picked.isEmpty())
+        return;
+    bool any = false;
+    for (const Pipe &p : std::as_const(m_pipes))
+        any |= picked.contains(heads.value(p.uuid, -1)) && p.hangs != on;
+    if (!any)
+        return;
+    checkpoint();
+    for (Pipe &p : m_pipes)
+        if (picked.contains(heads.value(p.uuid, -1)))
+            p.hangs = on;
+    commit(); // and there it goes, when on
+}
+
+bool Plan::moveToHangStill(const QSet<int> *picked) {
+    const QHash<QString, int> heads = structureHeads();
+    bool any = false;
     // A few times over: once moved, its chains lean less, and it settles nearer.
     for (int pass = 0; pass < 6; ++pass) {
         bool moved = false;
@@ -722,12 +756,8 @@ bool Plan::letHang() {
         for (const StructureLoad &s : loads) {
             if (s.pipes.isEmpty() || s.settle < 1 || s.drawnNodes.size() != s.hungNodes.size() || s.drawnNodes.size() < 2)
                 continue;
-            if (!all && !picked.contains(heads.value(s.pipes.first(), -1)))
+            if (picked && !picked->contains(heads.value(s.pipes.first(), -1)))
                 continue;
-            if (!started) {
-                checkpoint();
-                started = true;
-            }
             QVector3D c, t;
             QQuaternion q;
             rigidFit(s.drawnNodes, s.hungNodes, &c, &q, &t);
@@ -748,6 +778,8 @@ bool Plan::letHang() {
                 const QVector3D at = map(QVector3D(float(f.pos.x()), float(f.pos.y()), float(f.z)));
                 f.pos = QPointF(at.x(), at.y());
                 f.z = at.z();
+                if (!f.fixedAim)
+                    f.setOrientation(q * f.orientation());
                 if (const Pipe *on = pipe(f.pipe))
                     rehang(f, *on);
             }
@@ -757,7 +789,5 @@ bool Plan::letHang() {
             break;
         ++m_content; // worked out again from where it is now
     }
-    if (started)
-        commit();
     return any;
 }

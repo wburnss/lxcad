@@ -907,6 +907,7 @@
   "Company": "Entreprise",
   "Add a contact": "Ajouter un contact",
   "Contacts": "Contacts",
-  "Let it hang (moves %1 mm)": "Laisser pendre (déplace de %1 mm)",
-  "Moves the structure where it hangs still on its chains, their anchors staying where they are.": "Déplace la structure là où elle pend immobile sur ses chaînes, leurs points d'accroche restant en place."
+  "Let it hang (now %1 mm off)": "Laisser pendre (décalée de %1 mm)",
+  "Let it hang": "Laisser pendre",
+  "Keeps the structure where it hangs still on its chains, their anchors staying where they are.": "Garde la structure là où elle pend immobile sur ses chaînes, leurs points d'accroche restant en place."
 }

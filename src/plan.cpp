@@ -115,6 +115,8 @@ QJsonObject pipeToJson(const Pipe &p) {
         o.insert(QStringLiteral("base"), p.base);
     if (p.kgPerMeter > 0 && p.truss.isEmpty())
         o.insert(QStringLiteral("kgPerMeter"), p.kgPerMeter);
+    if (p.hangs)
+        o.insert(QStringLiteral("hangs"), true);
     return o;
 }
 
@@ -261,6 +263,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     if (StandBase::find(o.value(QStringLiteral("base")).toString()))
         p.base = o.value(QStringLiteral("base")).toString();
     p.kgPerMeter = std::max(0.0, o.value(QStringLiteral("kgPerMeter")).toDouble());
+    p.hangs = o.value(QStringLiteral("hangs")).toBool();
     if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
         p.truss = o.value(QStringLiteral("truss")).toString();
         for (const QJsonValue &v : o.value(QStringLiteral("parts")).toArray())
@@ -2107,6 +2110,17 @@ void Plan::commit() {
         settle();
     ++m_revision;
     ++m_content;
+    // Those kept hanging still: there again, whatever moved.
+    if (std::any_of(m_pipes.cbegin(), m_pipes.cend(), [](const Pipe &p) { return p.hangs; })) {
+        const QHash<QString, int> heads = structureHeads();
+        QSet<int> hanging;
+        for (const Pipe &p : std::as_const(m_pipes))
+            if (p.hangs)
+                hanging.insert(heads.value(p.uuid, -1));
+        hanging.remove(-1);
+        if (!hanging.isEmpty())
+            moveToHangStill(&hanging);
+    }
     updateRows();
     updateSelectionInfo();
     emit changed();
@@ -4715,7 +4729,8 @@ void Plan::updateSelectionInfo() {
         if (std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return nameOf(p) == first; }))
             info.insert(QStringLiteral("position"), first);
     }
-    // Off where it hangs still on its chains: how far, to let it hang there.
+    // Off where it hangs still on its chains: how far, to let it hang there;
+    // and whether it is kept there.
     {
         const QHash<QString, int> heads = structureHeads();
         QSet<int> picked;
@@ -4730,6 +4745,18 @@ void Plan::updateSelectionInfo() {
                 settle = std::max(settle, s.settle);
         if (settle > 0)
             info.insert(QStringLiteral("hangSettle"), qRound(settle));
+        bool hung = false, hangs = true;
+        for (const StructureLoad &s : structureLoads())
+            if (!s.pipes.isEmpty() && picked.contains(heads.value(s.pipes.first(), -1))) {
+                hung = true;
+                for (const QString &u : s.pipes)
+                    if (const Pipe *p = pipe(u); p && !p->hangs)
+                        hangs = false;
+            }
+        if (hung) {
+            info.insert(QStringLiteral("canHang"), true);
+            info.insert(QStringLiteral("hangs"), hangs);
+        }
     }
     // How low and how high they reach, their outside (a truss's chords, its
     // slope and roll included), as the front view shows them.

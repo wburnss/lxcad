@@ -47,6 +47,7 @@ struct Pipe {
     QString layer;  // the layer it is in
     QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
     double kgPerMeter = 0; // a plain pipe's weight a metre, kg, as given; 0: ø 48.3 × 4 aluminium taken
+    bool hangs = false;    // its structure kept where it hangs still on its chains
     QString group;  // the group it moves and is picked with, if any
     QString color;  // "#rrggbb" of its own, or empty for its layer's
     bool labelHidden = false; // its name and trim left off the plan
@@ -513,6 +514,9 @@ public:
     // whole, what hangs on them with them, their chains' anchors staying.
     // Whether any moved.
     Q_INVOKABLE bool letHang();
+    // The structures picked kept where they hang still, from now on, after
+    // every change (or not): their pipes' `hangs`.
+    Q_INVOKABLE void setHangs(bool on);
     // The same for QML: a map a structure.
     Q_INVOKABLE QVariantList loadsInfo() const;
     // A hoist on the pipe nearest (x, y) within `tolerance`, at the point nearest it.
@@ -1098,6 +1102,9 @@ private:
     bool m_isLaidFlat = false; // this is such a copy: its sheet says so
     QList<Pipe> m_pipes;
     QList<Hoist> m_hoists;
+    // Those structures (by their head pipe; all when null) moved where they
+    // hang still, what hangs on them with them; whether any moved.
+    bool moveToHangStill(const QSet<int> *heads);
     // The fixtures among `uuids` put in the order of their fixture IDs (those
     // with none after, as they were), in the places fixtures had; the rest stay.
     QStringList byFixtureId(QStringList uuids) const;
