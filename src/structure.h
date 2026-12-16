@@ -20,8 +20,11 @@ struct Section {
 };
 
 // A truss's section from its chords and lacing, aluminium (EN AW 6082 T6).
-// Without a model: a plain ø 48.3 × 4 aluminium pipe.
-Section sectionOf(const TrussModel *model);
+// Without a model: a plain ø 48.3 aluminium pipe, 4 mm thick, or as thick as
+// its weight a metre says when it is given.
+Section sectionOf(const TrussModel *model, double pipeKgPerMeter = 0);
+// A plain pipe's wall, mm, from its weight a metre (0: 4 mm).
+double pipeWall(double kgPerMeter);
 
 struct Node {
     QVector3D at;          // mm

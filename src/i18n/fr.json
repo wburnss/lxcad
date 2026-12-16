@@ -881,5 +881,10 @@
   "lighting": "éclairage",
   "structure": "structure",
   "Chain, a metre": "Chaîne, au mètre",
-  "Chain, %1 m in all": "Chaîne, %1 m au total"
+  "Chain, %1 m in all": "Chaîne, %1 m au total",
+  "Weight, a metre": "Poids au mètre",
+  "Weight, a metre (estimated)": "Poids au mètre (estimé)",
+  "Weight, %1 m in all": "Poids, %1 m au total",
+  "Pipe ø 48.3 × %1": "Tube ø 48,3 × %1",
+  "its weight as given": "son poids donné"
 }

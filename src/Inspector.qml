@@ -1207,6 +1207,30 @@ Rectangle {
                         displayText: currentIndex < 0 ? qsTr("Several") : models[currentIndex].label
                         onActivated: (i) => plan.setSelected("truss", models[i].id)
                     }
+                    // A plain pipe's weight, a metre or in all: as given, else ø 48.3 × 4 aluminium's.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: inspector.info.pipeLength !== undefined
+                        spacing: 8
+                        InspectorField {
+                            objectName: "pipeKgPerMeter"
+                            Layout.fillWidth: true
+                            label: inspector.info.pipeKgGiven === true ? qsTr("Weight, a metre") : qsTr("Weight, a metre (estimated)")
+                            suffix: "kg/m"
+                            numeric: true
+                            value: inspector.info.pipeKgPerMeter === undefined ? "" : Number(inspector.info.pipeKgPerMeter).toLocaleString(Qt.locale(), 'f', 2)
+                            onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n >= 0) plan.setSelected("pipeKgPerMeter", n) }
+                        }
+                        InspectorField {
+                            objectName: "pipeKg"
+                            Layout.fillWidth: true
+                            label: qsTr("Weight, %1 m in all").arg(Number((inspector.info.pipeLength || 0) / 1000).toLocaleString(Qt.locale(), 'f', 2))
+                            suffix: "kg"
+                            numeric: true
+                            value: inspector.info.pipeKg === undefined ? "" : Number(inspector.info.pipeKg).toLocaleString(Qt.locale(), 'f', 2)
+                            onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n >= 0) plan.setSelected("pipeKg", n) }
+                        }
+                    }
                     // What it takes to build, from the maker's straight lengths.
                     Label {
                         Layout.fillWidth: true

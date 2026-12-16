@@ -134,6 +134,11 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     const bool methodPage = sheet % 2 == 1;
     // Its strings and its numbers in French there, the rest as the app is.
     const PageWords tr = PageWords(french);
+    // A plain pipe as taken: ø 48.3 × 4, or as thick as its given weight says.
+    const auto pipeLabel = [&](double given) {
+        return given > 0 ? tr("Pipe ø 48.3 × %1").arg(number(Structure::pipeWall(given), 1))
+                         : tr("Pipe ø 48.3 × 4");
+    };
     const QLocale appLocale;
     if (french)
         QLocale::setDefault(Translator::formatLocale(QStringLiteral("fr")));
@@ -515,12 +520,13 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         for (const QString &uuid : s.pipes) {
             const Pipe *p = pipe(uuid);
             const TrussModel *t = p ? TrussModel::find(p->truss) : nullptr;
-            const QString id = t ? t->id : QString();
+            const double given = !t && p ? p->kgPerMeter : 0;
+            const QString id = t ? t->id : QString::number(given);
             if (seen.contains(id))
                 continue;
             seen.append(id);
-            const Structure::Section c = Structure::sectionOf(t);
-            line(t ? t->label() : tr("Pipe ø 48.3 × 4"),
+            const Structure::Section c = Structure::sectionOf(t, given);
+            line(t ? t->label() : pipeLabel(given),
                  tr("%1 kg/m · EI %2 kN·m² · GA %3 kN").arg(number(c.kgPerMeter, 1), number(c.EIy / 1e9, 0), number(c.GAz / 1000, 0)));
         }
     }
@@ -540,6 +546,11 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
 
 void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, const StructureLoad &s, bool french) const {
     const PageWords tr = PageWords(french);
+    // A plain pipe as taken: ø 48.3 × 4, or as thick as its given weight says.
+    const auto pipeLabel = [&](double given) {
+        return given > 0 ? tr("Pipe ø 48.3 × %1").arg(number(Structure::pipeWall(given), 1))
+                         : tr("Pipe ø 48.3 × 4");
+    };
     const double g = Structure::kGravity;
     const double top = page.top() + 19 * dpmm, bottom = page.bottom() - 7 * dpmm;
     const double gap = 8 * dpmm, half = (page.width() - gap) / 2;
@@ -637,16 +648,17 @@ void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, c
     for (const QString &uuid : s.pipes) {
         const Pipe *p = pipe(uuid);
         const TrussModel *t = p ? TrussModel::find(p->truss) : nullptr;
-        const QString id = t ? t->id : QString();
+        const double given = !t && p ? p->kgPerMeter : 0;
+        const QString id = t ? t->id : QString::number(given);
         if (seen.contains(id))
             continue;
         seen.append(id);
-        const Structure::Section c = Structure::sectionOf(t);
-        const QString source = !t ? tr("aluminium tube")
+        const Structure::Section c = Structure::sectionOf(t, given);
+        const QString source = !t ? (given > 0 ? tr("its weight as given") : tr("aluminium tube"))
                                : t->allowMoment <= 0 ? tr("none published")
                                : t->maker == QLatin1String("Prolyte") ? tr("Prolyte catalogue 2026")
                                                                      : tr("%1 data sheet").arg(t->maker);
-        right.row({t ? t->label() : tr("Pipe ø 48.3 × 4"), number(c.kgPerMeter, 1), number(c.EIy / 1e9, 0), number(c.GAz / 1000, 0),
+        right.row({t ? t->label() : pipeLabel(given), number(c.kgPerMeter, 1), number(c.EIy / 1e9, 0), number(c.GAz / 1000, 0),
                    number(c.GJ / 1e9, 0), t && t->allowMoment > 0 ? number(t->allowMoment, 1) : QStringLiteral("—"),
                    t && t->allowShear > 0 ? number(t->allowShear, 1) : QStringLiteral("—"), source},
                   ts);

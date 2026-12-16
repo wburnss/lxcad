@@ -29,11 +29,20 @@ double chordWall(double d) {
 
 } // namespace
 
-Section sectionOf(const TrussModel *model) {
+double pipeWall(double kgPerMeter) {
+    if (kgPerMeter <= 0)
+        return 4;
+    // Its area from its weight, aluminium; the wall that gives it round ø 48.3.
+    const double d = 48.3, area = kgPerMeter / 1000 / kAluminiumDensity;
+    const double inner2 = d * d - 4 * area / M_PI;
+    return inner2 <= 0 ? d / 2 : (d - std::sqrt(inner2)) / 2;
+}
+
+Section sectionOf(const TrussModel *model, double pipeKgPerMeter) {
     Section s;
     const double E = kAluminiumE, G = kAluminiumG;
     if (!model || model->shape == TrussModel::Tube) {
-        const double d = model ? model->chord : 48.3, wall = model ? chordWall(d) : 4;
+        const double d = model ? model->chord : 48.3, wall = model ? chordWall(d) : pipeWall(pipeKgPerMeter);
         const double A = tubeArea(d, wall), I = tubeInertia(d, wall);
         s.EA = E * A;
         s.EIy = s.EIz = E * I;

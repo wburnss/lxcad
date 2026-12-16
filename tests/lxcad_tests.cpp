@@ -2761,6 +2761,27 @@ private slots:
         QVERIFY(qAbs(g.plan.selectionInfo().value("chainKg").toDouble() - 10.0) < 1e-3);
     }
 
+    void aPipesWeightAsGiven() {
+        // Pipes laid on a hung truss, 2 kg for 2.5 m: 0.8 kg/m, a thinner wall, its weight no estimate.
+        QCOMPARE(Structure::pipeWall(0), 4.0);
+        const double wall = Structure::pipeWall(0.8);
+        QVERIFY2(wall > 1.8 && wall < 2.2, qPrintable(QString::number(wall)));
+        QVERIFY(qAbs(Structure::sectionOf(nullptr, 0.8).kgPerMeter - 0.8) < 1e-6);
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(0, 0, 2500, 0, 6000);
+        QVERIFY(!pipe.isEmpty());
+        f.plan.select(pipe);
+        QVERIFY(qAbs(f.plan.selectionInfo().value("pipeLength").toDouble() - 2500) < 1);
+        QCOMPARE(f.plan.selectionInfo().value("pipeKgGiven").toBool(), false);
+        f.plan.setSelected("pipeKg", 2.0);
+        QVERIFY(qAbs(f.plan.selectionInfo().value("pipeKgPerMeter").toDouble() - 0.8) < 1e-6);
+        QCOMPARE(f.plan.selectionInfo().value("pipeKgGiven").toBool(), true);
+        Fixture_ g;
+        g.plan.fromJson(f.plan.toJson());
+        g.plan.select(pipe);
+        QVERIFY(qAbs(g.plan.selectionInfo().value("pipeKg").toDouble() - 2.0) < 1e-6);
+    }
+
     void aPdfOfTheLightingOrTheStructureAlone() {
         Fixture_ f;
         Plan &plan = f.plan;

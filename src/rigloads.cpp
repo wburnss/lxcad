@@ -258,7 +258,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
         for (int i : it.value()) {
             const Pipe &p = m_pipes[i];
             const TrussModel *model = TrussModel::find(p.truss);
-            const Structure::Section section = Structure::sectionOf(model);
+            const Structure::Section section = Structure::sectionOf(model, model ? 0 : p.kgPerMeter);
             QVector3D along, across, up;
             p.frame(&along, &across, &up);
             const QVector3D middle = up * float(p.halfSection());
@@ -303,7 +303,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                     m.loads.append({length, model->coupling.weight * g / 2});
                     load.couplingKg += model->coupling.weight * std::max<qsizetype>(1, joints.size() - 1);
                 }
-            } else {
+            } else if (p.kgPerMeter <= 0) {
                 load.estimated = true; // a pipe: aluminium ø 48.3 × 4 taken
             }
             load.trussKg += m.perMm * length / g;

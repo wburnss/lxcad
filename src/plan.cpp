@@ -1,4 +1,5 @@
 #include "plan.h"
+#include "structure.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -111,6 +112,8 @@ QJsonObject pipeToJson(const Pipe &p) {
         o.insert(QStringLiteral("rise"), p.rise);
     if (p.isStand())
         o.insert(QStringLiteral("base"), p.base);
+    if (p.kgPerMeter > 0 && p.truss.isEmpty())
+        o.insert(QStringLiteral("kgPerMeter"), p.kgPerMeter);
     return o;
 }
 
@@ -256,6 +259,7 @@ Pipe pipeFromJson(const QJsonObject &o) {
     p.rise = o.value(QStringLiteral("rise")).toDouble();
     if (StandBase::find(o.value(QStringLiteral("base")).toString()))
         p.base = o.value(QStringLiteral("base")).toString();
+    p.kgPerMeter = std::max(0.0, o.value(QStringLiteral("kgPerMeter")).toDouble());
     if (TrussModel::find(o.value(QStringLiteral("truss")).toString())) {
         p.truss = o.value(QStringLiteral("truss")).toString();
         for (const QJsonValue &v : o.value(QStringLiteral("parts")).toArray())
@@ -3091,6 +3095,11 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
     // "position" renames the pipes' positions only, whatever else is picked with them.
     const bool renaming = key == QLatin1String("name") || key == QLatin1String("position");
     const QHash<QString, int> heads = renaming || key == QLatin1String("ownName") ? structureHeads() : QHash<QString, int>();
+    // Plain pipes' weight given in all: over all their lengths together.
+    double plainLength = 0;
+    for (const Pipe &p : std::as_const(m_pipes))
+        if (m_selection.contains(p.uuid) && p.truss.isEmpty() && !p.isStand())
+            plainLength += p.trueLength();
     for (Pipe &p : m_pipes) {
         if (!m_selection.contains(p.uuid))
             continue;
@@ -3142,6 +3151,13 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         } else if (key == QLatin1String("layer")) {
             if (layer(value.toString()))
                 p.layer = value.toString();
+        } else if (key == QLatin1String("pipeKgPerMeter") && value.toDouble() >= 0) {
+            if (p.truss.isEmpty() && !p.isStand())
+                p.kgPerMeter = value.toDouble();
+        } else if (key == QLatin1String("pipeKg") && value.toDouble() >= 0) {
+            // In all over its length: so much a metre.
+            if (p.truss.isEmpty() && !p.isStand() && plainLength > 10)
+                p.kgPerMeter = value.toDouble() / (plainLength / 1000);
         } else if (key == QLatin1String("truss")) {
             const TrussModel *model = TrussModel::find(value.toString());
             if (p.isCorner()) {
@@ -4354,6 +4370,21 @@ void Plan::updateSelectionInfo() {
         const QString truss = pipes.first()->truss;
         const bool same = std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return p->truss == truss; });
         info.insert(QStringLiteral("truss"), same ? QVariant(truss) : QVariant());
+        // Plain pipes: their weight a metre (as given, or ø 48.3 × 4 aluminium's) and in all.
+        if (same && truss.isEmpty() && std::none_of(pipes.cbegin(), pipes.cend(), [](const Pipe *p) { return p->isStand(); })) {
+            const double kgm = pipes.first()->kgPerMeter;
+            const bool sameKg = std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return p->kgPerMeter == kgm; });
+            double length = 0;
+            for (const Pipe *p : std::as_const(pipes))
+                length += p->trueLength();
+            const double shown = kgm > 0 ? kgm : Structure::sectionOf(nullptr).kgPerMeter;
+            info.insert(QStringLiteral("pipeLength"), length);
+            if (sameKg) {
+                info.insert(QStringLiteral("pipeKgPerMeter"), shown);
+                info.insert(QStringLiteral("pipeKg"), shown * length / 1000);
+                info.insert(QStringLiteral("pipeKgGiven"), kgm > 0);
+            }
+        }
         // What it takes to build them, from the maker's straight lengths.
         QMap<int, int> counts;
         QMap<QString, int> corners;

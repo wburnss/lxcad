@@ -46,6 +46,7 @@ struct Pipe {
     double height = 6000;
     QString layer;  // the layer it is in
     QString truss;  // a TrussModel id, or empty for a plain ø 48 pipe
+    double kgPerMeter = 0; // a plain pipe's weight a metre, kg, as given; 0: ø 48.3 × 4 aluminium taken
     QString group;  // the group it moves and is picked with, if any
     QString color;  // "#rrggbb" of its own, or empty for its layer's
     bool labelHidden = false; // its name and trim left off the plan

@@ -164,7 +164,8 @@ QList<Plan::Position> Plan::positions() const {
             if (parts.isEmpty())
                 add(at.structure, tr("%1 · %2 m, not a standard length").arg(model->label(), QLocale().toString(p.trueLength() / 1000.0, 'f', 2)), -1);
         } else if (!p.isStand()) {
-            add(at.structure, tr("Pipe ø 48 · %1 m").arg(QLocale().toString(p.trueLength() / 1000.0, 'f', 2)), -1);
+            add(at.structure, tr("Pipe ø 48 · %1 m").arg(QLocale().toString(p.trueLength() / 1000.0, 'f', 2)),
+                p.kgPerMeter > 0 ? p.kgPerMeter * p.trueLength() / 1000 : -1);
         }
     }
     // What joins each position's truss: a kit a joint, as its maker sells it.
