@@ -856,5 +856,11 @@
   "%1 · group of %Ln": {
     "one": "%1 · group of %Ln",
     "other": "%1 · group of %Ln"
-  }
+  },
+  "Contact in the title block": "Contact in the title block",
+  "First name": "First name",
+  "Last name": "Last name",
+  "Phone": "Phone",
+  "Email": "Email",
+  "Contact": "Contact"
 }

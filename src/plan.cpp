@@ -568,6 +568,28 @@ void Plan::setVenue(const QString &venue) {
     commit();
 }
 
+QVariantMap Plan::contact() const {
+    return {{QStringLiteral("shown"), m_contact.shown}, {QStringLiteral("lastName"), m_contact.lastName},
+            {QStringLiteral("firstName"), m_contact.firstName}, {QStringLiteral("phone"), m_contact.phone},
+            {QStringLiteral("email"), m_contact.email}};
+}
+
+void Plan::setContact(const QString &key, const QVariant &value) {
+    Contact c = m_contact;
+    if (key == QLatin1String("shown")) c.shown = value.toBool();
+    else if (key == QLatin1String("lastName")) c.lastName = value.toString().trimmed();
+    else if (key == QLatin1String("firstName")) c.firstName = value.toString().trimmed();
+    else if (key == QLatin1String("phone")) c.phone = value.toString().trimmed();
+    else if (key == QLatin1String("email")) c.email = value.toString().trimmed();
+    else return;
+    if (c.shown == m_contact.shown && c.lastName == m_contact.lastName && c.firstName == m_contact.firstName
+        && c.phone == m_contact.phone && c.email == m_contact.email)
+        return;
+    checkpoint();
+    m_contact = c;
+    commit();
+}
+
 void Plan::setPaper(const QString &paper) {
     const QString p = paper.toUpper() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     if (p == m_paper)
@@ -4935,6 +4957,10 @@ QJsonObject Plan::toJson() const {
         {QStringLiteral("version"), 1},
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
+        {QStringLiteral("contact"), m_contact.isEmpty() && !m_contact.shown ? QJsonValue() : QJsonValue(QJsonObject{
+             {QStringLiteral("shown"), m_contact.shown}, {QStringLiteral("lastName"), m_contact.lastName},
+             {QStringLiteral("firstName"), m_contact.firstName}, {QStringLiteral("phone"), m_contact.phone},
+             {QStringLiteral("email"), m_contact.email}})},
         {QStringLiteral("paper"), m_paper},
         {QStringLiteral("loadsInFrench"), m_loadsInFrench},
         {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
@@ -5080,6 +5106,12 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     }
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
+    {
+        const QJsonObject c = json.value(QStringLiteral("contact")).toObject();
+        m_contact = {c.value(QStringLiteral("shown")).toBool(), c.value(QStringLiteral("lastName")).toString(),
+                     c.value(QStringLiteral("firstName")).toString(), c.value(QStringLiteral("phone")).toString(),
+                     c.value(QStringLiteral("email")).toString()};
+    }
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     m_loadsInFrench = json.value(QStringLiteral("loadsInFrench")).toBool();
     m_sketchDetail = std::clamp(json.value(QStringLiteral("sketchDetail")).toInt(0), 0, 3);
@@ -5249,6 +5281,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
 void Plan::clear() {
     m_title.clear();
     m_venue.clear();
+    m_contact = {};
     m_paper = QStringLiteral("A3");
     m_loadsInFrench = false;
     // The 3D pages are pictures taken from the 3D view: none until one is.

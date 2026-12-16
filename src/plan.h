@@ -275,6 +275,9 @@ class Plan : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
     Q_PROPERTY(QString venue READ venue WRITE setVenue NOTIFY changed)
+    // Whom to call about the plan, in its title block when shown:
+    // { shown, lastName, firstName, phone, email }.
+    Q_PROPERTY(QVariantMap contact READ contact NOTIFY changed)
     Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
     // The load calculation's pages again in French, each after its own.
     Q_PROPERTY(bool loadsInFrench READ loadsInFrench WRITE setLoadsInFrench NOTIFY changed)
@@ -314,6 +317,9 @@ public:
     void setTitle(const QString &title);
     QString venue() const { return m_venue; }
     void setVenue(const QString &venue);
+    QVariantMap contact() const;
+    // key: "shown" (bool), "lastName", "firstName", "phone" or "email".
+    Q_INVOKABLE void setContact(const QString &key, const QVariant &value);
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
     int sketchDetail() const { return m_sketchDetail; }
@@ -1035,6 +1041,11 @@ private:
     Library *m_library;
     QString m_title;
     QString m_venue;
+    struct Contact {
+        bool shown = false;
+        QString lastName, firstName, phone, email;
+        bool isEmpty() const { return lastName.isEmpty() && firstName.isEmpty() && phone.isEmpty() && email.isEmpty(); }
+    } m_contact;
     QString m_paper = QStringLiteral("A3");
     bool m_loadsInFrench = false;
     int m_sketchDetail = 0;

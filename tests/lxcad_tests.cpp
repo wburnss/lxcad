@@ -686,6 +686,29 @@ private slots:
         QCOMPARE(picked(), sorted({ids[0], ids[1]})); // Left still
     }
 
+    void aContactInTheTitleBlock() {
+        Fixture_ f;
+        f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 0, 0);
+        f.plan.setContact("firstName", " Alex ");
+        f.plan.setContact("lastName", "Example");
+        f.plan.setContact("phone", "+33 6 00 00 00 00");
+        f.plan.setContact("email", "alex@example.com");
+        QCOMPARE(f.plan.contact().value("firstName").toString(), QString("Alex"));
+        QTemporaryDir dir;
+        // Off until asked for: not on the sheet.
+        QVERIFY(f.plan.exportPdf(dir.filePath("off.pdf")));
+        f.plan.setContact("shown", true);
+        QVERIFY(f.plan.exportPdf(dir.filePath("on.pdf")));
+        QVERIFY(QFileInfo(dir.filePath("on.pdf")).size() > QFileInfo(dir.filePath("off.pdf")).size());
+        // Kept in the file, and undone like the rest.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QCOMPARE(copy.contact().value("email").toString(), QString("alex@example.com"));
+        QCOMPARE(copy.contact().value("shown").toBool(), true);
+        f.plan.undo();
+        QCOMPARE(f.plan.contact().value("shown").toBool(), false);
+    }
+
     void namesGroups() {
         Fixture_ f;
         const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 0, 0);

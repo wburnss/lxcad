@@ -165,6 +165,23 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
     if (view != QLatin1String("top"))
         write(view == QLatin1String("front") ? tr("Front view, from the audience") : tr("Side view, from stage left"), 3.2,
               true);
+    // Whom to call, when asked for: under a rule, name, phone and mail.
+    if (m_contact.shown && !m_contact.isEmpty()) {
+        y += 2 * mm;
+        if (draw) {
+            painter.setPen(QPen(Qt::black, 0.2 * mm));
+            painter.drawLine(QPointF(x, y), QPointF(x + w, y));
+        }
+        y += 2 * mm;
+        write(tr("Contact"), 2.7, false, Qt::darkGray);
+        const QString name = QStringList{m_contact.firstName, m_contact.lastName.toUpper()}.join(QLatin1Char(' ')).trimmed();
+        if (!name.isEmpty())
+            write(name, 3.6, true);
+        if (!m_contact.phone.isEmpty())
+            write(m_contact.phone, 3.2, false);
+        if (!m_contact.email.isEmpty())
+            write(m_contact.email, 3.2, false);
+    }
     y += 4 * mm;
 
     // One entry per fixture type and mode, its name on as many lines as it takes.

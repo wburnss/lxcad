@@ -894,5 +894,11 @@
     "one": "%1 · groupe de %Ln",
     "many": "%1 · groupe de %Ln",
     "other": "%1 · groupe de %Ln"
-  }
+  },
+  "Contact in the title block": "Contact dans le cartouche",
+  "First name": "Prénom",
+  "Last name": "Nom",
+  "Phone": "Téléphone",
+  "Email": "Mail",
+  "Contact": "Contact"
 }
