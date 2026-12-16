@@ -5107,6 +5107,23 @@ private slots:
                 backend.plan()->undo();
                 QCOMPARE(backend.plan()->blockSize(), 1.0);
             }
+            // Alt+click on a layer's eye shows it alone; again, all of them.
+            {
+                Plan *plan = backend.plan();
+                plan->addLayer("Solo test");
+                QTRY_VERIFY(item(window->contentItem(), "layerEye_1"));
+                auto *eye = item(window->contentItem(), "layerEye_0");
+                QTRY_VERIFY(eye->isVisible());
+                const QPoint at = eye->mapToScene(QPointF(eye->width() / 2, eye->height() / 2)).toPoint();
+                QTest::mouseClick(window, Qt::LeftButton, Qt::AltModifier, at);
+                QTRY_VERIFY(!plan->layerList()[1].visible);
+                QVERIFY(plan->layerList()[0].visible);
+                QTest::mouseClick(window, Qt::LeftButton, Qt::AltModifier, at);
+                QTRY_VERIFY(plan->layerList()[1].visible);
+                plan->undo();
+                plan->undo();
+                plan->undo();
+            }
             // 3D pages come from the 3D view now: no box for the drawn one, no
             // adding one here; an older plan's still taken away.
             QVERIFY(!item(window->contentItem(), "pdfPage_3d"));

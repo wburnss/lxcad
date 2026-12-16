@@ -80,6 +80,7 @@ ColumnLayout {
                 // Shown or hidden; Alt shows this one alone.
                 Rectangle {
                     id: eye
+                    objectName: "layerEye_" + row.index
                     Layout.preferredWidth: 18
                     Layout.preferredHeight: 18
                     radius: 4
@@ -96,8 +97,10 @@ ColumnLayout {
                     }
                     HoverHandler { id: eyeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
-                        onTapped: (point) => {
-                            if (point.modifiers & Qt.AltModifier) plan.soloLayer(row.modelData.uuid)
+                        id: eyeTap
+                        // The handler's own point carries the modifiers; the tapped one does not.
+                        onTapped: {
+                            if (eyeTap.point.modifiers & (Qt.AltModifier | Qt.GroupSwitchModifier)) plan.soloLayer(row.modelData.uuid)
                             else plan.setLayerVisible(row.modelData.uuid, !row.modelData.visible)
                         }
                     }

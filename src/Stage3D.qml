@@ -677,6 +677,7 @@ Item {
 
     // A click without a drag selects what is under it; Shift or Ctrl adds.
     TapHandler {
+        id: pickTap
         acceptedButtons: Qt.LeftButton
         onTapped: (point, button) => {
             if (stage.aiming) return
@@ -684,7 +685,8 @@ Item {
             const uuid = hit.objectHit && hit.objectHit.uuid !== undefined ? hit.objectHit.uuid : ""
             // Fixtures are the grab's above, which selects them itself.
             if (uuid !== "" && plan.isFixture(uuid)) return
-            const additive = point.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)
+            // The handler's own point carries the modifiers; the tapped one does not.
+            const additive = (pickTap.point.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
             if (uuid !== "") plan.select(uuid, additive)
             else if (!additive) plan.clearSelection()
         }
