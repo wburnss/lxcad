@@ -15,6 +15,29 @@ bool Backend::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
         return QObject::eventFilter(watched, event);
     auto *key = static_cast<QKeyEvent *>(event);
+    if (key->key() == Qt::Key_AltGr)
+        m_altGr = event->type() == QEvent::KeyPress;
+    // Alt+G, or AltGr+G whatever its layout makes of it (the G key by its place,
+    // as AltGr gives it another character): a step through groups.
+    if (event->type() == QEvent::KeyPress && watched->isWindowType()) {
+        const Qt::KeyboardModifiers mods = key->modifiers();
+        const bool alt = (mods & (Qt::AltModifier | Qt::GroupSwitchModifier)) || m_altGr;
+        const quint32 scan = key->nativeScanCode();
+#if defined(Q_OS_WIN)
+        const bool gKey = key->key() == Qt::Key_G || scan == 0x22;
+#elif defined(Q_OS_MACOS)
+        const bool gKey = key->key() == Qt::Key_G || key->nativeVirtualKey() == 5; // kVK_ANSI_G
+#else
+        const bool gKey = key->key() == Qt::Key_G || scan == 42; // evdev KEY_G + 8
+#endif
+        QObject *focus = QGuiApplication::focusObject();
+        const bool typing = focus && focus->property("cursorPosition").isValid();
+        if (alt && gKey && !typing && !(mods & Qt::ControlModifier && !(mods & Qt::AltModifier))) {
+            if (!key->isAutoRepeat())
+                emit groupStep(mods & Qt::ShiftModifier);
+            return true;
+        }
+    }
     if (key->key() == Qt::Key_Alt && event->type() == QEvent::KeyRelease && !key->isAutoRepeat() && watched->isWindowType()) {
         emit altReleased();
         return QObject::eventFilter(watched, event);

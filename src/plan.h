@@ -698,6 +698,18 @@ public:
     QString groupPath(const QString &group, const QHash<QString, QString> &labels) const;
     // Every group something is in, and the groups those are in.
     QSet<QString> liveGroups() const;
+    // Through a group of groups: `up` false goes into the group picked (its
+    // first member) or on to the next one, depth first, round its outermost
+    // group; `up` true picks the group the selection is in, whole.
+    Q_INVOKABLE void stepGroup(bool up);
+    // Picks a group (whole, at any depth) or one thing, as the inspector lists them.
+    Q_INVOKABLE void selectGroupNode(const QString &node);
+    // What the selection is, among groups: a group (at any depth) or one thing; empty otherwise.
+    QString groupNode() const;
+    // A group's members, in order: the groups straight in it and the things straight in it.
+    QStringList groupMembers(const QString &group) const;
+    // The things in a group at any depth (only those shown, as a click picks them), or the thing itself.
+    QStringList nodeItems(const QString &node) const;
     // A group's name, given by the user; empty when it has none.
     QString groupName(const QString &group) const { return m_groupNames.value(group); }
     // Every group as lists show it: its name, or "Group 1", "Group 2"… in
@@ -1029,6 +1041,7 @@ private:
     QJsonArray m_snapshots;
     QHash<QString, QString> m_groupNames; // group id -> its name
     QHash<QString, QString> m_groupParents; // group id -> the group it is in
+    QString m_groupCursor; // the group (or thing) last stepped to, while the selection is it
     QString m_filePath;
     // A tilted structure laid level: its pipes, turned by `turn` about `about`;
     // `flat` what it covers from above once laid flat, and a margin.

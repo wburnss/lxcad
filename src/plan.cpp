@@ -3888,6 +3888,105 @@ QSet<QString> Plan::liveGroups() const {
     return out;
 }
 
+QStringList Plan::groupMembers(const QString &group) const {
+    QStringList out;
+    if (group.isEmpty())
+        return out;
+    // In the order things come: the member of `group` each is under.
+    const auto add = [&](const QString &uuid, const QString &g) {
+        const QStringList chain = groupChain(g);
+        const qsizetype at = chain.indexOf(group);
+        if (at < 0)
+            return;
+        const QString member = at == 0 ? uuid : chain[at - 1];
+        if (!out.contains(member))
+            out.append(member);
+    };
+    for (const Pipe &p : m_pipes) add(p.uuid, p.group);
+    for (const Fixture &f : m_fixtures) add(f.uuid, f.group);
+    for (const Tape &t : m_tapes) add(t.uuid, t.group);
+    return out;
+}
+
+QStringList Plan::nodeItems(const QString &node) const {
+    QStringList out;
+    const bool group = liveGroups().contains(node);
+    const auto take = [&](const QString &uuid, const QString &g, bool shown) {
+        if (group ? shown && groupChain(g).contains(node) : uuid == node)
+            out.append(uuid);
+    };
+    for (const Pipe &p : m_pipes) take(p.uuid, p.group, isVisible(p));
+    for (const Fixture &f : m_fixtures) take(f.uuid, f.group, isVisible(f));
+    for (const Tape &t : m_tapes) take(t.uuid, t.group, isVisible(t));
+    return out;
+}
+
+QString Plan::groupNode() const {
+    if (m_selection.isEmpty())
+        return QString();
+    const QSet<QString> picked(m_selection.cbegin(), m_selection.cend());
+    const auto same = [&](const QString &node) {
+        const QStringList items = nodeItems(node);
+        return !items.isEmpty() && QSet<QString>(items.cbegin(), items.cend()) == picked;
+    };
+    if (!m_groupCursor.isEmpty() && same(m_groupCursor))
+        return m_groupCursor;
+    if (m_selection.size() == 1)
+        return m_selection.first();
+    // The outermost group that is exactly the selection.
+    QString best;
+    for (const QString &g : liveGroups())
+        if (same(g) && (best.isEmpty() || groupChain(g).size() < groupChain(best).size()))
+            best = g;
+    return best;
+}
+
+void Plan::selectGroupNode(const QString &node) {
+    const QStringList items = nodeItems(node);
+    if (items.isEmpty())
+        return;
+    m_groupCursor = node;
+    m_selection = items;
+    emit selectionChanged();
+    updateSelectionInfo();
+    ++m_revision;
+    emit changed();
+}
+
+void Plan::stepGroup(bool up) {
+    const QString node = groupNode();
+    if (node.isEmpty())
+        return;
+    const bool isGroup = liveGroups().contains(node);
+    const QString inGroup = isGroup ? m_groupParents.value(node) : [&] {
+        for (const Pipe &p : m_pipes) if (p.uuid == node) return p.group;
+        for (const Fixture &f : m_fixtures) if (f.uuid == node) return f.group;
+        for (const Tape &t : m_tapes) if (t.uuid == node) return t.group;
+        return QString();
+    }();
+    if (up) {
+        if (!inGroup.isEmpty())
+            selectGroupNode(inGroup);
+        return;
+    }
+    // Depth first round the outermost group: itself, then each member and what is in it.
+    const QString root = outerGroup(isGroup ? node : inGroup);
+    if (root.isEmpty())
+        return;
+    QStringList order;
+    std::function<void(const QString &)> walk = [&](const QString &n) {
+        if (nodeItems(n).isEmpty())
+            return; // all of it hidden
+        order.append(n);
+        for (const QString &m : groupMembers(n))
+            walk(m);
+    };
+    walk(root);
+    const qsizetype at = order.indexOf(node);
+    if (order.size() > 1)
+        selectGroupNode(order[(at + 1) % order.size()]);
+}
+
 QString Plan::groupId(const QString &uuid) const {
     for (const Fixture &f : m_fixtures)
         if (f.uuid == uuid) return outerGroup(f.group);
@@ -3946,9 +4045,13 @@ bool Plan::groupSelection() {
 
 bool Plan::setGroupName(const QString &name) {
     QSet<QString> groups;
-    for (const QString &uuid : std::as_const(m_selection))
-        if (const QString g = groupId(uuid); !g.isEmpty())
-            groups.insert(g);
+    // A group stepped to (Alt+G, the inspector) is the one named.
+    if (const QString node = groupNode(); liveGroups().contains(node))
+        groups.insert(node);
+    else
+        for (const QString &uuid : std::as_const(m_selection))
+            if (const QString g = groupId(uuid); !g.isEmpty())
+                groups.insert(g);
     if (groups.size() != 1)
         return false;
     const QString group = *groups.cbegin(), trimmed = name.trimmed();
@@ -3990,6 +4093,27 @@ int Plan::fixturesOfType(const QString &fileName) const {
 }
 
 bool Plan::ungroupSelection() {
+    // A group stepped into (Alt+G, the inspector) inside another: it alone
+    // goes, what is in it joining the group it was in.
+    if (const QString node = groupNode(); liveGroups().contains(node) && m_groupParents.contains(node)) {
+        checkpoint();
+        const QString parent = m_groupParents.value(node);
+        for (auto it = m_groupParents.begin(); it != m_groupParents.end(); ++it)
+            if (it.value() == node)
+                it.value() = parent;
+        m_groupParents.remove(node);
+        for (Fixture &f : m_fixtures)
+            if (f.group == node) f.group = parent;
+        for (Pipe &p : m_pipes)
+            if (p.group == node) p.group = parent;
+        for (Tape &t : m_tapes)
+            if (t.group == node) t.group = parent;
+        m_groupNames.remove(node);
+        m_groupCursor = parent;
+        commit();
+        updateSelectionInfo();
+        return true;
+    }
     if (std::none_of(m_selection.cbegin(), m_selection.cend(), [&](const QString &u) { return !groupId(u).isEmpty(); }))
         return false;
     checkpoint();
@@ -4396,8 +4520,53 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("grouped"), !loose && groups.size() == 1 && m_selection.size() > 1);
         info.insert(QStringLiteral("inGroup"), !groups.isEmpty());
         // One group (all of it or part of it): its name can be given.
-        info.insert(QStringLiteral("oneGroup"), groups.size() == 1);
-        info.insert(QStringLiteral("groupName"), groups.size() == 1 ? m_groupNames.value(*groups.cbegin()) : QString());
+        // A group stepped into (Alt+G, the inspector): that one.
+        const QString node = groupNode();
+        const bool nodeIsGroup = liveGroups().contains(node);
+        info.insert(QStringLiteral("oneGroup"), groups.size() == 1 || nodeIsGroup);
+        info.insert(QStringLiteral("groupName"), nodeIsGroup ? m_groupNames.value(node)
+                                                 : groups.size() == 1 ? m_groupNames.value(*groups.cbegin()) : QString());
+        // Where it is among groups, outer first, and what is in it: each to pick.
+        if (!node.isEmpty() && (nodeIsGroup || !groups.isEmpty())) {
+            const QHash<QString, QString> labels = groupLabels();
+            const auto labelOf = [&](const QString &n) -> QVariantMap {
+                if (labels.contains(n))
+                    return {{QStringLiteral("id"), n}, {QStringLiteral("label"), labels.value(n)}, {QStringLiteral("group"), true},
+                            {QStringLiteral("count"), int(nodeItems(n).size())}};
+                QString label;
+                for (const Fixture &f : m_fixtures)
+                    if (f.uuid == n) {
+                        const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
+                        label = !f.name.isEmpty() ? f.name : t ? t->name : tr("Fixture");
+                        if (f.fixtureId > 0)
+                            label += QStringLiteral(" · %1").arg(f.fixtureId);
+                    }
+                for (const Pipe &p : m_pipes)
+                    if (p.uuid == n) label = p.name;
+                for (const Tape &t : m_tapes)
+                    if (t.uuid == n) label = t.kind.isEmpty() ? tr("Tape") : tr("Shape");
+                return {{QStringLiteral("id"), n}, {QStringLiteral("label"), label}, {QStringLiteral("group"), false}};
+            };
+            QString in = nodeIsGroup ? node : groups.isEmpty() ? QString() : [&] {
+                for (const Pipe &p : m_pipes) if (p.uuid == node) return p.group;
+                for (const Fixture &f : m_fixtures) if (f.uuid == node) return f.group;
+                for (const Tape &t : m_tapes) if (t.uuid == node) return t.group;
+                return QString();
+            }();
+            QStringList chain = groupChain(in);
+            std::reverse(chain.begin(), chain.end());
+            QVariantList crumbs, members;
+            for (const QString &g : std::as_const(chain))
+                crumbs.append(labelOf(g));
+            if (!nodeIsGroup)
+                crumbs.append(labelOf(node));
+            for (const QString &m : groupMembers(nodeIsGroup ? node : in))
+                if (!nodeItems(m).isEmpty())
+                    members.append(labelOf(m));
+            info.insert(QStringLiteral("groupNode"), node);
+            info.insert(QStringLiteral("groupCrumbs"), crumbs);
+            info.insert(QStringLiteral("groupMembers"), members);
+        }
         info.insert(QStringLiteral("canGroup"), m_selection.size() > 1 && (loose || groups.size() > 1));
         bool moved = false;
         for (const Fixture *f : std::as_const(fixtures))

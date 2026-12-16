@@ -118,6 +118,8 @@ ApplicationWindow {
     onToolChanged: planView.snapShown = false
     onDrawShapeChanged: planView.snapShown = false
     Connections { target: backend; function onMagnetChanged() { planView.snapShown = false } }
+    // Alt+G or AltGr+G: into a group of groups, then on; with Shift, back up.
+    Connections { target: backend; function onGroupStep(up) { plan.stepGroup(up) } }
     readonly property bool typing: (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition"))
                                    || shareDialog.opened || numberDialog.opened || patchDialog.opened || quitDialog.opened
     // What to do once the plan is saved or its changes are dropped.
@@ -2816,6 +2818,7 @@ ApplicationWindow {
                     { keys: "Shift+D", action: qsTr("Spread the selected fixtures evenly between two clicks, on the plan or in the front or side view") },
                     { keys: "X · Y · Z", action: qsTr("Line the selection up across, up and down stage, or in height") },
                     { keys: "Ctrl+G", action: qsTr("Group the selection (groups too, into a group of groups); Ctrl+Shift+G takes off a level") },
+                    { keys: "Alt+G", action: qsTr("Through a group of groups: into it, then on; Alt+Shift+G back up (AltGr too)") },
                     { keys: "C", action: qsTr("In 3D: from above in perspective, from the front, from the side, three quarters, in turn") },
                     { keys: "4", action: qsTr("All four views: the top, front, side and 3D; in an elevation, drag to move across and up") },
                     { keys: "R", action: qsTr("Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle") },

@@ -634,6 +634,58 @@ private slots:
         QCOMPARE(f.plan.selection().size(), 1);
     }
 
+    void stepsThroughGroupsOfGroups() {
+        Fixture_ f;
+        QStringList ids;
+        for (int i = 0; i < 5; ++i)
+            ids << f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", i * 1000, 0);
+        f.plan.selectFixtures({ids[0], ids[1]});
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("Left"));
+        f.plan.selectFixtures({ids[2], ids[3]});
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("Right"));
+        f.plan.selectFixtures(ids);
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("All"));
+        const auto picked = [&] { QStringList s = f.plan.selection(); s.sort(); return s; };
+        const auto sorted = [](QStringList s) { s.sort(); return s; };
+        f.plan.select(ids[0]);
+        QCOMPARE(picked().size(), 5);
+        // Depth first: Left, its two, Right, its two, the loose one, All again.
+        f.plan.stepGroup(false);
+        QCOMPARE(picked(), sorted({ids[0], ids[1]}));
+        QCOMPARE(f.plan.selectionInfo().value("groupName").toString(), QString("Left"));
+        f.plan.stepGroup(false);
+        QCOMPARE(picked(), QStringList({ids[0]}));
+        f.plan.stepGroup(false);
+        QCOMPARE(picked(), QStringList({ids[1]}));
+        f.plan.stepGroup(false);
+        QCOMPARE(picked(), sorted({ids[2], ids[3]}));
+        // Named where it is: Right, not All.
+        QVERIFY(f.plan.setGroupName("Right side"));
+        QCOMPARE(f.plan.groupName(f.plan.groupId(ids[0])), QString("All"));
+        // The inspector's path and members.
+        const QVariantList crumbs = f.plan.selectionInfo().value("groupCrumbs").toList();
+        QCOMPARE(crumbs.size(), 2);
+        QCOMPARE(crumbs[0].toMap().value("label").toString(), QString("All"));
+        QCOMPARE(crumbs[1].toMap().value("label").toString(), QString("Right side"));
+        QCOMPARE(f.plan.selectionInfo().value("groupMembers").toList().size(), 2);
+        // Up: All, whole.
+        f.plan.stepGroup(true);
+        QCOMPARE(picked().size(), 5);
+        f.plan.stepGroup(true); // nothing above
+        QCOMPARE(picked().size(), 5);
+        // Picked from the inspector, and undone one level there: its two join All.
+        f.plan.selectGroupNode(f.plan.selectionInfo().value("groupMembers").toList()[1].toMap().value("id").toString());
+        QCOMPARE(picked(), sorted({ids[2], ids[3]}));
+        QVERIFY(f.plan.ungroupSelection());
+        f.plan.select(ids[2]);
+        QCOMPARE(picked().size(), 5);
+        f.plan.stepGroup(false);
+        QCOMPARE(picked(), sorted({ids[0], ids[1]})); // Left still
+    }
+
     void namesGroups() {
         Fixture_ f;
         const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 0, 0);

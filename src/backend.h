@@ -89,6 +89,8 @@ signals:
     // Alt came back up, which ends a turn made with Alt and the trackpad.
     // (A touchpad is ignored while a letter is held, but not a modifier.)
     void altReleased();
+    // Alt+G or AltGr+G (Shift: up a level): through groups of groups.
+    void groupStep(bool up);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -106,6 +108,7 @@ private:
     void writeRecent();
 
     bool m_turning = false;
+    bool m_altGr = false; // AltGr held: Qt gives no modifier for it on every system
     bool m_magnet = true;
     bool m_paperView = false;
     bool m_showHanging = false;

@@ -252,6 +252,116 @@ Rectangle {
                 value: inspector.info.groupName || ""
                 onCommitted: (t) => plan.setGroupName(t)
             }
+            // Through groups of groups: where the selection is, outer first, each
+            // level to pick; then what is in it, each to pick (Alt+G steps too).
+            ColumnLayout {
+                objectName: "groupNavigator"
+                Layout.fillWidth: true
+                visible: (inspector.info.groupCrumbs || []).length > 0
+                spacing: 4
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Repeater {
+                        model: inspector.info.groupCrumbs || []
+                        Row {
+                            required property var modelData
+                            required property int index
+                            spacing: 2
+                            Label {
+                                visible: index > 0
+                                text: "›"
+                                color: win.muted
+                                font.pixelSize: 12
+                                height: 28
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            Button {
+                                objectName: "groupCrumb" + index
+                                readonly property bool here: modelData.id === inspector.info.groupNode
+                                text: modelData.label
+                                flat: !here
+                                highlighted: here
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 28
+                                topInset: 0
+                                bottomInset: 0
+                                leftPadding: 8
+                                rightPadding: 8
+                                Material.roundedScale: theme.radius
+                                Material.foreground: here ? theme.accentForeground : theme.foreground
+                                onClicked: plan.selectGroupNode(modelData.id)
+                            }
+                        }
+                    }
+                }
+                Label {
+                    visible: (inspector.info.groupMembers || []).length > 0
+                    text: qsTr("In it")
+                    color: win.muted
+                    font.pixelSize: 12
+                }
+                Repeater {
+                    model: inspector.info.groupMembers || []
+                    Button {
+                        required property var modelData
+                        required property int index
+                        objectName: "groupMember" + index
+                        readonly property bool here: modelData.id === inspector.info.groupNode
+                        Layout.fillWidth: true
+                        text: modelData.group ? qsTr("%1 · group of %Ln", "", modelData.count).arg(modelData.label) : modelData.label
+                        flat: !here
+                        highlighted: here
+                        focusPolicy: Qt.NoFocus
+                        font.pixelSize: 12
+                        font.bold: modelData.group
+                        implicitHeight: 30
+                        topInset: 0
+                        bottomInset: 0
+                        leftPadding: 10
+                        contentItem: Label {
+                            text: parent.text
+                            font: parent.font
+                            elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignLeft
+                            verticalAlignment: Text.AlignVCenter
+                            color: parent.here ? theme.accentForeground : theme.foreground
+                        }
+                        Material.roundedScale: theme.radius
+                        onClicked: plan.selectGroupNode(modelData.id)
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Button {
+                        objectName: "groupUp"
+                        text: qsTr("Up a level")
+                        enabled: (inspector.info.groupCrumbs || []).length > 1
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        font.pixelSize: 12
+                        implicitHeight: 30
+                        topInset: 0
+                        bottomInset: 0
+                        Material.roundedScale: theme.radius
+                        onClicked: plan.stepGroup(true)
+                    }
+                    Button {
+                        objectName: "groupNext"
+                        text: qsTr("Next (Alt+G)")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        font.pixelSize: 12
+                        implicitHeight: 30
+                        topInset: 0
+                        bottomInset: 0
+                        Material.roundedScale: theme.radius
+                        onClicked: plan.stepGroup(false)
+                    }
+                }
+            }
             // Its turn, read on the axis of one of its straight pipes (a truss):
             // typing an angle turns all of it as one.
             ColumnLayout {

@@ -884,5 +884,15 @@
   "Weight, a metre (estimated)": "Poids au mètre (estimé)",
   "Weight, %1 m in all": "Poids, %1 m au total",
   "Pipe ø 48.3 × %1": "Tube ø 48,3 × %1",
-  "its weight as given": "son poids donné"
+  "its weight as given": "son poids donné",
+  "Through a group of groups: into it, then on; Alt+Shift+G back up (AltGr too)": "Dans un groupe de groupes : y entrer, puis passer au suivant ; Alt+Maj+G remonte (AltGr aussi)",
+  "In it": "Dedans",
+  "Up a level": "Remonter d'un niveau",
+  "Next (Alt+G)": "Suivant (Alt+G)",
+  "Tape": "Mesure",
+  "%1 · group of %Ln": {
+    "one": "%1 · groupe de %Ln",
+    "many": "%1 · groupe de %Ln",
+    "other": "%1 · groupe de %Ln"
+  }
 }
