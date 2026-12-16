@@ -446,7 +446,7 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
                 return it != heads.cend() ? m_pipes[*it].name : QString();
             }
             if (key == QLatin1String("group"))
-                return groups.value(f.group);
+                return groupPath(f.group, groups);
             if (key == QLatin1String("gel"))
                 return f.gel;
             if (key == QLatin1String("purpose"))

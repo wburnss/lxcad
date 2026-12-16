@@ -334,7 +334,7 @@
   "Drag a label": "Drag a label",
   "Group": "Group",
   "Group them to pick and move them together.": "Group them to pick and move them together.",
-  "Group the selection; Ctrl+Shift+G takes it apart": "Group the selection; Ctrl+Shift+G takes it apart",
+  "Group the selection (groups too, into a group of groups); Ctrl+Shift+G takes off a level": "Group the selection (groups too, into a group of groups); Ctrl+Shift+G takes off a level",
   "Move a pipe's name, a fixture's ID or its patch off its place": "Move a pipe's name, a fixture's ID or its patch off its place",
   "Name and height on the plan": "Name and height on the plan",
   "Part of it is grouped.": "Part of it is grouped.",

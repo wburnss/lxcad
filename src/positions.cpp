@@ -46,11 +46,12 @@ QHash<QString, int> Plan::structureHeads(const QString &joined) const {
     QHash<QString, int> grouped;
     for (int i = 0; i < n; ++i) {
         const Pipe &p = m_pipes[i];
-        if (!p.group.isEmpty()) {
-            if (const auto it = grouped.constFind(p.group); it != grouped.cend())
+        // Grouped, at whatever depth: one structure.
+        if (const QString g = outerGroup(p.group); !g.isEmpty()) {
+            if (const auto it = grouped.constFind(g); it != grouped.cend())
                 join(i, *it);
             else
-                grouped.insert(p.group, i);
+                grouped.insert(g, i);
         }
         for (int j = 0; j < i && !points[i].isEmpty(); ++j) {
             if (points[j].isEmpty() || find(i) == find(j))

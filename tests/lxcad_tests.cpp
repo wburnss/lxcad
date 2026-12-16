@@ -582,6 +582,58 @@ private slots:
         QVERIFY(!library.remove("Acme@Mover@1.gdtf"));
     }
 
+    void groupsGoInGroups() {
+        Fixture_ f;
+        QStringList ids;
+        for (int i = 0; i < 5; ++i)
+            ids << f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", i * 1000, 0);
+        // Two groups, named, and a loose fixture: grouped together, each kept whole inside.
+        f.plan.selectFixtures({ids[0], ids[1]});
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("Left"));
+        f.plan.selectFixtures({ids[2], ids[3]});
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("Right"));
+        f.plan.selectFixtures(ids);
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("All"));
+        QVERIFY(!f.plan.groupSelection()); // one group already
+        // A click picks the outermost: all five.
+        f.plan.select(ids[0]);
+        QCOMPARE(f.plan.selection().size(), 5);
+        QCOMPARE(f.plan.selectionInfo().value("groupName").toString(), QString("All"));
+        // Lists say where it is: outer first.
+        for (const QVariant &row : f.plan.rows()) {
+            const QVariantMap r = row.toMap();
+            if (r.value("uuid") == ids[0])
+                QCOMPARE(r.value("group").toString(), QString("All › Left"));
+            if (r.value("uuid") == ids[4])
+                QCOMPARE(r.value("group").toString(), QString("All"));
+        }
+        // Kept in the file; a duplicate copies the nesting.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        copy.select(ids[3]);
+        QCOMPARE(copy.selection().size(), 5);
+        f.plan.select(ids[0]);
+        f.plan.duplicateSelection();
+        const QStringList dup = f.plan.selection();
+        QCOMPARE(dup.size(), 5);
+        f.plan.select(dup.first());
+        QCOMPARE(f.plan.selection().size(), 5);
+        f.plan.undo();
+        // Ungrouped: one level off, the inner groups as they were.
+        f.plan.select(ids[0]);
+        QVERIFY(f.plan.ungroupSelection());
+        f.plan.select(ids[0]);
+        QCOMPARE(f.plan.selection().size(), 2);
+        QCOMPARE(f.plan.selectionInfo().value("groupName").toString(), QString("Left"));
+        f.plan.select(ids[3]);
+        QCOMPARE(f.plan.selection().size(), 2);
+        f.plan.select(ids[4]);
+        QCOMPARE(f.plan.selection().size(), 1);
+    }
+
     void namesGroups() {
         Fixture_ f;
         const QString a = f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 0, 0);

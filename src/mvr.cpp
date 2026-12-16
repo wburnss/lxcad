@@ -696,8 +696,8 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         if (!g.isEmpty() && !groupOrder.contains(g))
             groupOrder.append(g);
     };
-    for (const Pipe &p : plan.pipes()) noteGroup(p.group);
-    for (const Fixture &f : plan.fixtures()) noteGroup(f.group);
+    for (const Pipe &p : plan.pipes()) noteGroup(plan.outerGroup(p.group));
+    for (const Fixture &f : plan.fixtures()) noteGroup(plan.outerGroup(f.group));
     // Each truss under the name of the position it is part of.
     const QHash<QString, int> heads = plan.structureHeads();
     for (const Layer &layer : plan.layerList()) {
@@ -709,7 +709,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             const int length = qRound(p.trueLength());
             if (p.layer != layer.uuid || length <= 0)
                 continue;
-            QString &xml = p.group.isEmpty() ? loose : grouped[p.group];
+            QString &xml = p.group.isEmpty() ? loose : grouped[plan.outerGroup(p.group)];
             const TrussModel *truss = TrussModel::find(p.truss);
             if (truss && p.isCorner()) {
                 // A corner: its block at the node, then a box down each leg. The block's
@@ -789,7 +789,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         for (const Tape &t : plan.tapes()) {
             if (t.layer != layer.uuid || !t.hasVolume() || t.tall <= 0)
                 continue;
-            QString &xml = t.group.isEmpty() ? loose : grouped[t.group];
+            QString &xml = t.group.isEmpty() ? loose : grouped[plan.outerGroup(t.group)];
             QString key, name;
             QVector3D u, v, o;
             if (t.isBox()) {
@@ -827,7 +827,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)
                 continue;
-            QString &xml = f.group.isEmpty() ? loose : grouped[f.group];
+            QString &xml = f.group.isEmpty() ? loose : grouped[plan.outerGroup(f.group)];
             const QQuaternion q = f.orientation();
             xml += QStringLiteral("          <Fixture uuid=\"%1\" name=\"%2\">\n").arg(f.uuid, escape(f.name));
             xml += QStringLiteral("            <Matrix>%1</Matrix>\n")

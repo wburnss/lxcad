@@ -354,7 +354,7 @@
   "Drag a label": "Glisser une étiquette",
   "Group": "Grouper",
   "Group them to pick and move them together.": "Groupe-les pour les sélectionner et les déplacer d'un bloc.",
-  "Group the selection; Ctrl+Shift+G takes it apart": "Grouper la sélection ; Ctrl+Maj+G la dégroupe",
+  "Group the selection (groups too, into a group of groups); Ctrl+Shift+G takes off a level": "Grouper la sélection (des groupes aussi, en un groupe de groupes) ; Ctrl+Maj+G retire un niveau",
   "Move a pipe's name, a fixture's ID or its patch off its place": "Déplacer le nom d'une perche, le FID ou le patch d'un projecteur",
   "Name and height on the plan": "Nom et hauteur sur le plan",
   "Part of it is grouped.": "Une partie est groupée.",

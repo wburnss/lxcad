@@ -689,7 +689,15 @@ public:
     Q_INVOKABLE bool ungroupSelection();
     // Everything in the same group as `uuid`, itself included.
     QStringList groupOf(const QString &uuid) const;
-    QString groupId(const QString &uuid) const; // empty when it is in none
+    QString groupId(const QString &uuid) const; // its outermost group; empty when it is in none
+    // Groups go in groups: the outermost one a group is in (itself when in none),
+    // and the chain from it out (itself first).
+    QString outerGroup(const QString &group) const;
+    QStringList groupChain(const QString &group) const;
+    // "Outer › Inner": the groups something is in, as lists show them.
+    QString groupPath(const QString &group, const QHash<QString, QString> &labels) const;
+    // Every group something is in, and the groups those are in.
+    QSet<QString> liveGroups() const;
     // A group's name, given by the user; empty when it has none.
     QString groupName(const QString &group) const { return m_groupNames.value(group); }
     // Every group as lists show it: its name, or "Group 1", "Group 2"… in
@@ -1020,6 +1028,7 @@ private:
     int m_sketchDetail = 0;
     QJsonArray m_snapshots;
     QHash<QString, QString> m_groupNames; // group id -> its name
+    QHash<QString, QString> m_groupParents; // group id -> the group it is in
     QString m_filePath;
     // A tilted structure laid level: its pipes, turned by `turn` about `about`;
     // `flat` what it covers from above once laid flat, and a margin.
