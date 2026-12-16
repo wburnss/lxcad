@@ -754,6 +754,29 @@ Rectangle {
                         onClicked: plan.setSelected("plumb", true)
                     }
                 }
+                // Its chain's weight, a metre or in all, from its anchor down to the truss.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    InspectorField {
+                        objectName: "hoistChainPerMeter"
+                        Layout.fillWidth: true
+                        label: qsTr("Chain, a metre")
+                        suffix: "kg/m"
+                        numeric: true
+                        value: inspector.info.chainKgPerMeter === undefined ? "" : Number(inspector.info.chainKgPerMeter).toLocaleString(Qt.locale(), 'f', 2)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n >= 0) plan.setSelected("chainKgPerMeter", n) }
+                    }
+                    InspectorField {
+                        objectName: "hoistChainTotal"
+                        Layout.fillWidth: true
+                        label: qsTr("Chain, %1 m in all").arg(Number((inspector.info.chainLength || 0) / 1000).toLocaleString(Qt.locale(), 'f', 1))
+                        suffix: "kg"
+                        numeric: true
+                        value: inspector.info.chainKg === undefined ? "" : Number(inspector.info.chainKg).toLocaleString(Qt.locale(), 'f', 1)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n >= 0) plan.setSelected("chainKg", n) }
+                    }
+                }
                 CheckBox {
                     objectName: "hoistClimbing"
                     text: qsTr("Climbing: its body on the truss")

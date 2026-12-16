@@ -2947,6 +2947,8 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             // Its weight still the estimate: the new limit's.
             if (std::abs(h.weight - Hoist::estimatedWeight(h.capacity)) < 0.01)
                 h.weight = Hoist::estimatedWeight(value.toDouble());
+            if (std::abs(h.chainKgPerM - Hoist::chainKgPerMeter(h.capacity)) < 0.001)
+                h.chainKgPerM = Hoist::chainKgPerMeter(value.toDouble());
             h.capacity = value.toDouble();
         }
         else if (key == QLatin1String("at")) {
@@ -2961,6 +2963,13 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
         else if (key == QLatin1String("plumb")) h.anchor = plumbAnchor(h, h.anchor.z());
         else if (key == QLatin1String("climbing")) h.climbing = value.toBool();
         else if (key == QLatin1String("weight") && value.toDouble() >= 0) h.weight = value.toDouble();
+        else if (key == QLatin1String("chainKgPerMeter") && value.toDouble() >= 0) h.chainKgPerM = value.toDouble();
+        else if (key == QLatin1String("chainKg") && value.toDouble() >= 0) {
+            // Its chain in all: a metre's, over the chain's length from its anchor.
+            const double metres = (h.anchor - hoistPoint(h)).length() / 1000;
+            if (metres > 0.01)
+                h.chainKgPerM = value.toDouble() / metres;
+        }
     }
     for (Fixture *f : selectedFixtures()) {
         if (key == QLatin1String("name")) f->name = value.toString();
@@ -4225,6 +4234,12 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("at"), h.at);
         info.insert(QStringLiteral("climbing"), h.climbing);
         info.insert(QStringLiteral("weight"), h.weight);
+        info.insert(QStringLiteral("chainKgPerMeter"), h.chainKgPerM);
+        {
+            const double chain = (h.anchor - hoistPoint(h)).length();
+            info.insert(QStringLiteral("chainLength"), chain);
+            info.insert(QStringLiteral("chainKg"), chain / 1000 * h.chainKgPerM);
+        }
         {
             const QVector3D point = hoistPoint(h), off = h.anchor - point;
             info.insert(QStringLiteral("anchorX"), h.anchor.x());
@@ -4733,6 +4748,7 @@ QJsonObject Plan::toJson() const {
                                {QStringLiteral("at"), h.at},
                                {QStringLiteral("capacity"), h.capacity},
                                {QStringLiteral("weight"), h.weight},
+                               {QStringLiteral("chainKgPerMeter"), h.chainKgPerM},
                                {QStringLiteral("anchor"), QJsonArray{h.anchor.x(), h.anchor.y(), h.anchor.z()}}};
                  if (h.climbing)
                      o.insert(QStringLiteral("climbing"), true);
@@ -4925,6 +4941,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         h.capacity = o.value(QStringLiteral("capacity")).toDouble(500);
         h.climbing = o.value(QStringLiteral("climbing")).toBool(false);
         h.weight = o.value(QStringLiteral("weight")).toDouble(Hoist::estimatedWeight(h.capacity));
+        h.chainKgPerM = o.value(QStringLiteral("chainKgPerMeter")).toDouble(Hoist::chainKgPerMeter(h.capacity));
         const QJsonArray anchor = o.value(QStringLiteral("anchor")).toArray();
         if (anchor.size() == 3)
             h.anchor = QVector3D(float(anchor[0].toDouble()), float(anchor[1].toDouble()), float(anchor[2].toDouble()));

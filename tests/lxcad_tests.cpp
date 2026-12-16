@@ -2731,6 +2731,36 @@ private slots:
         QVERIFY2(r.width() > 0.2 && r.width() < 0.4, qPrintable(QString::number(r.width())));
     }
 
+    void aHoistsChainWeighsWhatIsSet() {
+        Fixture_ f;
+        f.plan.addTrussSection(0, 0, 4000, 0, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(4000, 0, 4000, 4000, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(4000, 4000, 0, 4000, "prolyte-h30v", QString(), QString(), 6000);
+        f.plan.addTrussSection(0, 4000, 0, 0, "prolyte-h30v", QString(), QString(), 6000);
+        const QString h = f.plan.addHoist(0, 0);
+        QVERIFY(!h.isEmpty());
+        f.plan.addHoist(4000, 0);
+        f.plan.addHoist(4000, 4000);
+        f.plan.addHoist(0, 4000);
+        f.plan.select(h);
+        // Estimated from its limit: 0.55 kg/m for 500 kg.
+        QVERIFY(qAbs(f.plan.selectionInfo().value("chainKgPerMeter").toDouble() - 0.55) < 1e-6);
+        const double length = f.plan.selectionInfo().value("chainLength").toDouble();
+        QVERIFY(length > 1000);
+        const double down = f.plan.selectionInfo().value("anchorDownKg").toDouble();
+        f.plan.setSelected("chainKgPerMeter", 2.0);
+        QVERIFY(qAbs(f.plan.selectionInfo().value("chainKg").toDouble() - 2.0 * length / 1000) < 1e-6);
+        // Its anchor takes the heavier chain.
+        QVERIFY(qAbs(f.plan.selectionInfo().value("anchorDownKg").toDouble() - (down + 1.45 * length / 1000)) < 0.05);
+        // Set in all, it is so much a metre; kept in the file.
+        f.plan.setSelected("chainKg", 10.0);
+        QVERIFY(qAbs(f.plan.selectionInfo().value("chainKgPerMeter").toDouble() - 10.0 / (length / 1000)) < 1e-6);
+        Fixture_ g;
+        g.plan.fromJson(f.plan.toJson());
+        g.plan.select(h);
+        QVERIFY(qAbs(g.plan.selectionInfo().value("chainKg").toDouble() - 10.0) < 1e-3);
+    }
+
     void aPdfOfTheLightingOrTheStructureAlone() {
         Fixture_ f;
         Plan &plan = f.plan;

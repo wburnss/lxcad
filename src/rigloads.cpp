@@ -194,6 +194,7 @@ QString Plan::addHoist(double x, double y, double tolerance) {
     h.pipe = best->uuid;
     h.at = best->isCorner() ? 0 : std::round(bestT * best->trueLength());
     h.weight = Hoist::estimatedWeight(h.capacity);
+    h.chainKgPerM = Hoist::chainKgPerMeter(h.capacity);
     int n = 1;
     QStringList names;
     for (const Hoist &other : m_hoists)
@@ -569,7 +570,7 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                 if (k.value().contains(h->uuid))
                     hl.at = nodes[k.key()].at;
             if (r.ok) {
-                hl.chainKg = hl.chain / 1000 * Hoist::chainKgPerMeter(h->capacity);
+                hl.chainKg = hl.chain / 1000 * h->chainKgPerM;
                 const double pull = hl.slack ? 0 : hl.kg, lean = qDegreesToRadians(hl.angle);
                 hl.anchorDownKg = pull * std::cos(lean) + hl.chainKg + (h->climbing ? 0 : h->weight);
                 hl.anchorSideKg = pull * std::sin(lean);

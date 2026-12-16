@@ -879,5 +879,7 @@
   "Export the Lighting PDF": "Exporter le PDF éclairage",
   "Export the Structure PDF": "Exporter le PDF structure",
   "lighting": "éclairage",
-  "structure": "structure"
+  "structure": "structure",
+  "Chain, a metre": "Chaîne, au mètre",
+  "Chain, %1 m in all": "Chaîne, %1 m au total"
 }

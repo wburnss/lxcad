@@ -187,6 +187,8 @@ struct Hoist {
     bool climbing = false;
     // Its own weight, kg, chain bag included; estimated from its limit unless set.
     double weight = 0;
+    // Its chain's weight a metre, kg; estimated from its limit unless set.
+    double chainKgPerM = 0;
     // A chain hoist's weight and its chain's a metre, kg, as makers' are near:
     // some 30 kg and 0.55 kg/m for 500 kg, 53 kg and 1.1 kg/m for 1 t.
     static double estimatedWeight(double capacity) { return std::clamp(8 + 0.045 * capacity, 12.0, 150.0); }
