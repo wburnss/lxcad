@@ -97,6 +97,7 @@ Ce guide fait le tour de l'application. La touche **?** liste tous les raccourci
 - Sur une page de dessin, **Fixture IDs**, **Patch** et **Stage directions** affichent ou masquent ces étiquettes pour cette vue. Les étiquettes se glissent sur la feuille là où elles se lisent le mieux ; un clic droit règle leur taille.
 - **Zoom to an area** imprime une partie d'une vue à plus grande échelle ; **Free scale** remplit exactement le dessin.
 - **Le cartouche** porte le titre, le lieu, la date, l'échelle et la légende. Tire son bord latéral pour l'élargir (la légende passe sur plus de colonnes), son bord bas pour l'agrandir en hauteur, son coin pour tout agrandir ; un double-clic sur un bord lui rend sa taille habituelle. **Title block on the plan** le pose sur le dessin, là où tu le glisses.
+- **La légende** : un clic droit sur une entrée, **Modifier son texte…**, change le nom, le mode, les canaux et le faisceau de son type, et ajoute une ligne libre, pour un type qui en remplace un introuvable sur GDTF Share. Le rapport des projecteurs les reprend aussi.
 - **Contacts** : sans sélection, coche **Contacts dans le cartouche** dans l'inspecteur et ajoutes-en autant qu'il faut, chacun avec fonction, entreprise, nom, téléphone et mail.
 - **Export** fait le PDF complet, ou deux : **éclairage seul**, et **structure, charges et poids**.
 

@@ -393,7 +393,6 @@
   "Z trim": "Z trim",
   "Z hem": "Z hem",
   "Z base": "Z base",
-  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages",
   "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.": "In the order you clicked them; picked with a band (or none picked), downstage pipes first, then from left to right as the plan reads. Unit numbers restart on each pipe.",
   "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.": "In the order you clicked them, else in Fixture ID order. Addresses other fixtures use are skipped, and no fixture is split across two universes.",
   "Make its middle the 0": "Make its middle the 0",
@@ -527,7 +526,6 @@
   "The plan you last worked on: %1": "The plan you last worked on: %1",
   "Drag the title block's inner edge to make it smaller or bigger; double-click it for its usual size": "Drag the title block's inner edge to make it smaller or bigger; double-click it for its usual size",
   "Drag to move the drawing in its frame · double click or Esc to stop": "Drag to move the drawing in its frame · double click or Esc to stop",
-  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages",
   "Drag to resize the layers, double-click to fit": "Drag to resize the layers, double-click to fit",
   "%1 MB": "%1 MB",
   "%1 kB": "%1 kB",
@@ -876,5 +874,16 @@
   "Shortcuts (?)": "Shortcuts (?)",
   "Guide in the app's language": "Guide in the app's language",
   "LXCAD version %1": "LXCAD version %1",
-  "The user guide, in English or French (also under ⚙)": "The user guide, in English or French (also under ⚙)"
+  "The user guide, in English or French (also under ⚙)": "The user guide, in English or French (also under ⚙)",
+  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages",
+  "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages": "Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages",
+  "Edit its text…": "Edit its text…",
+  "Its text in the legend": "Its text in the legend",
+  "For every fixture of this type. Left empty, a line keeps the type's own, shown greyed.": "For every fixture of this type. Left empty, a line keeps the type's own, shown greyed.",
+  "Name: %1": "Name: %1",
+  "Mode: %1": "Mode: %1",
+  "Channels: %1": "Channels: %1",
+  "Beam °: %1": "Beam °: %1",
+  "A line of your own (optional)": "A line of your own (optional)",
+  "Back to the type's own": "Back to the type's own"
 }

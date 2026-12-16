@@ -1240,6 +1240,57 @@ QStringList Plan::legendKeys() const {
     return keys;
 }
 
+QVariantMap Plan::legendText(const QString &key) const {
+    const QStringList parts = key.split(QLatin1Char('\n'));
+    const QString type = parts.value(0), mode = parts.value(1);
+    QVariantMap out = m_legendTexts.value(type);
+    const GdtfType *t = m_library ? m_library->visual(type) : nullptr;
+    out.insert(QStringLiteral("ownName"), t ? t->label() : typeLabel(type));
+    out.insert(QStringLiteral("ownMode"), mode);
+    int footprint = 0;
+    for (const Fixture &f : m_fixtures)
+        if (f.type == type && f.mode == mode) {
+            footprint = this->footprint(f);
+            break;
+        }
+    out.insert(QStringLiteral("ownChannels"), QString::number(footprint));
+    out.insert(QStringLiteral("ownBeam"), t && t->beamAngle > 0 ? QLocale().toString(t->beamAngle, 'g', 3) : QString());
+    return out;
+}
+
+void Plan::setLegendText(const QString &key, const QVariantMap &fields) {
+    const QString type = key.section(QLatin1Char('\n'), 0, 0);
+    if (type.isEmpty())
+        return;
+    QVariantMap now = m_legendTexts.value(type);
+    for (const char *field : {"name", "mode", "channels", "beam", "note"}) {
+        if (!fields.contains(QLatin1String(field)))
+            continue;
+        const QString value = fields.value(QLatin1String(field)).toString().trimmed();
+        if (value.isEmpty())
+            now.remove(QLatin1String(field));
+        else
+            now.insert(QLatin1String(field), value);
+    }
+    if (now == m_legendTexts.value(type))
+        return;
+    checkpoint();
+    if (now.isEmpty())
+        m_legendTexts.remove(type);
+    else
+        m_legendTexts.insert(type, now);
+    commit();
+}
+
+void Plan::resetLegendText(const QString &key) {
+    const QString type = key.section(QLatin1Char('\n'), 0, 0);
+    if (!m_legendTexts.contains(type))
+        return;
+    checkpoint();
+    m_legendTexts.remove(type);
+    commit();
+}
+
 void Plan::moveLegendEntry(const QString &key, int delta) {
     QStringList keys = legendKeys();
     const qsizetype i = keys.indexOf(key), j = i + delta;
@@ -5204,6 +5255,12 @@ QJsonObject Plan::toJson() const {
              return QJsonValue(o);
          }()},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
+        {QStringLiteral("legendTexts"), m_legendTexts.isEmpty() ? QJsonValue() : [this] {
+             QJsonObject o;
+             for (auto it = m_legendTexts.cbegin(); it != m_legendTexts.cend(); ++it)
+                 o.insert(it.key(), QJsonObject::fromVariantMap(it.value()));
+             return QJsonValue(o);
+         }()},
         {QStringLiteral("layers"), layers},
         {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
@@ -5347,6 +5404,17 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_legendOrder.clear();
         for (const QJsonValue &k : json.value(QStringLiteral("legendOrder")).toArray())
             m_legendOrder.append(k.toString());
+        m_legendTexts.clear();
+        const QJsonObject texts = json.value(QStringLiteral("legendTexts")).toObject();
+        for (auto it = texts.begin(); it != texts.end(); ++it) {
+            QVariantMap fields;
+            const QJsonObject t = it.value().toObject();
+            for (const char *field : {"name", "mode", "channels", "beam", "note"})
+                if (const QString v = t.value(QLatin1String(field)).toString(); !v.isEmpty())
+                    fields.insert(QLatin1String(field), v);
+            if (!fields.isEmpty())
+                m_legendTexts.insert(it.key(), fields);
+        }
         m_sheetAreas.clear();
         m_freeScales.clear();
         for (const QJsonValue &v : json.value(QStringLiteral("freeScale")).toArray())

@@ -830,6 +830,16 @@ public:
     QStringList legendKeys() const;
     // A legend entry one place up (-1) or down (+1).
     Q_INVOKABLE void moveLegendEntry(const QString &key, int delta);
+    // A legend entry's text, for its fixture type (whatever its mode or
+    // color): what is written by hand ("name", "mode", "channels", "beam",
+    // "note"; empty: the type's own) and the type's own ("ownName",
+    // "ownMode", "ownChannels", "ownBeam"). For a type standing in for one
+    // GDTF Share does not have: the legend says the one meant.
+    Q_INVOKABLE QVariantMap legendText(const QString &key) const;
+    // Those written by hand, all at once (one undo): a field empty goes
+    // back to the type's own.
+    Q_INVOKABLE void setLegendText(const QString &key, const QVariantMap &fields);
+    Q_INVOKABLE void resetLegendText(const QString &key);
     // Where the plan goes on the sheet's `page` (inside its margins): the
     // drawing's frame, plan mm to device pixels, and the scale (1:scale).
     // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
@@ -1176,6 +1186,7 @@ private:
     // it is still the selection, numbering and patching follow that order.
     QStringList m_clicked;
     QStringList m_legendOrder; // legend keys as put in order by hand
+    QHash<QString, QVariantMap> m_legendTexts; // by fixture type file: its legend's fields written by hand
     QList<SketchView> m_sketchViews{SketchView{}}; // one at least
     QList<Shot> m_shots;
     // The shots' pictures by id, PNG or JPEG, kept through undo and redo.

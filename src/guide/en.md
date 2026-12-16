@@ -97,6 +97,7 @@ This guide walks through the app. The **?** key lists every shortcut.
 - On a drawing page, **Fixture IDs**, **Patch** and **Stage directions** show or hide those labels for that view. Labels are dragged on the sheet where they read best; a right click sets their size.
 - **Zoom to an area** prints part of a view at a larger scale; **Free scale** fills the drawing exactly.
 - **The title block** has the title, venue, date, scale and legend. Drag its side to make it wider (the legend takes more columns), its bottom to make it taller, its corner to scale all of it; double click an edge for its usual size. **Title block on the plan** puts it over the drawing, where you drag it.
+- **The legend**: a right click on an entry, **Edit its text…**, changes its type's name, mode, channels and beam, and adds a line of your own, for a type standing in for one GDTF Share does not have. The fixture report takes them too.
 - **Contacts**: with nothing selected, tick **Contacts in the title block** in the inspector and add as many as you need, each with role, company, name, phone and email.
 - **Export** makes the whole PDF, or two: **lighting only**, and **structure, loads and weights**.
 

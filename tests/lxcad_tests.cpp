@@ -2120,6 +2120,35 @@ private slots:
         QCOMPARE(listed, wanted);
     }
 
+    void aLegendEntryWrittenByHand() {
+        // A type standing in for one GDTF Share does not have: its legend
+        // entry and report say the one meant.
+        Fixture_ f;
+        const QString id = f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 0, 0);
+        const QString key = f.plan.legendKeys().first();
+        QVERIFY(!f.plan.legendText(key).value("ownName").toString().isEmpty());
+        QTemporaryDir dir;
+        QVERIFY(f.plan.exportPdf(dir.filePath("before.pdf")));
+        f.plan.setLegendText(key, {{"name", "Ayrton Zonda 9"}, {"mode", "Mode 3"}, {"channels", "46"}, {"beam", "4.5°"},
+                                   {"note", "Stand-in"}});
+        QCOMPARE(f.plan.legendText(key).value("name").toString(), QString("Ayrton Zonda 9"));
+        QVERIFY(f.plan.exportPdf(dir.filePath("after.pdf")));
+        QVERIFY(QFileInfo(dir.filePath("after.pdf")).size() != QFileInfo(dir.filePath("before.pdf")).size());
+        // Kept in the file; one undo; emptied, the type's own again.
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.legendText(key).value("beam").toString(), QString("4.5°"));
+        f.plan.undo();
+        QVERIFY(f.plan.legendText(key).value("name").toString().isEmpty());
+        f.plan.redo();
+        f.plan.setLegendText(key, {{"name", ""}});
+        QVERIFY(f.plan.legendText(key).value("name").toString().isEmpty());
+        QCOMPARE(f.plan.legendText(key).value("mode").toString(), QString("Mode 3"));
+        f.plan.resetLegendText(key);
+        QVERIFY(f.plan.legendText(key).value("mode").toString().isEmpty());
+        Q_UNUSED(id);
+    }
+
     void letItHangOnItsChains() {
         // Two hoists hung plumb over a truss; the truss drawn 600 mm upstage,
         // its anchors staying: both chains lean the same way, it would swing back.

@@ -74,17 +74,21 @@ QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut, const 
     QRectF drawing;
     sheetTransform(page, dpmm, &scale, &drawing, view);
     const double setHeight = blockHeight(view) * dpmm; // 0: as tall as what is in it
-    if (!m_blockPlaces.contains(view)) {
-        const double h = setHeight > 0 ? std::min(page.height(), setHeight) : page.height();
-        if (roomOut)
-            *roomOut = h;
-        return QRectF(drawing.right() + 6 * dpmm, page.top(), sidebarMm(m_paper) * blockSize(view) * blockWidth(view) * dpmm, h);
-    }
-    // As tall as what is in it (or as set), where it was put in the room left.
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
+    // Made shorter by hand, it keeps its heading and contacts whole: only
+    // its legend gets shorter, the rest said to be in the report.
+    const auto least = [&](double w, double k) { return titleBlock(painter, QPointF(), w, 0, dpmm, k, scale, false, nullptr, view); };
+    if (!m_blockPlaces.contains(view)) {
+        const double w = sidebarMm(m_paper) * blockSize(view) * blockWidth(view) * dpmm;
+        const double h = setHeight > 0 ? std::min(page.height(), std::max(setHeight, least(w, blockSize(view)))) : page.height();
+        if (roomOut)
+            *roomOut = h;
+        return QRectF(drawing.right() + 6 * dpmm, page.top(), w, h);
+    }
+    // As tall as what is in it (or as set), where it was put in the room left.
     const double w = insetMm(m_paper) * blockSize(view) * blockWidth(view) * dpmm, room = drawing.height() - 4 * dpmm;
-    const double h = setHeight > 0 ? std::min(room, setHeight)
+    const double h = setHeight > 0 ? std::min(room, std::max(setHeight, least(w, kInsetScale * blockSize(view))))
                                    : std::min(room, titleBlock(painter, QPointF(), w, room, dpmm, kInsetScale * blockSize(view), scale, false, nullptr, view));
     if (roomOut)
         *roomOut = setHeight > 0 ? h : room;
@@ -146,7 +150,11 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
         painter.setBrush(Qt::white);
         painter.drawRect(block);
     }
+    // Nothing past its frame, set short by hand or not.
+    painter.save();
+    painter.setClipRect(block.adjusted(-1, -1, 1, 1));
     const double h = titleBlock(painter, block.topLeft(), block.width(), room, dpmm, k, scale, true, legendBoxes, view);
+    painter.restore();
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(QRectF(block.left(), block.top(), block.width(), blockHeight(view) > 0 ? block.height() : std::min(block.height(), h)));
@@ -201,13 +209,17 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
             const Contact &c = shown[i];
             if (i > 0)
                 y += 1.5 * mm;
-            if (!c.role.isEmpty())
-                write(c.role, 2.9, false, Qt::darkGray);
             const QString name = QStringList{c.firstName, c.lastName.toUpper()}.join(QLatin1Char(' ')).trimmed();
             if (!name.isEmpty())
                 write(name, 3.6, true);
+            // Its role beside its company, as its phone and mail are written.
+            QStringList roleCompany;
+            if (!c.role.isEmpty())
+                roleCompany << c.role;
             if (!c.company.isEmpty())
-                write(c.company, 3.2, false);
+                roleCompany << c.company;
+            if (!roleCompany.isEmpty())
+                write(roleCompany.join(QStringLiteral(" · ")), 3.2, false);
             if (!c.phone.isEmpty())
                 write(c.phone, 3.2, false);
             if (!c.email.isEmpty())
@@ -248,10 +260,29 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
         if (!legend.contains(key))
             continue;
         const Entry &e = legend[key];
-        const QString title = QStringLiteral("%1 × %2").arg(e.count).arg(e.label);
-        QString detail = tr("%1, %Ln channels", "", e.footprint).arg(e.mode);
-        if (e.type && e.type->beamAngle > 0)
+        // As written by hand for its type where it is (one standing in for
+        // another), else from its GDTF file.
+        const QVariantMap own = m_legendTexts.value(key.section(QLatin1Char('\n'), 0, 0));
+        const auto ownOr = [&](const char *field, const QString &fallback) {
+            const QString v = own.value(QLatin1String(field)).toString();
+            return v.isEmpty() ? fallback : v;
+        };
+        const QString title = QStringLiteral("%1 × %2").arg(e.count).arg(ownOr("name", e.label));
+        const QString mode = ownOr("mode", e.mode);
+        QString detail;
+        if (const QString channels = own.value(QStringLiteral("channels")).toString(); !channels.isEmpty()) {
+            bool number = false;
+            const int n = channels.toInt(&number);
+            detail = number ? tr("%1, %Ln channels", "", n).arg(mode) : QStringLiteral("%1, %2").arg(mode, channels);
+        } else {
+            detail = tr("%1, %Ln channels", "", e.footprint).arg(mode);
+        }
+        if (const QString beam = own.value(QStringLiteral("beam")).toString(); !beam.isEmpty())
+            detail += QStringLiteral("\n") + tr("Beam %1°").arg(QString(beam).remove(QChar(0x00B0)).trimmed());
+        else if (e.type && e.type->beamAngle > 0)
             detail += QStringLiteral("\n") + tr("Beam %1°").arg(QLocale().toString(e.type->beamAngle, 'g', 3));
+        if (const QString note = own.value(QStringLiteral("note")).toString(); !note.isEmpty())
+            detail += QStringLiteral("\n") + note;
         const double tw = cw - 17 * mm;
         painter.setFont(name);
         const double titleH = painter.boundingRect(QRectF(0, 0, tw, 1e6), Qt::TextWordWrap, title).height();
@@ -484,17 +515,21 @@ void Plan::paintReport(QPainter &painter, const QRectF &page, double dpmm, int i
         }
         const GdtfType *t = m_library ? m_library->visual(f.type) : nullptr;
         // Its own name after the type's, unless the type's already says it.
-        const QString typeName = t ? t->label() : typeLabel(f.type);
-        const bool named = !f.name.isEmpty() && !typeName.contains(f.name, Qt::CaseInsensitive);
+        // Its type as the legend calls it when written there by hand.
+        const QVariantMap own = m_legendTexts.value(f.type);
+        const QString ownName = own.value(QStringLiteral("name")).toString();
+        const QString typeName = !ownName.isEmpty() ? ownName : t ? t->label() : typeLabel(f.type);
+        const bool named = ownName.isEmpty() && !f.name.isEmpty() && !typeName.contains(f.name, Qt::CaseInsensitive);
         auto text = [&](const QString &key) -> QString {
             if (key == QLatin1String("id"))
                 return f.fixtureId > 0 ? QString::number(f.fixtureId) : QString();
             if (key == QLatin1String("type"))
                 return typeName + (named ? QStringLiteral(" · ") + f.name : QString());
             if (key == QLatin1String("mode"))
-                return f.mode;
+                return own.value(QStringLiteral("mode")).toString().isEmpty() ? f.mode : own.value(QStringLiteral("mode")).toString();
             if (key == QLatin1String("channels"))
-                return QString::number(footprint(f));
+                return own.value(QStringLiteral("channels")).toString().isEmpty() ? QString::number(footprint(f))
+                                                                                    : own.value(QStringLiteral("channels")).toString();
             if (key == QLatin1String("patch"))
                 return f.address > 0 ? QStringLiteral("%1.%2").arg(f.universe).arg(f.address, 3, 10, QLatin1Char('0')) : QStringLiteral("—");
             if (key == QLatin1String("x"))

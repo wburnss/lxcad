@@ -1990,6 +1990,8 @@ ApplicationWindow {
                                 property string key
                                 MenuItem { text: qsTr("Move up"); onTriggered: plan.moveLegendEntry(legendMenu.key, -1) }
                                 MenuItem { text: qsTr("Move down"); onTriggered: plan.moveLegendEntry(legendMenu.key, 1) }
+                                MenuSeparator {}
+                                MenuItem { objectName: "legendEdit"; text: qsTr("Edit its text…"); onTriggered: legendDialog.edit(legendMenu.key) }
                             }
                             // A label's size on the sheet (with the same label of the rest of the selection).
                             Menu {
@@ -2572,8 +2574,8 @@ ApplicationWindow {
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
                                   : zoomArea.checked ? qsTr("Drag a box round the part of this view to print · Esc to stop")
                                   : win.sheetMoving && sheetView.drawing ? qsTr("Drag to move the drawing in its frame · double click or Esc to stop")
-                                  : sheetView.drawing ? qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages")
-                                  : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages")
+                                  : sheetView.drawing ? qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages")
+                                  : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages")
                         }
                     }
                 }
@@ -2836,6 +2838,60 @@ ApplicationWindow {
     }
 
     GuideDialog { id: guide }
+
+    // A legend entry's text, written by hand: for a type standing in for one
+    // GDTF Share does not have, the legend (and the report) says the one meant.
+    Dialog {
+        id: legendDialog
+        objectName: "legendDialog"
+        property string key
+        property var own: ({})
+        anchors.centerIn: Overlay.overlay
+        width: 420
+        modal: true
+        title: qsTr("Its text in the legend")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Material.roundedScale: theme.radius
+        function edit(key) {
+            legendDialog.key = key
+            own = plan.legendText(key)
+            legendName.text = own.name || ""
+            legendMode.text = own.mode || ""
+            legendChannels.text = own.channels || ""
+            legendBeam.text = own.beam || ""
+            legendNote.text = own.note || ""
+            open()
+            legendName.forceActiveFocus()
+        }
+        onAccepted: plan.setLegendText(key, { name: legendName.text, mode: legendMode.text, channels: legendChannels.text,
+                                              beam: legendBeam.text, note: legendNote.text })
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: win.muted
+                font.pixelSize: 12
+                text: qsTr("For every fixture of this type. Left empty, a line keeps the type's own, shown greyed.")
+            }
+            TextField { id: legendName; objectName: "legendName"; Layout.fillWidth: true; placeholderText: qsTr("Name: %1").arg(legendDialog.own.ownName || "") }
+            TextField { id: legendMode; objectName: "legendMode"; Layout.fillWidth: true; placeholderText: qsTr("Mode: %1").arg(legendDialog.own.ownMode || "") }
+            RowLayout {
+                Layout.fillWidth: true
+                TextField { id: legendChannels; objectName: "legendChannels"; Layout.fillWidth: true; placeholderText: qsTr("Channels: %1").arg(legendDialog.own.ownChannels || "") }
+                TextField { id: legendBeam; objectName: "legendBeam"; Layout.fillWidth: true; placeholderText: qsTr("Beam °: %1").arg(legendDialog.own.ownBeam || "—") }
+            }
+            TextField { id: legendNote; objectName: "legendNote"; Layout.fillWidth: true; placeholderText: qsTr("A line of your own (optional)") }
+            Button {
+                text: qsTr("Back to the type's own")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                Material.roundedScale: theme.radius
+                onClicked: { plan.resetLegendText(legendDialog.key); legendDialog.close() }
+            }
+        }
+    }
 
     Popup {
         id: help
