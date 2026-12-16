@@ -353,7 +353,9 @@ struct Reader {
     QList<Fixture> fixtures;
     QList<Tape> tapes;
     QString layer; // the uuid of the layer being read
-    QString group; // the outermost GroupObject being read, if any
+    QString group; // the innermost GroupObject being read, if any
+    QHash<QString, QString> groupParents; // a GroupObject inside another: its group's
+    QHash<QString, QString> groupNames;
     // LXCAD writes one GroupObject per layer a group has things in, under
     // one name: read back from its own files, they are one group again.
     bool joinGroupsByName = false;
@@ -414,17 +416,27 @@ struct Reader {
                 ;
             else if (tag != QLatin1String("GroupObject"))
                 ++skipped;
-            // What a group holds goes in one group; a group inside it is part of it.
+            // What a group holds goes in it; a group inside it stays a group, in it.
             const QString outer = group;
-            if (tag == QLatin1String("GroupObject") && group.isEmpty()) {
+            if (tag == QLatin1String("GroupObject")) {
                 group = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
                 const QString name = e.attribute(QStringLiteral("name"));
+                // LXCAD's own: its numbered unnamed groups are unnamed again.
+                static const QRegularExpression numbered(QStringLiteral("^\\S+ \\d+$"));
+                const bool own = joinGroupsByName && numbered.match(name).hasMatch()
+                                 && name.startsWith(Plan::tr("Group %1").arg(QString()));
                 if (joinGroupsByName && !name.isEmpty()) {
-                    if (groupByName.contains(name))
-                        group = groupByName.value(name);
+                    // One per layer, one name: the same group. Inside another, by its path.
+                    const QString key = groupNames.value(outer, outer) + QLatin1Char('/') + name;
+                    if (groupByName.contains(key))
+                        group = groupByName.value(key);
                     else
-                        groupByName.insert(name, group);
+                        groupByName.insert(key, group);
                 }
+                if (!name.isEmpty() && !own)
+                    groupNames.insert(group, name);
+                if (!outer.isEmpty() && outer != group)
+                    groupParents.insert(group, outer);
             }
             visit(e.firstChildElement(QStringLiteral("ChildList")), here);
             group = outer;
@@ -692,12 +704,18 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
     // first layer they have things in.
     QStringList groupOrder;
     QSet<QString> groupWritten;
-    auto noteGroup = [&groupOrder](const QString &g) {
-        if (!g.isEmpty() && !groupOrder.contains(g))
-            groupOrder.append(g);
+    // Each group with the groups it is in, outer first, so they number as lists do.
+    auto noteGroup = [&](const QString &g) {
+        QStringList chain = plan.groupChain(g);
+        std::reverse(chain.begin(), chain.end());
+        for (const QString &c : std::as_const(chain))
+            if (!groupOrder.contains(c))
+                groupOrder.append(c);
     };
-    for (const Pipe &p : plan.pipes()) noteGroup(plan.outerGroup(p.group));
-    for (const Fixture &f : plan.fixtures()) noteGroup(plan.outerGroup(f.group));
+    for (const Pipe &p : plan.pipes()) noteGroup(p.group);
+    for (const Fixture &f : plan.fixtures()) noteGroup(f.group);
+    for (const Tape &t : plan.tapes()) noteGroup(t.group);
+    const QHash<QString, QString> groupLabels = plan.groupLabels();
     // Each truss under the name of the position it is part of.
     const QHash<QString, int> heads = plan.structureHeads();
     for (const Layer &layer : plan.layerList()) {
@@ -709,7 +727,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             const int length = qRound(p.trueLength());
             if (p.layer != layer.uuid || length <= 0)
                 continue;
-            QString &xml = p.group.isEmpty() ? loose : grouped[plan.outerGroup(p.group)];
+            QString &xml = p.group.isEmpty() ? loose : grouped[p.group];
             const TrussModel *truss = TrussModel::find(p.truss);
             if (truss && p.isCorner()) {
                 // A corner: its block at the node, then a box down each leg. The block's
@@ -789,7 +807,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         for (const Tape &t : plan.tapes()) {
             if (t.layer != layer.uuid || !t.hasVolume() || t.tall <= 0)
                 continue;
-            QString &xml = t.group.isEmpty() ? loose : grouped[plan.outerGroup(t.group)];
+            QString &xml = t.group.isEmpty() ? loose : grouped[t.group];
             QString key, name;
             QVector3D u, v, o;
             if (t.isBox()) {
@@ -827,7 +845,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
         for (const Fixture &f : plan.fixtures()) {
             if (f.layer != layer.uuid)
                 continue;
-            QString &xml = f.group.isEmpty() ? loose : grouped[plan.outerGroup(f.group)];
+            QString &xml = f.group.isEmpty() ? loose : grouped[f.group];
             const QQuaternion q = f.orientation();
             xml += QStringLiteral("          <Fixture uuid=\"%1\" name=\"%2\">\n").arg(f.uuid, escape(f.name));
             xml += QStringLiteral("            <Matrix>%1</Matrix>\n")
@@ -847,24 +865,38 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 specs.append(f.type);
         }
         xml += loose;
-        for (const QString &g : std::as_const(groupOrder)) {
-            if (!grouped.contains(g))
-                continue;
+        // The groups in this layer, each in the group it is in: those with
+        // something here, and those they are in.
+        QHash<QString, QStringList> children;
+        QSet<QString> here;
+        for (const QString &g : std::as_const(groupOrder))
+            if (grouped.contains(g))
+                for (const QString &c : plan.groupChain(g))
+                    here.insert(c);
+        for (const QString &g : std::as_const(groupOrder))
+            if (here.contains(g))
+                if (const QStringList chain = plan.groupChain(g); chain.size() > 1)
+                    children[chain[1]].append(g);
+        std::function<QString(const QString &)> groupXml = [&](const QString &g) {
             // A group in several layers: the same name in each, a uuid of its own in the others.
             const QString uuid = groupWritten.contains(g)
                                      ? QUuid::createUuidV5(QUuid::fromString(g), layer.uuid).toString(QUuid::WithoutBraces)
                                      : g;
             groupWritten.insert(g);
+            QString inside = grouped.value(g);
+            for (const QString &c : children.value(g))
+                inside += groupXml(c);
             // Its members, four spaces further in.
             QString members;
-            for (const QString &line : grouped.value(g).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            for (const QString &line : inside.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
                 members += QStringLiteral("    ") + line + QLatin1Char('\n');
-            xml += QStringLiteral("          <GroupObject uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <ChildList>\n")
-                       .arg(uuid, escape(plan.groupName(g).isEmpty() ? Plan::tr("Group %1").arg(groupOrder.indexOf(g) + 1) : plan.groupName(g)),
-                            formatPlacement({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}));
-            xml += members;
-            xml += QStringLiteral("            </ChildList>\n          </GroupObject>\n");
-        }
+            return QStringLiteral("          <GroupObject uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n            <ChildList>\n")
+                       .arg(uuid, escape(groupLabels.value(g)), formatPlacement({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}))
+                   + members + QStringLiteral("            </ChildList>\n          </GroupObject>\n");
+        };
+        for (const QString &g : std::as_const(groupOrder))
+            if (here.contains(g) && plan.groupChain(g).size() == 1)
+                xml += groupXml(g);
         xml += QStringLiteral("        </ChildList>\n      </Layer>\n");
     }
     xml += QStringLiteral("    </Layers>\n  </Scene>\n</GeneralSceneDescription>\n");
@@ -900,7 +932,7 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
             *error = Plan::tr("The file has no scene");
         return false;
     }
-    Reader reader{plan, path, {}, {}, {}, {}, {}, {}, {}, false, {}, 0, {}};
+    Reader reader{plan, path, {}, {}, {}, {}, {}, {}, {}, {}, {}, false, {}, 0, {}};
     const QString provider = doc.documentElement().attribute(QStringLiteral("provider"));
     reader.joinGroupsByName = provider == QLatin1String("lxcad") || provider == QLatin1String("rigplan"); // its name before
     QList<Layer> planLayers;
@@ -942,6 +974,8 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
     scratch.m_pipes = reader.pipes;
     scratch.m_fixtures = reader.fixtures;
     scratch.m_tapes = reader.tapes;
+    scratch.m_groupNames = reader.groupNames;
+    scratch.m_groupParents = reader.groupParents;
     scratch.m_layers = planLayers;
     scratch.ensureLayers();
     QJsonObject json = scratch.toJson();

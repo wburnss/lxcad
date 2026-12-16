@@ -4054,6 +4054,51 @@ private slots:
         QCOMPARE(third.groupId("33333333-0000-0000-0000-000000000001"), QString("22222222-0000-0000-0000-000000000001"));
         QCOMPARE(third.groupId("33333333-0000-0000-0000-000000000002"), QString("22222222-0000-0000-0000-000000000001"));
         QCOMPARE(third.groupId("33333333-0000-0000-0000-000000000003"), QString("22222222-0000-0000-0000-000000000003"));
+        // The group inside stays a group, in it, with the names.
+        QCOMPARE(third.groupChain("22222222-0000-0000-0000-000000000002"),
+                 QStringList({"22222222-0000-0000-0000-000000000002", "22222222-0000-0000-0000-000000000001"}));
+        QCOMPARE(third.groupName("22222222-0000-0000-0000-000000000002"), QString("Inner"));
+        QCOMPARE(third.groupName("22222222-0000-0000-0000-000000000001"), QString("Side"));
+
+        // LXCAD's own groups of groups, out and back: the same nesting and names,
+        // across layers; its unnamed groups unnamed again.
+        Fixture_ g;
+        const QString l1 = g.plan.currentLayer();
+        const QString l2 = g.plan.addLayer("Floor");
+        g.plan.setCurrentLayer(l1);
+        QStringList ids;
+        for (int i = 0; i < 5; ++i)
+            ids << g.plan.addFixture("Acme@Probe@1.gdtf", "Basic", i * 1000, 0);
+        g.plan.select(ids[1]);
+        g.plan.setSelected("layer", l2);
+        g.plan.selectFixtures({ids[0], ids[1]});
+        QVERIFY(g.plan.groupSelection());
+        QVERIFY(g.plan.setGroupName("Left"));
+        g.plan.selectFixtures({ids[2], ids[3]});
+        QVERIFY(g.plan.groupSelection()); // unnamed
+        g.plan.selectFixtures(ids);
+        QVERIFY(g.plan.groupSelection());
+        QVERIFY(g.plan.setGroupName("All"));
+        const QString nested = g.dir.path() + "/nested.mvr";
+        QVERIFY(g.plan.exportMvr(nested));
+        const QString nxml = QString::fromUtf8(Zip::read(nested, "GeneralSceneDescription.xml"));
+        QVERIFY(nxml.contains("name=\"Left\""));
+        QVERIFY(nxml.indexOf("name=\"All\"") < nxml.indexOf("name=\"Left\""));
+        Plan nb(&g.library);
+        QVERIFY(nb.importMvr(nested));
+        nb.select(ids[0]);
+        QCOMPARE(nb.selection().size(), 5);
+        QCOMPARE(nb.groupName(nb.groupId(ids[0])), QString("All"));
+        nb.select(ids[0]);
+        QVERIFY(nb.ungroupSelection());
+        nb.select(ids[0]);
+        QCOMPARE(nb.selection().size(), 2); // Left, from both layers
+        QCOMPARE(nb.groupName(nb.groupId(ids[0])), QString("Left"));
+        nb.select(ids[2]);
+        QCOMPARE(nb.selection().size(), 2);
+        QCOMPARE(nb.groupName(nb.groupId(ids[2])), QString());
+        nb.select(ids[4]);
+        QCOMPARE(nb.selection().size(), 1);
     }
 
     void mvrRoundTrips() {
