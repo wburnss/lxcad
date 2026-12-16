@@ -1,4 +1,4 @@
-# LXCAD for macOS: the app and its disk image, for Apple silicon and Intel.
+# LXCAD for macOS: the app and its disk image, for Apple silicon.
 name: macOS
 
 on:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, macos-15-intel] # Apple silicon, Intel
+        runner: [macos-latest] # Apple silicon
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
