@@ -289,8 +289,15 @@ Rectangle {
                                 bottomInset: 0
                                 leftPadding: 8
                                 rightPadding: 8
+                                // Its text drawn by hand, as the members' are: else none shows.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: parent.here ? theme.accentForeground : theme.foreground
+                                }
                                 Material.roundedScale: theme.radius
-                                Material.foreground: here ? theme.accentForeground : theme.foreground
                                 onClicked: plan.selectGroupNode(modelData.id)
                             }
                         }
