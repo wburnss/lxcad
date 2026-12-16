@@ -175,6 +175,8 @@ ApplicationWindow {
             if (simPanel.aiming) simPanel.aiming = false
             else if (zoomArea.checked) zoomArea.checked = false
             else if (win.sheetMoving) win.sheetMoving = false
+            // A page opened from Pages: back to them all.
+            else if (win.mode === 3 && !win.sheetOverview) win.sheetOverview = true
             else if (win.tool === "shape" && (planArea.pipeStarted || soloPane.started || frontPane.started || sidePane.started)) {
                 planArea.pipeStarted = false; planView.pipePreview = false
                 for (const pane of [soloPane, frontPane, sidePane]) pane.cancelDraw()
@@ -2535,8 +2537,8 @@ ApplicationWindow {
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
                                   : zoomArea.checked ? qsTr("Drag a box round the part of this view to print · Esc to stop")
                                   : win.sheetMoving && sheetView.drawing ? qsTr("Drag to move the drawing in its frame · double click or Esc to stop")
-                                  : sheetView.drawing ? qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole")
-                                  : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole")
+                                  : sheetView.drawing ? qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages")
+                                  : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it up or down) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages")
                         }
                     }
                 }
