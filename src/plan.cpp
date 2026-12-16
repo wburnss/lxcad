@@ -4007,7 +4007,7 @@ QStringList Plan::groupMembers(const QString &group) const {
     for (const Pipe &p : m_pipes) add(p.uuid, p.group);
     for (const Fixture &f : m_fixtures) add(f.uuid, f.group);
     for (const Tape &t : m_tapes) add(t.uuid, t.group);
-    return out;
+    return byFixtureId(out);
 }
 
 QStringList Plan::nodeItems(const QString &node) const {
@@ -4020,7 +4020,7 @@ QStringList Plan::nodeItems(const QString &node) const {
     for (const Pipe &p : m_pipes) take(p.uuid, p.group, isVisible(p));
     for (const Fixture &f : m_fixtures) take(f.uuid, f.group, isVisible(f));
     for (const Tape &t : m_tapes) take(t.uuid, t.group, isVisible(t));
-    return out;
+    return byFixtureId(out);
 }
 
 QString Plan::groupNode() const {
@@ -4099,6 +4099,23 @@ QString Plan::groupId(const QString &uuid) const {
     return QString();
 }
 
+QStringList Plan::byFixtureId(QStringList uuids) const {
+    QHash<QString, int> ids;
+    for (const Fixture &f : m_fixtures)
+        ids.insert(f.uuid, f.fixtureId > 0 ? f.fixtureId : std::numeric_limits<int>::max());
+    QList<int> places;
+    QStringList fixtures;
+    for (int i = 0; i < uuids.size(); ++i)
+        if (ids.contains(uuids[i])) {
+            places.append(i);
+            fixtures.append(uuids[i]);
+        }
+    std::stable_sort(fixtures.begin(), fixtures.end(), [&](const QString &a, const QString &b) { return ids.value(a) < ids.value(b); });
+    for (int k = 0; k < places.size(); ++k)
+        uuids[places[k]] = fixtures[k];
+    return uuids;
+}
+
 QStringList Plan::groupOf(const QString &uuid) const {
     const QString group = groupId(uuid);
     if (group.isEmpty())
@@ -4111,7 +4128,7 @@ QStringList Plan::groupOf(const QString &uuid) const {
         if (!p.group.isEmpty() && outerGroup(p.group) == group && (isVisible(p) || p.uuid == uuid)) out.append(p.uuid);
     for (const Tape &t : m_tapes)
         if (!t.group.isEmpty() && outerGroup(t.group) == group && (isVisible(t) || t.uuid == uuid)) out.append(t.uuid);
-    return out;
+    return byFixtureId(out);
 }
 
 bool Plan::groupSelection() {
@@ -4426,7 +4443,7 @@ void Plan::selectFixturesIn(double x1, double y1, double x2, double y2, bool add
     for (const Fixture &f : m_fixtures)
         if (isVisible(f) && r.contains(f.pos))
             inside.append(f.uuid);
-    selectFixtures(inside, additive);
+    selectFixtures(byFixtureId(inside), additive);
 }
 
 void Plan::selectFixtures(const QStringList &uuids, bool additive) {
@@ -4455,11 +4472,18 @@ void Plan::selectIn(double x1, double y1, double x2, double y2, bool additive) {
     for (const Tape &t : m_tapes)
         if (isVisible(t) && t.onPlan() && r.contains(t.outline().boundingRect().normalized()) && !next.contains(t.uuid))
             next.append(t.uuid);
-    // A group comes in whole with any part of it.
+    // A group comes in whole with any part of it; what was picked before
+    // first, then the fixtures in their IDs' order.
     for (const QString &uuid : QStringList(next))
         for (const QString &u : groupOf(uuid))
             if (!next.contains(u))
                 next.append(u);
+    if (additive) {
+        const qsizetype kept = m_selection.size();
+        next = next.mid(0, kept) + byFixtureId(next.mid(kept));
+    } else {
+        next = byFixtureId(next);
+    }
     if (next == m_selection)
         return;
     m_selection = next;

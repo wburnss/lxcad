@@ -1098,6 +1098,9 @@ private:
     bool m_isLaidFlat = false; // this is such a copy: its sheet says so
     QList<Pipe> m_pipes;
     QList<Hoist> m_hoists;
+    // The fixtures among `uuids` put in the order of their fixture IDs (those
+    // with none after, as they were), in the places fixtures had; the rest stay.
+    QStringList byFixtureId(QStringList uuids) const;
     // The structures' loads, worked out again after any change.
     mutable QList<StructureLoad> m_loads;
     mutable int m_loadsFor = -1;

@@ -2082,6 +2082,44 @@ private slots:
         QCOMPARE(QLocale().decimalPoint(), QLocale(QLocale::English).decimalPoint()); // the app's numbers as they were
     }
 
+    void aGroupComesInItsIdsOrder() {
+        // Placed 1, 3, 5, 2, 4 (as a duplicate may leave them): picked by a
+        // click on the group, or by a lasso, they come 1 to 5.
+        Fixture_ f;
+        QStringList ids;
+        for (int n : {1, 3, 5, 2, 4}) {
+            ids << f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", n * 1000, 0);
+            f.plan.select(ids.last());
+            f.plan.setSelected("fixtureId", 100 + n);
+        }
+        const auto order = [&] {
+            QList<int> out;
+            for (const QString &u : f.plan.selection())
+                for (const Fixture &x : f.plan.fixtures())
+                    if (x.uuid == u) out << x.fixtureId;
+            return out;
+        };
+        const QList<int> wanted{101, 102, 103, 104, 105};
+        f.plan.selectFixtures(ids);
+        QVERIFY(f.plan.groupSelection());
+        f.plan.select(ids[2]);
+        QCOMPARE(order(), wanted);
+        f.plan.clearSelection();
+        f.plan.selectIn(-500, -500, 6000, 500);
+        QCOMPARE(order(), wanted);
+        f.plan.clearSelection();
+        f.plan.selectFixturesIn(-500, -500, 6000, 500);
+        QCOMPARE(order(), wanted);
+        // Their list in the inspector too.
+        f.plan.select(ids[0]);
+        f.plan.stepGroup(false);
+        QList<int> listed;
+        for (const QVariant &m : f.plan.selectionInfo().value("groupMembers").toList())
+            for (const Fixture &x : f.plan.fixtures())
+                if (x.uuid == m.toMap().value("id").toString()) listed << x.fixtureId;
+        QCOMPARE(listed, wanted);
+    }
+
     void letItHangOnItsChains() {
         // Two hoists hung plumb over a truss; the truss drawn 600 mm upstage,
         // its anchors staying: both chains lean the same way, it would swing back.
