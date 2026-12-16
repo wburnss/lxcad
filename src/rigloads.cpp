@@ -653,3 +653,111 @@ QVariantList Plan::loadsInfo() const {
     }
     return out;
 }
+
+namespace {
+// The turn and move, as a whole, that best takes `from` onto `to`: about
+// from's centre, worked out a small turn at a time.
+void rigidFit(const QList<QVector3D> &from, const QList<QVector3D> &to, QVector3D *centre, QQuaternion *turn, QVector3D *move) {
+    QVector3D c, d;
+    for (int i = 0; i < from.size(); ++i)
+        c += from[i], d += to[i];
+    c /= float(from.size());
+    d /= float(from.size());
+    QQuaternion q;
+    for (int pass = 0; pass < 60; ++pass) {
+        double J[3][3] = {}, m[3] = {};
+        for (int i = 0; i < from.size(); ++i) {
+            const QVector3D p = q.rotatedVector(from[i] - c), u = (to[i] - d) - p;
+            const QVector3D x = QVector3D::crossProduct(p, u);
+            const double pv[3] = {p.x(), p.y(), p.z()}, pp = QVector3D::dotProduct(p, p);
+            m[0] += x.x(), m[1] += x.y(), m[2] += x.z();
+            for (int a = 0; a < 3; ++a)
+                for (int b = 0; b < 3; ++b)
+                    J[a][b] += (a == b ? pp : 0) - pv[a] * pv[b];
+        }
+        // Damped: a straight run has no turn about its own axis to find, and
+        // must not be given one; the passes make up for the damping elsewhere.
+        const double trace = J[0][0] + J[1][1] + J[2][2];
+        for (int a = 0; a < 3; ++a)
+            J[a][a] += 1e-3 * trace + 1e-9;
+        const double det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+                           + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+        if (std::abs(det) <= 0)
+            break;
+        const double inv[3][3] = {
+            {(J[1][1] * J[2][2] - J[1][2] * J[2][1]) / det, (J[0][2] * J[2][1] - J[0][1] * J[2][2]) / det, (J[0][1] * J[1][2] - J[0][2] * J[1][1]) / det},
+            {(J[1][2] * J[2][0] - J[1][0] * J[2][2]) / det, (J[0][0] * J[2][2] - J[0][2] * J[2][0]) / det, (J[0][2] * J[1][0] - J[0][0] * J[1][2]) / det},
+            {(J[1][0] * J[2][1] - J[1][1] * J[2][0]) / det, (J[0][1] * J[2][0] - J[0][0] * J[2][1]) / det, (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / det}};
+        const QVector3D w(float(inv[0][0] * m[0] + inv[0][1] * m[1] + inv[0][2] * m[2]),
+                          float(inv[1][0] * m[0] + inv[1][1] * m[1] + inv[1][2] * m[2]),
+                          float(inv[2][0] * m[0] + inv[2][1] * m[1] + inv[2][2] * m[2]));
+        const float angle = std::min(w.length(), 0.05f);
+        if (angle < 1e-8f)
+            break;
+        q = (QQuaternion::fromAxisAndAngle(w.normalized(), qRadiansToDegrees(angle)) * q).normalized();
+    }
+    *centre = c;
+    *turn = q;
+    *move = d - c;
+}
+} // namespace
+
+bool Plan::letHang() {
+    // The structures picked: by a pipe of theirs or a hoist on one.
+    const QHash<QString, int> heads = structureHeads();
+    QSet<int> picked;
+    for (const Pipe &p : std::as_const(m_pipes))
+        if (m_selection.contains(p.uuid))
+            picked.insert(heads.value(p.uuid, -1));
+    for (const Hoist &h : std::as_const(m_hoists))
+        if (m_selection.contains(h.uuid))
+            picked.insert(heads.value(h.pipe, -1));
+    picked.remove(-1);
+    const bool all = m_selection.isEmpty();
+    bool started = false, any = false;
+    // A few times over: once moved, its chains lean less, and it settles nearer.
+    for (int pass = 0; pass < 6; ++pass) {
+        bool moved = false;
+        const QList<StructureLoad> loads = structureLoads();
+        for (const StructureLoad &s : loads) {
+            if (s.pipes.isEmpty() || s.settle < 1 || s.drawnNodes.size() != s.hungNodes.size() || s.drawnNodes.size() < 2)
+                continue;
+            if (!all && !picked.contains(heads.value(s.pipes.first(), -1)))
+                continue;
+            if (!started) {
+                checkpoint();
+                started = true;
+            }
+            QVector3D c, t;
+            QQuaternion q;
+            rigidFit(s.drawnNodes, s.hungNodes, &c, &q, &t);
+            const auto map = [&](const QVector3D &p) { return c + t + q.rotatedVector(p - c); };
+            const QSet<QString> members(s.pipes.cbegin(), s.pipes.cend());
+            for (Pipe &p : m_pipes) {
+                if (!members.contains(p.uuid))
+                    continue;
+                const QVector3D a = map(p.a3()), b = map(p.b3());
+                p.a = QPointF(a.x(), a.y());
+                p.b = QPointF(b.x(), b.y());
+                p.height = a.z();
+                p.rise = b.z() - a.z();
+            }
+            for (Fixture &f : m_fixtures) {
+                if (!members.contains(f.pipe))
+                    continue;
+                const QVector3D at = map(QVector3D(float(f.pos.x()), float(f.pos.y()), float(f.z)));
+                f.pos = QPointF(at.x(), at.y());
+                f.z = at.z();
+                if (const Pipe *on = pipe(f.pipe))
+                    rehang(f, *on);
+            }
+            moved = any = true;
+        }
+        if (!moved)
+            break;
+        ++m_content; // worked out again from where it is now
+    }
+    if (started)
+        commit();
+    return any;
+}

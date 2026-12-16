@@ -868,5 +868,7 @@
   "Role": "Role",
   "Company": "Company",
   "Add a contact": "Add a contact",
-  "Contacts": "Contacts"
+  "Contacts": "Contacts",
+  "Let it hang (moves %1 mm)": "Let it hang (moves %1 mm)",
+  "Moves the structure where it hangs still on its chains, their anchors staying where they are.": "Moves the structure where it hangs still on its chains, their anchors staying where they are."
 }

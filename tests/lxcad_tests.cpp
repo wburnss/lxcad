@@ -2082,6 +2082,36 @@ private slots:
         QCOMPARE(QLocale().decimalPoint(), QLocale(QLocale::English).decimalPoint()); // the app's numbers as they were
     }
 
+    void letItHangOnItsChains() {
+        // Two hoists hung plumb over a truss; the truss drawn 600 mm upstage,
+        // its anchors staying: both chains lean the same way, it would swing back.
+        Fixture_ f;
+        const QString a = f.plan.addTrussSection(0, 0, 6000, 0, "prolyte-h30v", QString(), QString(), 6000);
+        QVERIFY(!f.plan.addHoist(300, 0, 100).isEmpty());
+        QVERIFY(!f.plan.addHoist(5700, 0, 100).isEmpty());
+        const QString fixture = f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", 3000, 0);
+        f.plan.select(a);
+        f.plan.nudgeSelection(0, 600);
+        QVERIFY(f.plan.structureLoads().first().settle > 400);
+        QVERIFY(f.plan.selectionInfo().value("hangSettle").toInt() > 400);
+        const auto fixturePos = [&] {
+            for (const Fixture &x : f.plan.fixtures()) if (x.uuid == fixture) return x.pos;
+            return QPointF();
+        };
+        const QPointF fixtureWas = fixturePos();
+        QVERIFY(f.plan.letHang());
+        // Where it hangs still: back under its anchors, its chains plumb, what hangs on it with it.
+        QVERIFY2(f.plan.structureLoads().first().settle < 10, qPrintable(QString::number(f.plan.structureLoads().first().settle)));
+        QVERIFY(std::abs(f.plan.pipe(a)->a.y()) < 20);
+        QVERIFY(std::abs(fixturePos().y() - (fixtureWas.y() - 600)) < 20);
+        QCOMPARE(f.plan.hoists().first().anchor.y(), 0.0f);
+        for (const Plan::HoistLoad &h : f.plan.structureLoads().first().hoists)
+            QVERIFY(h.angle < 0.5);
+        // One undo puts it back.
+        f.plan.undo();
+        QVERIFY(std::abs(f.plan.pipe(a)->a.y() - 600) < 1);
+    }
+
     void anAnchorStaysWhereTheTrussMoves() {
         // A hoist hangs from 10 m straight over it; moved 2 m sideways under
         // it, the truss leaves its chain leaning, which then pulls more.

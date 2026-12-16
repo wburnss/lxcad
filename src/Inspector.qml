@@ -413,6 +413,22 @@ Rectangle {
                 font.pixelSize: 13
                 text: visible ? inspector.lowHigh() : ""
             }
+            // Drawn off where it hangs still: its chains leaning more than they
+            // would. Moved there, as a whole, its anchors staying.
+            Button {
+                objectName: "letHang"
+                Layout.fillWidth: true
+                visible: (inspector.info.hangSettle || 0) >= 5
+                text: qsTr("Let it hang (moves %1 mm)").arg(inspector.info.hangSettle || 0)
+                flat: true
+                focusPolicy: Qt.NoFocus
+                font.pixelSize: 12
+                Material.roundedScale: theme.radius
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("Moves the structure where it hangs still on its chains, their anchors staying where they are.")
+                onClicked: plan.letHang()
+            }
 
             // Nothing selected: the plan itself.
             ColumnLayout {

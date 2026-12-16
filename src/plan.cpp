@@ -2250,11 +2250,13 @@ void Plan::rehang(Fixture &f, const Pipe &p) {
         return;
     }
     double best = 1e18;
+    // The nearest from where it was, not from where the last one tried put it.
+    const QPointF was = f.pos;
     // Standing on its top: on the upper chord nearest, still standing.
     if (f.standing) {
         for (const Rail &rail : rails(p, true)) {
             QPointF c;
-            const double d = distanceToSegment(f.pos, rail.a, rail.b, &c);
+            const double d = distanceToSegment(was, rail.a, rail.b, &c);
             if (rail.upper && d < best) {
                 best = d;
                 f.pos = c;
@@ -2267,7 +2269,7 @@ void Plan::rehang(Fixture &f, const Pipe &p) {
     }
     for (const Rail &rail : rails(p)) {
         QPointF c;
-        const double d = distanceToSegment(f.pos, rail.a, rail.b, &c);
+        const double d = distanceToSegment(was, rail.a, rail.b, &c);
         if (d < best) {
             best = d;
             f.pos = c;
@@ -4688,6 +4690,22 @@ void Plan::updateSelectionInfo() {
         const QString first = nameOf(pipes.first());
         if (std::all_of(pipes.cbegin(), pipes.cend(), [&](const Pipe *p) { return nameOf(p) == first; }))
             info.insert(QStringLiteral("position"), first);
+    }
+    // Off where it hangs still on its chains: how far, to let it hang there.
+    {
+        const QHash<QString, int> heads = structureHeads();
+        QSet<int> picked;
+        for (const Pipe *p : std::as_const(pipes))
+            picked.insert(heads.value(p->uuid, -1));
+        for (const Hoist &h : std::as_const(m_hoists))
+            if (m_selection.contains(h.uuid))
+                picked.insert(heads.value(h.pipe, -1));
+        double settle = 0;
+        for (const StructureLoad &s : structureLoads())
+            if (!s.pipes.isEmpty() && picked.contains(heads.value(s.pipes.first(), -1)))
+                settle = std::max(settle, s.settle);
+        if (settle > 0)
+            info.insert(QStringLiteral("hangSettle"), qRound(settle));
     }
     // How low and how high they reach, their outside (a truss's chords, its
     // slope and roll included), as the front view shows them.

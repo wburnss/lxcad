@@ -508,6 +508,11 @@ public:
         QList<PointLoad> points; // the fixtures, where they hang
     };
     const QList<StructureLoad> &structureLoads() const;
+    // The structures picked (by a pipe or a hoist of theirs), or all with
+    // nothing picked, moved where they hang still on their chains: as a
+    // whole, what hangs on them with them, their chains' anchors staying.
+    // Whether any moved.
+    Q_INVOKABLE bool letHang();
     // The same for QML: a map a structure.
     Q_INVOKABLE QVariantList loadsInfo() const;
     // A hoist on the pipe nearest (x, y) within `tolerance`, at the point nearest it.
