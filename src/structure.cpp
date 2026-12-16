@@ -498,7 +498,7 @@ Result solve(const QList<Node> &nodes, const QList<Element> &elements) {
                 if (!holding[i])
                     continue;
                 const QVector3D d = chain[size_t(i)];
-                const QVector3D move(float(u[size_t(i) * 6]), float(u[size_t(i) * 6 + 1]), float(u[size_t(i) * 6 + 2]));
+                const QVector3D move{float(u[size_t(i) * 6]), float(u[size_t(i) * 6 + 1]), float(u[size_t(i) * 6 + 2])};
                 result.swing = std::max(result.swing, double((move - d * QVector3D::dotProduct(d, move)).length()));
             }
             break;
