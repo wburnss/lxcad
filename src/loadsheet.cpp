@@ -425,6 +425,14 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
     const auto line = [&](const QString &left, const QString &right, bool bold = false, const QColor &ink = Qt::black) {
         painter.setFont(font(2.9, bold));
         painter.setPen(ink);
+        if (right.isEmpty()) {
+            // Nothing on the right: the whole width, wrapped, rather than cut.
+            const QRectF r = painter.boundingRect(QRectF(text.left(), y, text.width(), 1000 * dpmm), Qt::TextWordWrap, left);
+            const double h = std::max(row, r.height() + 1.2 * dpmm);
+            painter.drawText(QRectF(text.left(), y, text.width(), h), Qt::TextWordWrap | Qt::AlignVCenter, left);
+            y += h;
+            return;
+        }
         painter.drawText(QRectF(text.left(), y, text.width() * 0.72, row), Qt::AlignLeft | Qt::AlignVCenter, left);
         painter.drawText(QRectF(text.left(), y, text.width(), row), Qt::AlignRight | Qt::AlignVCenter, right);
         y += row;
@@ -482,7 +490,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         const QString error = tr.again(s.error);
         para(error, 3, QColor(200, 30, 30));
     } else {
-        heading(tr("Truss"));
+        heading(tr("As a whole"));
         const auto share = [](double ratio) { return ratio < 0 ? QString() : QStringLiteral(" · %1 %").arg(qRound(ratio * 100)); };
         line(tr("Largest bending moment M"), QStringLiteral("%1 kN·m").arg(number(s.moment, 2)), true);
         if (s.allowMoment > 0)
