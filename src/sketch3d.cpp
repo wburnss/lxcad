@@ -861,6 +861,6 @@ void Plan::paintSketchPage(QPainter &painter, const QRectF &page, double dpmm, i
     painter.setFont(font);
     painter.setPen(Qt::darkGray);
     painter.drawText(corner.adjusted(0, 0, 0, -6.5 * dpmm), Qt::AlignRight | Qt::AlignBottom,
-                     (m_sketchViews.size() > 1 ? tr("3D view %1").arg(sketch + 1) : tr("3D view")) + (m_venue.isEmpty() ? QString() : QStringLiteral(" · ") + m_venue));
+                     m_venue); // the venue under the title; the picture says it is 3D
     painter.restore();
 }

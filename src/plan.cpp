@@ -1000,15 +1000,16 @@ void Plan::paintShotPage(QPainter &painter, const QRectF &page, double dpmm, int
     font.setPixelSize(int(5 * dpmm));
     font.setBold(true);
     const QString title = m_title.isEmpty() ? displayName() : m_title;
-    const QString caption = (m_shots.size() > 1 ? tr("3D view %1").arg(shot + 1) : tr("3D view"))
-                            + (m_venue.isEmpty() ? QString() : QStringLiteral(" · ") + m_venue);
+    // The venue under the title, if any: the picture says it is 3D.
+    const QString caption = m_venue;
     QFont small = font;
     small.setPixelSize(int(3.2 * dpmm));
     small.setBold(false);
     const double width = std::max(QFontMetricsF(font).horizontalAdvance(title), QFontMetricsF(small).horizontalAdvance(caption));
     const QRectF corner = page.adjusted(5 * dpmm, 5 * dpmm, -5 * dpmm, -5 * dpmm);
     // Round the two lines, 2.5 mm clear of them.
-    const QRectF card(corner.right() - width - 2.5 * dpmm, corner.bottom() - 13 * dpmm, width + 5 * dpmm, 15.5 * dpmm);
+    const double lines = caption.isEmpty() ? 7.5 : 13;
+    const QRectF card(corner.right() - width - 2.5 * dpmm, corner.bottom() - lines * dpmm, width + 5 * dpmm, (lines + 2.5) * dpmm);
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor(255, 255, 255, 235));
     painter.drawRoundedRect(card, 1.5 * dpmm, 1.5 * dpmm);

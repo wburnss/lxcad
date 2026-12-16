@@ -454,7 +454,6 @@
     "one": "One position with the %Ln other piece of its structure: renaming it renames them all",
     "other": "One position with the %Ln other pieces of its structure: renaming it renames them all"
   },
-  "3D view %1": "3D view %1",
   "Add a 3D view": "Add a 3D view",
   "Add to the PDF": "Add to the PDF",
   "Remove this view": "Remove this view",
