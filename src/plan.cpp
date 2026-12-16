@@ -1287,10 +1287,14 @@ Fixture *Plan::fixture(const QString &uuid) {
 }
 
 QList<Fixture *> Plan::selectedFixtures() {
-    QList<Fixture *> list;
+    // In the order they were picked, not as they happen to be stored.
+    QHash<QString, Fixture *> byUuid;
     for (Fixture &f : m_fixtures)
-        if (m_selection.contains(f.uuid))
-            list.append(&f);
+        byUuid.insert(f.uuid, &f);
+    QList<Fixture *> list;
+    for (const QString &uuid : std::as_const(m_selection))
+        if (Fixture *f = byUuid.value(uuid))
+            list.append(f);
     return list;
 }
 
@@ -2010,6 +2014,7 @@ void Plan::selectLayer(const QString &uuid) {
     for (const Tape &t : std::as_const(m_tapes))
         if (t.layer == uuid && isVisible(t))
             next.append(t.uuid);
+    next = byFixtureId(next);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -4521,6 +4526,7 @@ void Plan::selectAll() {
     for (const Hoist &h : m_hoists)
         if (const Pipe *p = pipe(h.pipe); p && isVisible(*p))
             next.append(h.uuid);
+    next = byFixtureId(next);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -4542,6 +4548,7 @@ void Plan::selectSameType() {
     for (const Fixture &f : m_fixtures)
         if (types.contains(f.type) && isVisible(f))
             next.append(f.uuid);
+    next = byFixtureId(next);
     m_selection = next;
     emit selectionChanged();
     updateSelectionInfo();
@@ -5849,6 +5856,10 @@ void Plan::selectInView(const QString &view, double u1, double v1, double u2, do
         for (const QString &u : groupOf(uuid))
             if (!next.contains(u))
                 next.append(u);
+    {
+        const qsizetype kept = additive ? m_selection.size() : 0;
+        next = next.mid(0, kept) + byFixtureId(next.mid(kept));
+    }
     if (next == m_selection)
         return;
     m_selection = next;
