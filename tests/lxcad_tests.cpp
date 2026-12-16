@@ -4958,15 +4958,14 @@ private slots:
                 backend.plan()->undo();
                 QCOMPARE(backend.plan()->blockSize(), 1.0);
             }
-            // On the drawn 3D page of older plans: another view, shown; taken away again.
+            // 3D pages come from the 3D view now: no box for the drawn one, no
+            // adding one here; an older plan's still taken away.
+            QVERIFY(!item(window->contentItem(), "pdfPage_3d"));
+            QVERIFY(!item(window->contentItem(), "sketchAdd"));
             backend.plan()->setSheetPage("3d", true);
-            sheet->show("3d");
-            auto *add = item(window->contentItem(), "sketchAdd");
-            QTRY_VERIFY(add && add->isVisible());
-            QMetaObject::invokeMethod(add, "clicked");
+            backend.plan()->addSketchView(QVector3D(), QVector3D());
             QCOMPARE(backend.plan()->sketchViewCount(), 2);
-            QCOMPARE(sheet->kind(), QString("3d"));
-            QCOMPARE(sheet->reportIndex(), 1);
+            sheet->show("3d", 1);
             auto *remove = item(window->contentItem(), "sketchRemove");
             QTRY_VERIFY(remove->isVisible());
             QMetaObject::invokeMethod(remove, "clicked");

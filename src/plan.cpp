@@ -4892,13 +4892,14 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
             if (r.isValid())
                 m_sheetAreas.insert(QLatin1String(view), r);
         }
-        // The pages kept, in their order (a "3d" for each 3D view); the plan, 3D and report when none are.
+        // The pages kept, in their order (a "3d" for each 3D view); the plan and report when none are
+        // (3D pages are taken from the 3D view).
         m_sheetPages.clear();
         for (const QJsonValue &v : json.value(QStringLiteral("sheetPages")).toArray())
             m_sheetPages.append(v.toString());
         fitSketchPages();
         if (m_sheetPages.isEmpty()) {
-            m_sheetPages = {QStringLiteral("top"), QStringLiteral("3d"), QStringLiteral("report")};
+            m_sheetPages = {QStringLiteral("top"), QStringLiteral("report")};
             fitSketchPages();
         }
         // The labels shown, and the report's columns; as they always were when not saved.

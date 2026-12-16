@@ -2223,7 +2223,6 @@ ApplicationWindow {
                                     { text: qsTr("Laid flat"), kind: "flat" },
                                     { text: qsTr("Front"), kind: "front" },
                                     { text: qsTr("Side"), kind: "side" },
-                                    { text: qsTr("3D"), kind: "3d" },
                                     { text: qsTr("Report"), kind: "report" },
                                     { text: qsTr("Weights"), kind: "positions" },
                                     { text: qsTr("Loads"), kind: "loads" }
@@ -2461,23 +2460,6 @@ ApplicationWindow {
                                 topInset: 0
                                 bottomInset: 0
                                 onClicked: plan.setSketchCamera(Qt.vector3d(0, 0, 0), Qt.vector3d(0, 0, 0), sheetView.reportIndex)
-                            }
-                            // More 3D views, a page each: another from where this one looks, to turn elsewhere.
-                            Button {
-                                objectName: "sketchAdd"
-                                visible: sheetView.kind === "3d"
-                                text: qsTr("Add a 3D view")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                font.pixelSize: 12
-                                implicitHeight: 36
-                                topInset: 0
-                                bottomInset: 0
-                                onClicked: {
-                                    const from = plan.sketchCamera(sheetView.reportIndex)
-                                    const added = plan.addSketchView(from.eye, from.look)
-                                    sheetView.show("3d", added)
-                                }
                             }
                             Button {
                                 objectName: "sketchRemove"
