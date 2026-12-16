@@ -870,5 +870,14 @@
   "%1 kg down, %2 kg sideways toward the truss": "%1 kg vers le bas, %2 kg latéral vers la structure",
   "Hoist names and loads": "Noms et charges des moteurs",
   "Hanging or dropping a fixture: on the chord under the pointer, a square truss's top one": "En posant ou en lâchant un projecteur : sur la lisse sous le curseur, celle du haut d'un truss carré",
-  "no 3D shape": "sans forme 3D"
+  "no 3D shape": "sans forme 3D",
+  "PDF, lighting only…": "PDF, éclairage seul…",
+  "PDF, structure, loads and weights…": "PDF, structure, charges et poids…",
+  "Every page chosen…": "Toutes les pages choisies…",
+  "Lighting only…": "Éclairage seul…",
+  "Structure, loads and weights…": "Structure, charges et poids…",
+  "Export the Lighting PDF": "Exporter le PDF éclairage",
+  "Export the Structure PDF": "Exporter le PDF structure",
+  "lighting": "éclairage",
+  "structure": "structure"
 }

@@ -498,6 +498,8 @@ ApplicationWindow {
                             Material.roundedScale: theme.radius
                             MenuItem { text: qsTr("MVR scene for the console…"); onTriggered: backend.chooseExport("mvr") }
                             MenuItem { text: qsTr("PDF plan…"); onTriggered: backend.chooseExport("pdf") }
+                            MenuItem { text: qsTr("PDF, lighting only…"); onTriggered: backend.chooseExport("pdf-lighting") }
+                            MenuItem { text: qsTr("PDF, structure, loads and weights…"); onTriggered: backend.chooseExport("pdf-structure") }
                             MenuItem { text: qsTr("Patch list as CSV…"); onTriggered: backend.chooseExport("csv") }
                         }
                     }
@@ -2499,6 +2501,8 @@ ApplicationWindow {
                             anchors.margins: 10
                             spacing: 6
                             Button {
+                                id: pdfButton
+                                objectName: "exportPdfButton"
                                 text: qsTr("Export PDF…")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
@@ -2507,7 +2511,15 @@ ApplicationWindow {
                                 topInset: 0
                                 bottomInset: 0
                                 Material.roundedScale: theme.radius
-                                onClicked: backend.chooseExport("pdf")
+                                onClicked: pdfMenu.open()
+                                Menu {
+                                    id: pdfMenu
+                                    y: pdfButton.height
+                                    Material.roundedScale: theme.radius
+                                    MenuItem { text: qsTr("Every page chosen…"); onTriggered: backend.chooseExport("pdf") }
+                                    MenuItem { text: qsTr("Lighting only…"); onTriggered: backend.chooseExport("pdf-lighting") }
+                                    MenuItem { text: qsTr("Structure, loads and weights…"); onTriggered: backend.chooseExport("pdf-structure") }
+                                }
                             }
                         }
                         Label {

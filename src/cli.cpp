@@ -29,7 +29,9 @@ const char *kUsage =
     "Usage:\n"
     "  lxcad [file]                         open the window, with a .lxcad, .mvr or .gdtf\n"
     "  lxcad info <file.gdtf>... [--json]   what a fixture type holds: modes, footprints, size\n"
-    "  lxcad convert <in> <out>             .lxcad or .mvr in; .lxcad, .mvr, .pdf or .csv out\n"
+    "  lxcad convert <in> <out> [--lighting | --structure]\n"
+    "                                       .lxcad or .mvr in; .lxcad, .mvr, .pdf or .csv out;\n"
+    "                                       a PDF of the lighting or the structure pages alone\n"
     "  lxcad update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
     "  lxcad --help | --version\n";
 
@@ -68,7 +70,7 @@ int info(const QStringList &files, bool json) {
     return failures ? 1 : 0;
 }
 
-int convert(const QString &in, const QString &target) {
+int convert(const QString &in, const QString &target, const QString &part = QString()) {
     // A scratch library, so converting never adds to the user's.
     Library library;
     library.reload();
@@ -86,7 +88,7 @@ int convert(const QString &in, const QString &target) {
     const QString suffix = QFileInfo(target).suffix().toLower();
     bool ok = false;
     if (suffix == QLatin1String("mvr")) ok = plan.exportMvr(target);
-    else if (suffix == QLatin1String("pdf")) ok = plan.exportPdf(target);
+    else if (suffix == QLatin1String("pdf")) ok = plan.exportPdf(target, part);
     else if (suffix == QLatin1String("csv")) ok = plan.exportCsv(target);
     else if (suffix == QLatin1String("lxcad") || suffix == QLatin1String("rigplan")) ok = plan.save(target);
     else failure = QStringLiteral("Unknown output type: .%1").arg(suffix);
@@ -182,6 +184,9 @@ int run(const QStringList &args) {
         return updateLibrary(!args.contains(QStringLiteral("--check")));
     if (command == QLatin1String("convert") && args.size() == 4)
         return convert(args[2], args[3]);
+    if (command == QLatin1String("convert") && args.size() == 5
+        && (args[4] == QLatin1String("--lighting") || args[4] == QLatin1String("--structure")))
+        return convert(args[2], args[3], args[4].mid(2));
     (command == QLatin1String("--help") || command == QLatin1String("-h") ? out() : err()) << kUsage;
     return command == QLatin1String("--help") || command == QLatin1String("-h") ? 0 : 1;
 }

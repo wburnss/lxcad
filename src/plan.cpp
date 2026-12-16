@@ -781,6 +781,39 @@ QList<int> Plan::sheetPageUnits() const {
     return out;
 }
 
+QString Plan::sheetPartOf(const QString &kind) {
+    return kind == QLatin1String("flat") || kind == QLatin1String("positions") || kind == QLatin1String("loads")
+               ? QStringLiteral("structure")
+               : QStringLiteral("lighting");
+}
+
+QStringList Plan::sheetPageList(const QString &part) const {
+    const QStringList all = sheetPageList();
+    if (part.isEmpty())
+        return all;
+    QStringList out;
+    for (const QString &k : all)
+        if (sheetPartOf(k) == part)
+            out.append(k);
+    if (!out.isEmpty())
+        return out;
+    if (part == QLatin1String("structure")) {
+        if (hasTilted())
+            out.append(QStringLiteral("flat"));
+        for (int i = 0; i < positionReportPageCount(); ++i)
+            out.append(QStringLiteral("positions"));
+        for (int i = 0; i < loadSheetCount() * 2 * (loadsFrenchCopies() ? 2 : 1); ++i)
+            out.append(QStringLiteral("loads"));
+    } else {
+        out.append(QStringLiteral("top"));
+        for (int i = 0; i < reportPageCount(); ++i)
+            out.append(QStringLiteral("report"));
+    }
+    if (out.isEmpty())
+        out.append(part == QLatin1String("structure") ? QStringLiteral("loads") : QStringLiteral("top"));
+    return out;
+}
+
 QStringList Plan::sheetPageList() const {
     QStringList out;
     for (const int u : sheetPageUnits())

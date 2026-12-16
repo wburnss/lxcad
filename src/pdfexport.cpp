@@ -670,7 +670,7 @@ void Plan::paintPositionReport(QPainter &painter, const QRectF &page, double dpm
     painter.restore();
 }
 
-bool Plan::exportPdf(const QString &path) {
+bool Plan::exportPdf(const QString &path, const QString &part) {
     QByteArray bytes;
     QBuffer buffer(&bytes);
     buffer.open(QIODevice::WriteOnly);
@@ -687,7 +687,7 @@ bool Plan::exportPdf(const QString &path) {
         const double dpmm = 300 / 25.4; // device pixels per millimetre of paper
         const QRectF page(0, 0, pdf.width(), pdf.height());
         // The pages chosen, in order, the report on as many as it takes.
-        const QStringList pages = sheetPageList();
+        const QStringList pages = sheetPageList(part);
         QHash<QString, int> report; // each kind's pages so far
         for (int i = 0; i < pages.size(); ++i) {
             if (i > 0)

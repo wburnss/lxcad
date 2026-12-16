@@ -761,7 +761,14 @@ public:
     Q_INVOKABLE int replaceSelectedType(const QString &type, const QString &mode);
     Q_INVOKABLE bool importMvr(const QString &path);
     Q_INVOKABLE bool exportCsv(const QString &path);
-    Q_INVOKABLE bool exportPdf(const QString &path);
+    // part: "" every page chosen; "lighting" or "structure" only that part's
+    // (structure: laid flat, weights by position, loads; lighting: the rest).
+    Q_INVOKABLE bool exportPdf(const QString &path, const QString &part = QString());
+    // A page kind's part: "structure" or "lighting".
+    static QString sheetPartOf(const QString &kind);
+    // The pages of one part ("" all), in order; a part none of whose pages
+    // is chosen takes its usual ones, so its PDF is never empty.
+    QStringList sheetPageList(const QString &part) const;
     // The printed sheet: the drawing at a standard scale beside the title
     // block, inside `page` (the A3 landscape sheet within its margins), with
     // `dpmm` device pixels per millimetre of paper.

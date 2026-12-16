@@ -171,7 +171,10 @@ QString Backend::suggested(const QString &extension) const {
     const QString folder = m_plan->filePath().isEmpty()
                                ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
                                : QFileInfo(m_plan->filePath()).absolutePath();
-    return QDir(folder).filePath(m_plan->displayName() + QLatin1Char('.') + extension);
+    // "lighting.pdf": the plan's name, a dash, that.
+    return QDir(folder).filePath(m_plan->displayName()
+                                 + (extension.contains(QLatin1Char('.')) ? QStringLiteral(" - ") : QStringLiteral("."))
+                                 + extension);
 }
 
 bool Backend::openPath(const QString &path) {
@@ -232,6 +235,12 @@ void Backend::chooseExport(const QString &kind) {
                        {tr("MVR scene"), {QStringLiteral("*.mvr")}});
     else if (kind == QLatin1String("pdf"))
         m_picker->save(QStringLiteral("pdf"), tr("Export PDF"), suggested(QStringLiteral("pdf")),
+                       {tr("PDF"), {QStringLiteral("*.pdf")}});
+    else if (kind == QLatin1String("pdf-lighting"))
+        m_picker->save(kind, tr("Export the Lighting PDF"), suggested(tr("lighting") + QStringLiteral(".pdf")),
+                       {tr("PDF"), {QStringLiteral("*.pdf")}});
+    else if (kind == QLatin1String("pdf-structure"))
+        m_picker->save(kind, tr("Export the Structure PDF"), suggested(tr("structure") + QStringLiteral(".pdf")),
                        {tr("PDF"), {QStringLiteral("*.pdf")}});
     else if (kind == QLatin1String("csv"))
         m_picker->save(QStringLiteral("csv"), tr("Export the Patch List"), suggested(QStringLiteral("csv")),
@@ -302,9 +311,9 @@ void Backend::onSaved(const QString &purpose, const QUrl &url) {
         withSuffix("mvr");
         if (m_plan->exportMvr(path))
             say(tr("Exported %1").arg(QFileInfo(path).fileName()));
-    } else if (purpose == QLatin1String("pdf")) {
+    } else if (purpose.startsWith(QLatin1String("pdf"))) {
         withSuffix("pdf");
-        if (m_plan->exportPdf(path))
+        if (m_plan->exportPdf(path, purpose.mid(4)))
             say(tr("Exported %1").arg(QFileInfo(path).fileName()));
     } else if (purpose == QLatin1String("csv")) {
         withSuffix("csv");

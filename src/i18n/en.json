@@ -833,5 +833,14 @@
   "%1 kg down, %2 kg sideways toward the truss": "%1 kg down, %2 kg sideways toward the truss",
   "Hoist names and loads": "Hoist names and loads",
   "Hanging or dropping a fixture: on the chord under the pointer, a square truss's top one": "Hanging or dropping a fixture: on the chord under the pointer, a square truss's top one",
-  "no 3D shape": "no 3D shape"
+  "no 3D shape": "no 3D shape",
+  "PDF, lighting only…": "PDF, lighting only…",
+  "PDF, structure, loads and weights…": "PDF, structure, loads and weights…",
+  "Every page chosen…": "Every page chosen…",
+  "Lighting only…": "Lighting only…",
+  "Structure, loads and weights…": "Structure, loads and weights…",
+  "Export the Lighting PDF": "Export the Lighting PDF",
+  "Export the Structure PDF": "Export the Structure PDF",
+  "lighting": "lighting",
+  "structure": "structure"
 }

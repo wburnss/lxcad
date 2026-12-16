@@ -2731,6 +2731,27 @@ private slots:
         QVERIFY2(r.width() > 0.2 && r.width() < 0.4, qPrintable(QString::number(r.width())));
     }
 
+    void aPdfOfTheLightingOrTheStructureAlone() {
+        Fixture_ f;
+        Plan &plan = f.plan;
+        plan.setSheetPage("positions", true);
+        plan.setSheetPage("front", true);
+        const QStringList lighting = plan.sheetPageList("lighting"), structure = plan.sheetPageList("structure");
+        QVERIFY(lighting.contains("top") && lighting.contains("front"));
+        QVERIFY(!lighting.contains("positions"));
+        QVERIFY(!structure.isEmpty());
+        for (const QString &k : structure)
+            QCOMPARE(Plan::sheetPartOf(k), QString("structure"));
+        // Nothing of the lighting chosen: its plan all the same.
+        plan.setSheetPage("top", false);
+        plan.setSheetPage("front", false);
+        plan.setSheetPage("report", false);
+        QVERIFY(plan.sheetPageList("lighting").contains("top"));
+        QTemporaryDir dir;
+        QVERIFY(plan.exportPdf(dir.filePath("s.pdf"), "structure"));
+        QVERIFY(plan.exportPdf(dir.filePath("l.pdf"), "lighting"));
+    }
+
     void trussesRollAndTheirFixturesFollowOrNot() {
         Fixture_ t;
         const QString truss = t.plan.addPipe(-3000, 0, 3000, 0, 6000);
