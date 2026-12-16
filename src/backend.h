@@ -17,6 +17,12 @@ class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(Library *library READ library CONSTANT)
     Q_PROPERTY(LibraryFilter *libraryFilter READ libraryFilter CONSTANT)
+    // A library looked at but not kept in: a folder of .gdtf files (a whole
+    // catalogue downloaded, a colleague's), never written to. Its types are
+    // copied into the library to be used.
+    Q_PROPERTY(Library *externalLibrary READ externalLibrary NOTIFY externalChanged)
+    Q_PROPERTY(LibraryFilter *externalFilter READ externalFilter NOTIFY externalChanged)
+    Q_PROPERTY(QString externalFolder READ externalFolder NOTIFY externalChanged)
     Q_PROPERTY(Plan *plan READ plan CONSTANT)
     Q_PROPERTY(GdtfShare *share READ share CONSTANT)
     Q_PROPERTY(Simulator *simulator READ simulator CONSTANT)
@@ -45,6 +51,15 @@ public:
 
     Library *library() const { return m_library; }
     LibraryFilter *libraryFilter() const { return m_filter; }
+    Library *externalLibrary() const { return m_external; }
+    LibraryFilter *externalFilter() const { return m_externalFilter; }
+    QString externalFolder() const { return m_external ? m_external->folder() : QString(); }
+    // Looks at the .gdtf files of `folder` as the external library; empty closes it.
+    Q_INVOKABLE void setExternalFolder(const QString &folder);
+    Q_INVOKABLE void chooseExternalFolder();
+    // Copies a type of the external library into the library (unless a file of
+    // that name is there already) and reads it at once. False when it can't.
+    Q_INVOKABLE bool copyToLibrary(const QString &fileName);
     Plan *plan() const { return m_plan; }
     GdtfShare *share() const { return m_share; }
     Simulator *simulator() const { return m_simulator; }
@@ -87,6 +102,7 @@ public:
     Q_INVOKABLE QString lastFile() const;
 
 signals:
+    void externalChanged();
     void messageChanged();
     void saved(const QString &then);
     void turningChanged();
@@ -128,6 +144,8 @@ private:
     void writeSetting(const QString &key, const QString &value);
     FilePicker *m_picker;
     Library *m_library;
+    Library *m_external = nullptr;
+    LibraryFilter *m_externalFilter = nullptr;
     LibraryFilter *m_filter;
     Plan *m_plan;
     GdtfShare *m_share;

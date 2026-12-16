@@ -4640,6 +4640,43 @@ private slots:
         QCOMPARE(share.checkedSize(), 5000.0);
     }
 
+    void anExternalLibraryIsLookedAtAndCopiedFrom() {
+        QTemporaryDir dir;
+        auto *picker = new FakePicker;
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(picker, library);
+        library->loadNow(writeGdtf(library->folder()));
+        // A folder of a whole catalogue: one type with a size, one without.
+        QDir().mkpath(dir.path() + "/catalogue");
+        writeGdtf(dir.path() + "/catalogue", "Acme@Probe@1.gdtf");
+        writeGdtf(dir.path() + "/catalogue", "Acme@Spot@2.gdtf");
+        Zip::write(dir.path() + "/catalogue/Acme@Bare@1.gdtf", {{QStringLiteral("description.xml"), QByteArray(kShapeless)}});
+        picker->nextOpen = {QUrl::fromLocalFile(dir.path() + "/catalogue")};
+        backend.chooseExternalFolder();
+        QCOMPARE(picker->asked.last(), QString("externalFolder"));
+        QVERIFY(backend.externalLibrary());
+        QCOMPARE(backend.externalFolder(), dir.path() + "/catalogue");
+        QTRY_COMPARE(backend.externalLibrary()->count(), 3);
+        // Leaving out those with no 3D shape.
+        QCOMPARE(backend.externalFilter()->rowCount(), 3);
+        backend.externalFilter()->setHideShapeless(true);
+        QCOMPARE(backend.externalFilter()->rowCount(), 2);
+        // Never written to; a type is copied into the library to be used.
+        const int before = int(QDir(dir.path() + "/catalogue").entryList(QDir::Files).size());
+        QVERIFY(!library->type("Acme@Spot@2.gdtf"));
+        QVERIFY(backend.copyToLibrary("Acme@Spot@2.gdtf"));
+        QVERIFY(library->type("Acme@Spot@2.gdtf"));
+        QVERIFY(QFile::exists(library->folder() + "/Acme@Spot@2.gdtf"));
+        QCOMPARE(int(QDir(dir.path() + "/catalogue").entryList(QDir::Files).size()), before);
+        QVERIFY(backend.copyToLibrary("Acme@Probe@1.gdtf"));
+        QVERIFY(!backend.copyToLibrary("Acme@Nothing@1.gdtf"));
+        // The library's own folder can't be its external one; closing it.
+        backend.setExternalFolder(library->folder());
+        QCOMPARE(backend.externalFolder(), dir.path() + "/catalogue");
+        backend.setExternalFolder(QString());
+        QVERIFY(!backend.externalLibrary());
+    }
+
     void libraryMovesToAChosenFolder() {
         QTemporaryDir dir;
         auto *picker = new FakePicker;
@@ -5769,6 +5806,32 @@ private slots:
         QCOMPARE(backend.plan()->fixtureCount(), 1);
         QVERIFY(backend.plan()->dirty());
         QVERIFY(!QFile::exists(left));
+
+        // An external library: the list switches to it, and a type hung from it
+        // is copied into the library first.
+        {
+            QDir().mkpath(dir.path() + "/catalogue");
+            writeGdtf(dir.path() + "/catalogue", "Acme@Other@1.gdtf");
+            backend.setExternalFolder(dir.path() + "/catalogue");
+            auto *source = item(window->contentItem(), "librarySource");
+            QVERIFY(source);
+            QTRY_VERIFY(source->isVisible());
+            auto *pane = list->parentItem();
+            while (pane && !pane->property("showingExternal").isValid())
+                pane = pane->parentItem();
+            QVERIFY(pane);
+            pane->setProperty("external", true);
+            QTRY_COMPARE(list->property("count").toInt(), 1);
+            list->setProperty("currentIndex", 0);
+            QCOMPARE(pane->property("currentFileName").toString(), QString("Acme@Other@1.gdtf"));
+            QVERIFY(!library->type("Acme@Other@1.gdtf"));
+            QMetaObject::invokeMethod(pane, "place");
+            QVERIFY(library->type("Acme@Other@1.gdtf"));
+            QTest::keyClick(window, Qt::Key_Escape);
+            pane->setProperty("external", false);
+            backend.setExternalFolder(QString());
+            QTRY_VERIFY(!source->isVisible());
+        }
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

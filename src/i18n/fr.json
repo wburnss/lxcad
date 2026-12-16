@@ -929,5 +929,19 @@
   "Channels: %1": "Canaux : %1",
   "Beam °: %1": "Faisceau ° : %1",
   "A line of your own (optional)": "Une ligne libre (facultatif)",
-  "Back to the type's own": "Revenir au texte du type"
+  "Back to the type's own": "Revenir au texte du type",
+  "%1 copied into the library": "%1 copié dans la bibliothèque",
+  "%1 is in neither library": "%1 n'est dans aucune bibliothèque",
+  "Close the external library": "Fermer la bibliothèque externe",
+  "Copy into the library": "Copier dans la bibliothèque",
+  "External library": "Bibliothèque externe",
+  "External library…": "Bibliothèque externe…",
+  "External · %L1": "Externe · %L1",
+  "Leave out the types whose file has no 3D shape (drawn as a guessed box)": "Masquer les types dont le fichier n'a pas de forme 3D (dessinés comme une boîte estimée)",
+  "Library · %L1": "Bibliothèque · %L1",
+  "No .gdtf files in %1": "Aucun fichier .gdtf dans %1",
+  "No folder %1": "Pas de dossier %1",
+  "Only types with a 3D shape": "Seulement les types avec une forme 3D",
+  "That is the library's own folder": "C'est le dossier de la bibliothèque elle-même",
+  "in the library": "dans la bibliothèque"
 }

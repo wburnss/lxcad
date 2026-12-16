@@ -10,8 +10,13 @@ Rectangle {
     id: pane
     color: win.panel
 
-    readonly property string currentFileName: list.currentIndex >= 0 ? backend.libraryFilter.fileNameAt(list.currentIndex) : ""
-    readonly property var currentInfo: currentFileName !== "" && backend.library.count >= 0 ? backend.library.info(currentFileName) : ({})
+    // The list shows the library, or the external one (a folder looked at, never written to).
+    property bool external: false
+    readonly property bool showingExternal: external && backend.externalLibrary !== null
+    readonly property var lib: showingExternal ? backend.externalLibrary : backend.library
+    readonly property var filter: showingExternal ? backend.externalFilter : backend.libraryFilter
+    readonly property string currentFileName: list.currentIndex >= 0 && filter ? filter.fileNameAt(list.currentIndex) : ""
+    readonly property var currentInfo: currentFileName !== "" && lib && lib.count >= 0 ? lib.info(currentFileName) : ({})
     readonly property string currentLabel: currentInfo.label || ""
     readonly property var currentModes: currentInfo.modes || []
     readonly property string currentMode: modeBox.currentIndex >= 0 && modeBox.currentIndex < currentModes.length
@@ -28,6 +33,18 @@ Rectangle {
     signal shareRequested()
 
     function focusSearch() { search.forceActiveFocus(); search.selectAll() }
+    // A type of the external library is copied into the library before it is used.
+    function ready() {
+        return currentFileName !== "" && (!showingExternal || backend.copyToLibrary(currentFileName))
+    }
+    function place() { if (ready()) placeRequested() }
+    onShowingExternalChanged: list.currentIndex = -1
+    // Picking another external type while hanging: it is the one hung next.
+    onCurrentFileNameChanged: if (showingExternal && win.tool === "place" && currentFileName !== "") backend.copyToLibrary(currentFileName)
+
+    Binding { target: backend.externalFilter; property: "query"; value: search.text; when: backend.externalFilter !== null }
+    Binding { target: backend.externalFilter; property: "hideShapeless"; value: uiSettings.hideShapeless; when: backend.externalFilter !== null }
+    Binding { target: backend.libraryFilter; property: "hideShapeless"; value: uiSettings.hideShapeless }
 
     // A fixture type's own menu, from a right click on it in the list.
     Menu {
@@ -39,11 +56,20 @@ Rectangle {
         readonly property int used: fileName !== "" && opened ? backend.plan.fixturesOfType(fileName) : 0
         MenuItem {
             text: qsTr("Place in the plan")
-            onTriggered: pane.placeRequested()
+            onTriggered: pane.place()
         }
-        MenuSeparator {}
+        MenuItem {
+            objectName: "copyTypeItem"
+            visible: pane.showingExternal
+            height: visible ? implicitHeight : 0
+            text: qsTr("Copy into the library")
+            onTriggered: backend.copyToLibrary(typeMenu.fileName)
+        }
+        MenuSeparator { visible: !pane.showingExternal }
         MenuItem {
             objectName: "deleteTypeItem"
+            visible: !pane.showingExternal
+            height: visible ? implicitHeight : 0
             text: typeMenu.used > 0 ? qsTr("In use by %Ln fixtures of this plan", "", typeMenu.used)
                                     : qsTr("Delete from the library…")
             enabled: typeMenu.used === 0
@@ -125,6 +151,46 @@ Rectangle {
                         enabled: backend.library.folderChosen
                         onTriggered: backend.useStandardLibraryFolder()
                     }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName: "externalLibraryItem"
+                        text: qsTr("External library…")
+                        onTriggered: backend.chooseExternalFolder()
+                    }
+                    MenuItem {
+                        text: qsTr("Close the external library")
+                        enabled: backend.externalLibrary !== null
+                        onTriggered: { pane.external = false; backend.setExternalFolder("") }
+                    }
+                }
+            }
+        }
+
+        // Which library the list shows, when there is an external one.
+        RowLayout {
+            objectName: "librarySource"
+            Layout.fillWidth: true
+            visible: backend.externalLibrary !== null
+            spacing: 4
+            Repeater {
+                model: [false, true]
+                Button {
+                    required property bool modelData
+                    readonly property bool on: pane.external === modelData
+                    objectName: modelData ? "showExternal" : "showLibrary"
+                    Layout.fillWidth: true
+                    implicitHeight: 32
+                    flat: !on
+                    highlighted: on
+                    Material.roundedScale: theme.radius
+                    Material.foreground: on ? theme.accentForeground : theme.foreground
+                    focusPolicy: Qt.NoFocus
+                    text: modelData ? qsTr("External · %L1").arg(backend.externalLibrary ? backend.externalLibrary.count : 0)
+                                    : qsTr("Library · %L1").arg(backend.library.count)
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: modelData && backend.externalLibrary ? backend.externalFolder : backend.library.folder
+                    onClicked: pane.external = modelData
                 }
             }
         }
@@ -143,7 +209,20 @@ Rectangle {
             Keys.onDownPressed: list.incrementCurrentIndex()
             Keys.onUpPressed: list.decrementCurrentIndex()
             Keys.onEscapePressed: { text = ""; planFocus.forceActiveFocus() }
-            onAccepted: if (list.count > 0) { if (list.currentIndex < 0) list.currentIndex = 0; pane.placeRequested(); planFocus.forceActiveFocus() }
+            onAccepted: if (list.count > 0) { if (list.currentIndex < 0) list.currentIndex = 0; pane.place(); planFocus.forceActiveFocus() }
+        }
+        CheckBox {
+            objectName: "hideShapeless"
+            Layout.topMargin: -6
+            Layout.bottomMargin: -6
+            text: qsTr("Only types with a 3D shape")
+            font.pixelSize: 12
+            checked: uiSettings.hideShapeless
+            focusPolicy: Qt.NoFocus
+            onToggled: uiSettings.hideShapeless = checked
+            ToolTip.visible: hovered
+            ToolTip.delay: 600
+            ToolTip.text: qsTr("Leave out the types whose file has no 3D shape (drawn as a guessed box)")
         }
         // Somewhere for the keyboard to go that isn't a field.
         Item { id: planFocus; focus: false }
@@ -154,7 +233,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: backend.libraryFilter
+            model: pane.filter
             spacing: 0  // rows of a folded brand are 0 high: spacing would still add up
             currentIndex: -1
             highlightMoveDuration: 0
@@ -214,6 +293,7 @@ Rectangle {
                 required property string brand
                 required property bool shapeless
                 readonly property bool isFolded: pane.isFolded(brand)
+                readonly property bool inLibrary: pane.showingExternal && backend.library.count >= 0 && backend.library.rowOf(fileName) >= 0
                 width: ListView.view.width
                 height: isFolded ? 0 : 54
                 visible: !isFolded
@@ -257,6 +337,7 @@ Rectangle {
                             // The maker is in the heading; a different spelling of it shows here.
                             text: (row.manufacturer !== row.brand ? row.manufacturer + " · " : "") + qsTr("%Ln modes", "", row.modes.length)
                                   + (row.shapeless ? " · " + qsTr("no 3D shape") : "")
+                                  + (row.inLibrary ? " · " + qsTr("in the library") : "")
                             elide: Text.ElideRight
                             font.pixelSize: 11
                             color: win.muted
@@ -265,7 +346,7 @@ Rectangle {
                 }
                 TapHandler {
                     onTapped: list.currentIndex = row.index
-                    onDoubleTapped: { list.currentIndex = row.index; pane.placeRequested() }
+                    onDoubleTapped: { list.currentIndex = row.index; pane.place() }
                 }
                 // Right click: what can be done with the type, deleting it included.
                 TapHandler {
@@ -284,9 +365,10 @@ Rectangle {
                 width: parent.width - 24
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                visible: list.count === 0 && !backend.library.loading
+                visible: list.count === 0 && !(pane.lib && pane.lib.loading)
                 color: win.muted
-                text: backend.library.count === 0
+                text: pane.showingExternal ? (backend.externalLibrary.count === 0 ? qsTr("No .gdtf files in %1").arg(backend.externalFolder) : qsTr("Nothing matches"))
+                      : backend.library.count === 0
                       ? qsTr("No fixture types yet. Press I to add .gdtf files, or G to get them from GDTF Share.")
                       : qsTr("Nothing matches")
             }
@@ -312,7 +394,7 @@ Rectangle {
             highlighted: true
             Material.roundedScale: theme.radius
             focusPolicy: Qt.NoFocus
-            onClicked: pane.placeRequested()
+            onClicked: pane.place()
             contentItem: Label {
                 text: hangButton.text
                 font: hangButton.font
@@ -335,6 +417,7 @@ Rectangle {
             ToolTip.text: qsTr("They keep their place, numbers, patch and gel: check the patch if the footprint changes")
             ToolTip.delay: 500
             onClicked: {
+                if (!pane.ready()) return
                 const n = plan.replaceSelectedType(pane.currentFileName, pane.currentMode)
                 backend.say(n > 0 ? qsTr("%Ln fixtures replaced", "", n) : qsTr("Already of this type and mode"))
             }
@@ -410,5 +493,6 @@ Rectangle {
         location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/ui.ini"
         category: "LibraryPane"
         property real layersHeight: -1
+        property bool hideShapeless: false
     }
 }

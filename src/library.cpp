@@ -1,5 +1,9 @@
 #include "library.h"
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 #include <QJsonObject>
 
 #include <QJsonDocument>
@@ -196,7 +200,7 @@ QVariant Library::data(const QModelIndex &index, int role) const {
     case WeightRole: return t.weight;
     case PowerRole: return t.power;
     case BeamAngleRole: return t.beamAngle;
-    case HasThumbnailRole: return !t.thumbnail.isEmpty();
+    case HasThumbnailRole: return !t.thumbnailFormat.isEmpty();
     case SearchRole: return t.label() + QLatin1Char(' ') + t.shortName + QLatin1Char(' ') + t.longName;
     case BrandRole: return brand(t.manufacturer);
     case ShapelessRole: return t.sizeGuessed;
@@ -385,6 +389,14 @@ bool Library::loadNow(const QString &path) {
 void Library::loadAsync(const QStringList &paths) {
     if (paths.isEmpty())
         return;
+    // A big folder (a whole catalogue) in batches, read side by side and
+    // listed as each is done.
+    constexpr int kBatch = 48;
+    if (paths.size() > kBatch) {
+        for (int i = 0; i < paths.size(); i += kBatch)
+            loadAsync(paths.mid(i, kBatch));
+        return;
+    }
     ++m_pending;
     if (m_pending == 1)
         emit loadingChanged();
@@ -392,12 +404,36 @@ void Library::loadAsync(const QStringList &paths) {
     const int generation = m_generation;
     // Parsing a few hundred files takes a moment; the window stays responsive
     // and the app waits for the work before quitting.
-    QThreadPool::globalInstance()->start([self, paths, generation, locker = std::make_shared<QEventLoopLocker>()] {
+    QThreadPool::globalInstance()->start([self, paths, generation, light = m_light, locker = std::make_shared<QEventLoopLocker>()] {
         QList<GdtfType> types;
         QStringList errors;
         for (const QString &path : paths) {
             QString error;
             GdtfType t = Gdtf::load(path, &error);
+            if (t.isValid() && light) {
+                // What the list shows, no more.
+                GdtfType kept;
+                kept.fileName = t.fileName;
+                kept.path = t.path;
+                kept.manufacturer = t.manufacturer;
+                kept.name = t.name;
+                kept.shortName = t.shortName;
+                kept.longName = t.longName;
+                kept.description = t.description;
+                kept.fixtureTypeId = t.fixtureTypeId;
+                for (const GdtfMode &m : std::as_const(t.modes))
+                    kept.modes.append(GdtfMode{m.name, m.footprint, {}});
+                kept.moving = t.moving;
+                kept.weight = t.weight;
+                kept.power = t.power;
+                kept.beamAngle = t.beamAngle;
+                kept.beamType = t.beamType;
+                kept.sizeGuessed = t.sizeGuessed;
+                kept.connectors = t.connectors;
+                kept.thumbnailName = t.thumbnailName;
+                kept.thumbnailFormat = t.thumbnailFormat;
+                t = std::move(kept);
+            }
             if (t.isValid())
                 types.append(std::move(t));
             else
@@ -413,8 +449,13 @@ void Library::loadAsync(const QStringList &paths) {
                     self->insert(t);
             if (!errors.isEmpty() && !stale)
                 self->setError(tr("Could not read %1").arg(errors.join(QStringLiteral("; "))));
-            if (--self->m_pending == 0)
+            if (--self->m_pending == 0) {
+#ifdef __GLIBC__
+                // Reading big files side by side leaves the heap swollen: give it back.
+                malloc_trim(0);
+#endif
                 emit self->loadingChanged();
+            }
         });
     });
 }
@@ -575,6 +616,9 @@ QByteArray Library::thumbnail(const QString &fileName, QString *format) const {
         return {};
     if (format)
         *format = t->thumbnailFormat;
+    // A light type's is read from its file.
+    if (t->thumbnail.isEmpty() && !t->thumbnailFormat.isEmpty())
+        return Zip::read(t->path, t->thumbnailName + QLatin1Char('.') + t->thumbnailFormat);
     return t->thumbnail;
 }
 
@@ -609,7 +653,18 @@ QString LibraryFilter::fileNameAt(int row) const {
     return data(index(row, 0), Library::FileNameRole).toString();
 }
 
+void LibraryFilter::setHideShapeless(bool hide) {
+    if (hide == m_hideShapeless)
+        return;
+    beginFilterChange();
+    m_hideShapeless = hide;
+    endFilterChange(QSortFilterProxyModel::Direction::Rows);
+    emit hideShapelessChanged();
+}
+
 bool LibraryFilter::filterAcceptsRow(int row, const QModelIndex &parent) const {
+    if (m_hideShapeless && sourceModel()->index(row, 0, parent).data(Library::ShapelessRole).toBool())
+        return false;
     if (m_query.trimmed().isEmpty())
         return true;
     const QString haystack = sourceModel()->index(row, 0, parent).data(Library::SearchRole).toString();

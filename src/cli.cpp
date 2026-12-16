@@ -33,6 +33,10 @@ const char *kUsage =
     "                                       .lxcad or .mvr in; .lxcad, .mvr, .pdf or .csv out;\n"
     "                                       a PDF of the lighting or the structure pages alone\n"
     "  lxcad update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
+    "  lxcad share-download <folder> [--check]\n"
+    "                                       the manufacturers' latest revision of every fixture type on\n"
+    "                                       GDTF Share, as files into a folder of its own (run it again\n"
+    "                                       to resume); --check says how many and how big\n"
     "  lxcad --help | --version\n";
 
 int info(const QStringList &files, bool json) {
@@ -115,6 +119,39 @@ bool waitFor(const std::function<bool()> &done, int seconds) {
     return done();
 }
 
+int shareDownload(const QString &folder, bool apply) {
+    GdtfShare share(nullptr);
+    share.setSaveFolder(QDir(folder).absolutePath());
+    share.start();
+    waitFor([&] { return share.signedIn() && !share.busy(); }, 120);
+    if (!share.signedIn()) {
+        err() << (share.status().isEmpty() ? QStringLiteral("Not signed in: sign in to GDTF Share once from the window (G)")
+                                           : share.status())
+              << "\n";
+        return 1;
+    }
+    const QVariantMap latest = share.manufacturersLatest();
+    const int count = latest.value(QStringLiteral("count")).toInt();
+    out() << count << " fixture types to download, " << QString::number(latest.value(QStringLiteral("size")).toDouble() / 1e9, 'f', 2)
+          << " GB, into " << QDir(folder).absolutePath() << "\n";
+    out().flush();
+    if (!apply || count == 0)
+        return 0;
+    share.checkManufacturersLatest();
+    int shown = -1;
+    QObject::connect(&share, &GdtfShare::queueChanged, [&] {
+        if (share.queueTotal() > 0 && share.queueDone() != shown && share.queueDone() % 25 == 0) {
+            shown = share.queueDone();
+            out() << share.queueDone() << " / " << share.queueTotal() << "\n";
+            out().flush();
+        }
+    });
+    share.downloadChecked();
+    waitFor([&] { return share.queueTotal() == 0; }, 24 * 60 * 60);
+    out() << share.status() << "\n";
+    return share.statusIsError() ? 1 : 0;
+}
+
 int updateLibrary(bool apply) {
     Library library;
     for (const QFileInfo &f : QDir(library.folder()).entryInfoList({QStringLiteral("*.gdtf")}, QDir::Files))
@@ -163,7 +200,7 @@ namespace Cli {
 
 bool isCommand(const QStringList &args) {
     const QString first = args.value(1);
-    return first == QLatin1String("info") || first == QLatin1String("convert") || first == QLatin1String("update-library")
+    return first == QLatin1String("info") || first == QLatin1String("convert") || first == QLatin1String("update-library") || first == QLatin1String("share-download")
            || first == QLatin1String("--help")
            || first == QLatin1String("-h") || first == QLatin1String("--version");
 }
@@ -180,6 +217,8 @@ int run(const QStringList &args) {
         if (!files.isEmpty())
             return info(files, json);
     }
+    if (command == QLatin1String("share-download") && args.size() >= 3 && !args[2].startsWith(QLatin1String("--")))
+        return shareDownload(args[2], !args.contains(QStringLiteral("--check")));
     if (command == QLatin1String("update-library"))
         return updateLibrary(!args.contains(QStringLiteral("--check")));
     if (command == QLatin1String("convert") && args.size() == 4)

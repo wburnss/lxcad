@@ -890,5 +890,19 @@
   "Channels: %1": "Channels: %1",
   "Beam °: %1": "Beam °: %1",
   "A line of your own (optional)": "A line of your own (optional)",
-  "Back to the type's own": "Back to the type's own"
+  "Back to the type's own": "Back to the type's own",
+  "%1 copied into the library": "%1 copied into the library",
+  "%1 is in neither library": "%1 is in neither library",
+  "Close the external library": "Close the external library",
+  "Copy into the library": "Copy into the library",
+  "External library": "External library",
+  "External library…": "External library…",
+  "External · %L1": "External · %L1",
+  "Leave out the types whose file has no 3D shape (drawn as a guessed box)": "Leave out the types whose file has no 3D shape (drawn as a guessed box)",
+  "Library · %L1": "Library · %L1",
+  "No .gdtf files in %1": "No .gdtf files in %1",
+  "No folder %1": "No folder %1",
+  "Only types with a 3D shape": "Only types with a 3D shape",
+  "That is the library's own folder": "That is the library's own folder",
+  "in the library": "in the library"
 }

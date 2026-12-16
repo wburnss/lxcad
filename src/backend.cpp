@@ -85,6 +85,9 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
             m_paperView = settings.value(QStringLiteral("paperView")).toBool(false);
             m_showHanging = settings.value(QStringLiteral("showHanging")).toBool(false);
             m_guideLanguage = settings.value(QStringLiteral("guideLanguage")).toString();
+            const QString external = settings.value(QStringLiteral("externalLibrary")).toString();
+            if (!external.isEmpty() && QFileInfo(external).isDir())
+                setExternalFolder(external);
         }
     }
     // A plan saved or opened goes to the top of the recent files.
@@ -318,7 +321,65 @@ void Backend::onOpened(const QString &purpose, const QList<QUrl> &urls) {
         openPath(urls.first().toLocalFile());
     } else if (purpose == QLatin1String("libraryFolder")) {
         moveLibrary(urls.first().toLocalFile(), true);
+    } else if (purpose == QLatin1String("externalFolder")) {
+        setExternalFolder(urls.first().toLocalFile());
     }
+}
+
+void Backend::setExternalFolder(const QString &folder) {
+    const QString path = folder.isEmpty() ? QString() : QDir(folder).absolutePath();
+    if (path == externalFolder())
+        return;
+    if (!path.isEmpty() && QDir(path).absolutePath() == QDir(m_library->folder()).absolutePath()) {
+        say(tr("That is the library's own folder"), true);
+        return;
+    }
+    if (!path.isEmpty() && !QFileInfo(path).isDir()) {
+        say(tr("No folder %1").arg(path), true);
+        return;
+    }
+    // QML lets go of them when told below.
+    if (m_externalFilter)
+        m_externalFilter->deleteLater();
+    if (m_external)
+        m_external->deleteLater();
+    m_external = nullptr;
+    m_externalFilter = nullptr;
+    if (!path.isEmpty()) {
+        m_external = new Library(path, this);
+        m_external->setLight(true);
+        m_externalFilter = new LibraryFilter(m_external, this);
+        m_external->reload();
+    }
+    writeSetting(QStringLiteral("externalLibrary"), path);
+    emit externalChanged();
+}
+
+void Backend::chooseExternalFolder() {
+    m_picker->openFolder(QStringLiteral("externalFolder"), tr("External library"),
+                         m_external ? m_external->folder() : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+}
+
+bool Backend::copyToLibrary(const QString &fileName) {
+    if (m_library->type(fileName))
+        return true;
+    const GdtfType *t = m_external ? m_external->type(fileName) : nullptr;
+    if (!t) {
+        say(tr("%1 is in neither library").arg(fileName), true);
+        return false;
+    }
+    const QString target = QDir(m_library->folder()).filePath(QFileInfo(t->path).fileName());
+    if (!QFileInfo::exists(target) && !QFile::copy(t->path, target)) {
+        say(tr("Could not copy %1 into the library").arg(fileName), true);
+        return false;
+    }
+    QFile::setPermissions(target, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+    if (!m_library->loadNow(target)) {
+        say(tr("Could not read %1").arg(fileName), true);
+        return false;
+    }
+    say(tr("%1 copied into the library").arg(t->label()));
+    return true;
 }
 
 void Backend::chooseLibraryFolder() {

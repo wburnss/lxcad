@@ -126,7 +126,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
-    engine.addImageProvider(QStringLiteral("gdtf"), new Thumbnails(backend.library()));
+    engine.addImageProvider(QStringLiteral("gdtf"), new Thumbnails(backend.library(), [&backend] { return backend.externalLibrary(); }));
     engine.addImageProvider(QStringLiteral("gobo"), new GoboImages(backend.library()));
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())

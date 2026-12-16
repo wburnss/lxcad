@@ -59,6 +59,11 @@ public:
     // Copies the fixture types in `from` (a folder, or one in the resources)
     // the library hasn't got yet: the conventional fixtures LXCAD comes with.
     void addMissing(const QString &from);
+    // Light: each type kept as the list shows it (name, modes and their
+    // footprints, whether it has a 3D shape), its thumbnail read from its file
+    // when asked for; for a whole catalogue looked at, whose types are copied
+    // into the library (and read in full) to be used. Set before reload().
+    void setLight(bool light) { m_light = light; }
     // Where 3D models are unpacked; tests point it at a temp folder.
     void setModelCache(const QString &folder) { m_modelCache = folder; }
 
@@ -125,6 +130,7 @@ private:
     QList<GdtfType> m_types; // kept sorted by label
     QHash<QString, QVariantMap> m_scenes;
     QString m_modelCache;
+    bool m_light = false;
     int m_pending = 0;
     int m_generation = 0; // bumped on a folder change: loads still running for the old one are dropped
     QString m_lastError;
@@ -134,8 +140,12 @@ private:
 class LibraryFilter : public QSortFilterProxyModel {
     Q_OBJECT
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
+    // Leaves out the types whose file has no 3D shape.
+    Q_PROPERTY(bool hideShapeless READ hideShapeless WRITE setHideShapeless NOTIFY hideShapelessChanged)
 
 public:
+    bool hideShapeless() const { return m_hideShapeless; }
+    void setHideShapeless(bool hide);
     explicit LibraryFilter(Library *library, QObject *parent = nullptr);
     QString query() const { return m_query; }
     void setQuery(const QString &query);
@@ -143,6 +153,7 @@ public:
 
 signals:
     void queryChanged();
+    void hideShapelessChanged();
 
 protected:
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
@@ -151,4 +162,5 @@ protected:
 
 private:
     QString m_query;
+    bool m_hideShapeless = false;
 };

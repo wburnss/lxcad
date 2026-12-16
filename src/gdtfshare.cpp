@@ -17,7 +17,10 @@
 #include <QStandardPaths>
 #include <QUrlQuery>
 
+#include <QTimer>
+
 #include <algorithm>
+#include <memory>
 
 #include "keyring.h"
 #include "library.h"
@@ -73,12 +76,30 @@ void GdtfShare::loadCache() {
         if (m_listTime.secsTo(QDateTime::currentDateTime()) < 24 * 60 * 60)
             m_list = o.value(QStringLiteral("list")).toArray();
     }
-    QFile downloads(cachePath() + QStringLiteral("/gdtf-share-downloads.json"));
+    loadDownloads();
+    filter();
+}
+
+QString GdtfShare::downloadsPath() const {
+    return m_saveFolder.isEmpty() ? cachePath() + QStringLiteral("/gdtf-share-downloads.json")
+                                  : m_saveFolder + QStringLiteral("/.gdtf-share-downloads.json");
+}
+
+void GdtfShare::loadDownloads() {
+    m_downloads.clear();
+    QFile downloads(downloadsPath());
     if (downloads.open(QIODevice::ReadOnly)) {
         const QJsonObject o = QJsonDocument::fromJson(downloads.readAll()).object();
         for (auto it = o.begin(); it != o.end(); ++it)
             m_downloads.insert(it.key().toInt(), it.value().toString());
     }
+}
+
+void GdtfShare::setSaveFolder(const QString &folder) {
+    m_saveFolder = folder;
+    if (!folder.isEmpty())
+        QDir().mkpath(folder);
+    loadDownloads();
     filter();
 }
 
@@ -86,8 +107,8 @@ void GdtfShare::saveDownloads() const {
     QJsonObject o;
     for (auto it = m_downloads.cbegin(); it != m_downloads.cend(); ++it)
         o.insert(QString::number(it.key()), it.value());
-    QDir().mkpath(cachePath());
-    QSaveFile file(cachePath() + QStringLiteral("/gdtf-share-downloads.json"));
+    QDir().mkpath(QFileInfo(downloadsPath()).absolutePath());
+    QSaveFile file(downloadsPath());
     file.setDirectWriteFallback(false);
     if (file.open(QIODevice::WriteOnly)) {
         file.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -306,7 +327,11 @@ void GdtfShare::filter() {
 
 bool GdtfShare::inLibrary(int rid) const {
     const QString name = m_downloads.value(rid);
-    return !name.isEmpty() && m_library && m_library->type(name);
+    if (name.isEmpty())
+        return false;
+    if (!m_saveFolder.isEmpty())
+        return QFileInfo::exists(m_saveFolder + QLatin1Char('/') + name);
+    return m_library && m_library->type(name);
 }
 
 QJsonObject GdtfShare::entry(int rid) const {
@@ -485,6 +510,28 @@ void GdtfShare::fetch(int rid, std::function<void(const QString &)> done) {
         m_downloading.clear();
         const QByteArray data = reply->readAll();
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        // The session lasts two hours: sign in again, then try once more.
+        if (code == 401 && !m_password.isEmpty() && !m_refetching.contains(rid)) {
+            m_refetching.insert(rid);
+            m_signedIn = false;
+            post(m_user, m_password, false);
+            auto again = std::make_shared<std::function<void(int)>>();
+            *again = [this, rid, done, again](int tries) {
+                if (m_signedIn && m_busy == 0) {
+                    fetch(rid, [this, rid, done](const QString &name) {
+                        m_refetching.remove(rid);
+                        done(name);
+                    });
+                } else if (tries > 600) {
+                    m_refetching.remove(rid);
+                    done(QString());
+                } else {
+                    QTimer::singleShot(100, this, [again, tries] { (*again)(tries + 1); });
+                }
+            };
+            QTimer::singleShot(100, this, [again] { (*again)(0); });
+            return;
+        }
         // A .gdtf is a ZIP; an error comes back as JSON.
         if (code != 200 || !data.startsWith("PK")) {
             const QString why = QJsonDocument::fromJson(data).object().value(QStringLiteral("error")).toString(reply->errorString());
@@ -503,7 +550,14 @@ void GdtfShare::fetch(int rid, std::function<void(const QString &)> done) {
         if (served.endsWith(QLatin1String(".gdtf"), Qt::CaseInsensitive))
             name = safeFileName(served);
         QString error;
-        if (!m_library || !m_library->addData(name, data, &error)) {
+        if (!m_saveFolder.isEmpty()) {
+            QSaveFile file(m_saveFolder + QLatin1Char('/') + name);
+            if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
+                setStatus(tr("Could not add it to the library: %1").arg(file.errorString()), true);
+                done(QString());
+                return;
+            }
+        } else if (!m_library || !m_library->addData(name, data, &error)) {
             setStatus(tr("Could not add it to the library: %1").arg(error), true);
             done(QString());
             return;

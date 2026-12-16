@@ -16,6 +16,8 @@ Ce guide fait le tour de l'application. La touche **?** liste tous les raccourci
 
 - Les types de projecteurs sont des fichiers GDTF. Ajoute-les depuis un fichier, ou depuis **GDTF Share** avec ton compte : sa fenêtre cherche sur le site et télécharge les fichiers. **Cocher les dernières des fabricants** coche d'un coup la dernière révision publiée par chaque fabricant de tous les types que tu n'as pas encore (environ 4 400 fichiers, 7,4 Go), puis **Télécharger** les récupère l'un après l'autre.
 - La même fenêtre liste les révisions plus récentes des types que tu as et les télécharge ; les plans qui utilisaient les anciennes passent sur les nouvelles.
+- **Une bibliothèque externe** est un dossier de fichiers .gdtf consulté sans y être rangé, un catalogue entier par exemple : **⋯ > Bibliothèque externe…** le choisit, et les boutons au-dessus de la recherche passent de **Bibliothèque** à **Externe**. Un type accroché, ou choisi pour remplacer, depuis celle-ci est d'abord copié dans la bibliothèque ; un clic droit, **Copier dans la bibliothèque**, le copie sans l'accrocher. Son dossier n'est jamais modifié.
+- **Seulement les types avec une forme 3D**, sous la recherche, masque ceux dont le fichier n'a pas de forme 3D (dessinés comme une boîte estimée).
 - Des projecteurs traditionnels sont fournis comme types Generic : PAR 64, découpes, PC et blinders.
 - Une scène MVR ouverte ajoute ses types de projecteurs à la bibliothèque.
 - Un clic droit sur un type le place, ou le supprime de la bibliothèque (pas tant que le plan ouvert l'utilise).

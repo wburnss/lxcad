@@ -11,11 +11,16 @@
 #include "library.h"
 #include "ziparchive.h"
 
-Thumbnails::Thumbnails(Library *library) : QQuickImageProvider(QQuickImageProvider::Image), m_library(library) {}
+Thumbnails::Thumbnails(Library *library, std::function<Library *()> other)
+    : QQuickImageProvider(QQuickImageProvider::Image), m_library(library), m_other(std::move(other)) {}
 
 QImage Thumbnails::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
     QString format;
-    QByteArray data = m_library->thumbnail(QUrl::fromPercentEncoding(id.toUtf8()), &format);
+    const QString name = QUrl::fromPercentEncoding(id.toUtf8());
+    QByteArray data = m_library->thumbnail(name, &format);
+    if (data.isEmpty() && m_other)
+        if (Library *other = m_other())
+            data = other->thumbnail(name, &format);
     QBuffer buffer(&data);
     QImageReader reader(&buffer, format.toLatin1());
     if (requestedSize.isValid())

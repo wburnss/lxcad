@@ -96,6 +96,11 @@ public:
     QVariantList updates() const { return m_updates; }
     bool updating() const { return !m_updateQueue.isEmpty(); }
 
+    // Downloads go as files into `folder` (kept apart from the library, which
+    // is left alone) rather than into the library; what is there already
+    // counts as in the library. The command line's share-download uses it.
+    void setSaveFolder(const QString &folder);
+
     // For tests: a list as the API returns it.
     void setList(const QJsonArray &list);
 
@@ -134,6 +139,10 @@ private:
     QList<QVariantMap> m_updateQueue;
     QVariantMap m_replacedNow;
     void saveDownloads() const;
+    QString downloadsPath() const;
+    void loadDownloads();
+    QString m_saveFolder;
+    QSet<int> m_refetching; // signing in again for these before one more try
 
     Library *m_library;
     QNetworkAccessManager *m_net;
