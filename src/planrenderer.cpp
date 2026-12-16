@@ -1240,20 +1240,10 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
     painter.fillRect(QRectF(QPointF(viewport.left(), floorLeft.y()), viewport.bottomRight()).normalized(), under);
     painter.setPen(QPen(style.ink, style.lineWidth * 2));
     painter.drawLine(floorLeft, floorRight);
-    // Heights up the left edge.
     QFont font = painter.font();
     font.setPixelSize(int(std::max(8.0, style.labelPx * 0.85)));
     painter.setFont(font);
     painter.setPen(style.muted);
-    const QLocale locale;
-    for (double z = std::max(step, std::ceil(area.top() / step) * step); z <= area.bottom(); z += step) {
-        const QPointF at = t.map(QPointF(area.left(), z));
-        // Clear of the view's name in its corner.
-        if (at.y() < viewport.top() + style.labelPx * 3)
-            continue;
-        painter.drawText(QRectF(viewport.left() + 4, at.y() - style.labelPx, 60, style.labelPx * 2), Qt::AlignLeft | Qt::AlignVCenter,
-                         locale.toString(z / 1000.0, 'f', step < 1000 ? 1 : 0) + QStringLiteral(" m"));
-    }
     // Where the audience is, from the side; else the floor.
     if (view == QLatin1String("sideLeft"))
         painter.drawText(QRectF(viewport.right() - 124, floorLeft.y() + 2, 120, style.labelPx * 1.6), Qt::AlignRight | Qt::AlignTop,
@@ -1410,6 +1400,52 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         }
     paintHanging(painter, plan, t, style, view);
     paintHoists(painter, plan, t, style, view);
+    // Heights up the left edge, over the drawing: a ruler on a light band,
+    // a tick each step with its height, smaller ones between.
+    {
+        painter.save();
+        QFont rulerFont = painter.font();
+        rulerFont.setPixelSize(int(std::max(9.0, style.labelPx * 1.0)));
+        rulerFont.setBold(true);
+        painter.setFont(rulerFont);
+        const QLocale locale;
+        const int decimals = step < 1000 ? 1 : 0;
+        const QFontMetricsF fm(rulerFont);
+        const double textW = fm.horizontalAdvance(locale.toString(std::max(std::abs(area.top()), std::abs(area.bottom())) / 1000.0, 'f', decimals)
+                                                  + QStringLiteral(" m")) + 2;
+        const double tick = style.labelPx * 0.7;
+        const double left = viewport.left();
+        const double edge = left + 4 + textW + 4 + tick; // the ruler's line
+        const double floorY = std::min(floorLeft.y(), viewport.bottom());
+        QColor band = style.background;
+        band.setAlphaF(0.82);
+        painter.fillRect(QRectF(left, viewport.top(), edge - left, floorY - viewport.top()), band);
+        painter.setPen(QPen(style.ink, style.lineWidth * 1.4));
+        painter.drawLine(QPointF(edge, viewport.top()), QPointF(edge, floorY));
+        // Smaller ticks: five or two to a step, when there is room.
+        const double stepPx = step * t.m11();
+        const int parts = stepPx >= 60 ? 5 : stepPx >= 24 ? 2 : 1;
+        painter.setPen(QPen(style.ink, style.lineWidth));
+        for (double z = std::max(0.0, std::floor(area.top() / step) * step); z <= area.bottom(); z += step / parts) {
+            const double y = t.map(QPointF(area.left(), z)).y();
+            if (y > floorY + 0.5 || y < viewport.top())
+                continue;
+            painter.drawLine(QPointF(edge - tick * 0.45, y), QPointF(edge, y));
+        }
+        painter.setPen(QPen(style.ink, style.lineWidth * 1.4));
+        for (double z = std::max(0.0, std::ceil(area.top() / step) * step); z <= area.bottom(); z += step) {
+            const double y = t.map(QPointF(area.left(), z)).y();
+            if (y > floorY + 0.5 || y < viewport.top())
+                continue;
+            painter.drawLine(QPointF(edge - tick, y), QPointF(edge, y));
+            // Clear of the view's name in its corner, and the floor's own label.
+            if (z <= 0 || y < viewport.top() + style.labelPx * 3)
+                continue;
+            painter.drawText(QRectF(left + 4, y - style.labelPx, textW, style.labelPx * 2), Qt::AlignRight | Qt::AlignVCenter,
+                             locale.toString(z / 1000.0, 'f', decimals) + QStringLiteral(" m"));
+        }
+        painter.restore();
+    }
     // Which way is which, in the bottom corners (the heights run up the left edge).
     if (style.showDirections) {
         const bool front = view == QLatin1String("front"), back = view == QLatin1String("back");
