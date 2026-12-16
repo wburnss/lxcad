@@ -5295,6 +5295,30 @@ private slots:
                 backend.plan()->undo();
                 QCOMPARE(backend.plan()->blockHeight(), 0.0);
             }
+            // F1 opens the guide, in English or French; its sections listed, searched.
+            {
+                QVERIFY(backend.guide("en").startsWith("# LXCAD user guide"));
+                QVERIFY(backend.guide("fr").startsWith("# Guide d'utilisation"));
+                QVERIFY(backend.guide("xx").startsWith("# LXCAD user guide"));
+                QVERIFY(!backend.version().isEmpty());
+                QTest::keyClick(window, Qt::Key_F1);
+                QVERIFY(item(window->contentItem(), "gearButton"));
+                auto *guide = item(window->contentItem(), "guideText");
+                QTRY_VERIFY(guide && guide->isVisible());
+                auto *sections = qobject_cast<QQuickItem *>(item(window->contentItem(), "guideSections"));
+                QVERIFY(sections->property("count").toInt() >= 10);
+                backend.setGuideLanguage("fr");
+                QTRY_VERIFY(guide->property("text").toString().contains("Guide d'utilisation"));
+                auto *search = item(window->contentItem(), "guideSearch");
+                search->setProperty("text", "anchor");
+                backend.setGuideLanguage("en");
+                QTRY_VERIFY(sections->property("count").toInt() < 10);
+                QTRY_VERIFY(guide->property("text").toString().contains("anchor"));
+                search->setProperty("text", "");
+                backend.setGuideLanguage("");
+                QTest::keyClick(window, Qt::Key_F1);
+                QTRY_VERIFY(!guide->isVisible());
+            }
             // Alt+click on a layer's eye shows it alone; again, all of them.
             {
                 Plan *plan = backend.plan();

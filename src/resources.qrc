@@ -18,6 +18,9 @@
         <file alias="lxcad.svg">../share/lxcad.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/fr.json">i18n/fr.json</file>
+        <file alias="guide/en.md">guide/en.md</file>
+        <file alias="guide/fr.md">guide/fr.md</file>
+        <file alias="GuideDialog.qml">GuideDialog.qml</file>
         <file alias="conventional/Generic@PAR_64_CP60@Rig_Plan_1.gdtf">../resources/conventional/Generic@PAR_64_CP60@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@PAR_64_CP61@Rig_Plan_1.gdtf">../resources/conventional/Generic@PAR_64_CP61@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@PAR_64_CP62@Rig_Plan_1.gdtf">../resources/conventional/Generic@PAR_64_CP62@Rig_Plan_1.gdtf</file>

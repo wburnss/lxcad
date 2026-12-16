@@ -33,6 +33,11 @@ class Backend : public QObject {
     Q_PROPERTY(bool paperView READ paperView WRITE setPaperView NOTIFY paperViewChanged)
     // Trusses on hoists drawn too as they hang still on their chains, their bending made larger.
     Q_PROPERTY(bool showHanging READ showHanging WRITE setShowHanging NOTIFY showHangingChanged)
+    // The app's version, as built.
+    Q_PROPERTY(QString version READ version CONSTANT)
+    // The user guide's language: "en", "fr", or empty for the app's own
+    // (French when it is French, else English); kept between runs.
+    Q_PROPERTY(QString guideLanguage READ guideLanguage WRITE setGuideLanguage NOTIFY guideLanguageChanged)
 
 public:
     // The backend owns everything it is given.
@@ -53,6 +58,11 @@ public:
     bool paperView() const { return m_paperView; }
     void setPaperView(bool on);
     bool showHanging() const { return m_showHanging; }
+    QString version() const;
+    QString guideLanguage() const { return m_guideLanguage; }
+    void setGuideLanguage(const QString &language);
+    // The user guide in that language ("en" or "fr"; else English), Markdown.
+    Q_INVOKABLE QString guide(const QString &language) const;
     void setShowHanging(bool on);
 
     // Opens a .lxcad, an .mvr, or adds .gdtf files to the library.
@@ -83,6 +93,7 @@ signals:
     void magnetChanged();
     void paperViewChanged();
     void showHangingChanged();
+    void guideLanguageChanged();
     void recentFilesChanged();
     // R came back up; a quick press with no turning means a quarter turn.
     void turnReleased();
@@ -112,7 +123,9 @@ private:
     bool m_magnet = true;
     bool m_paperView = false;
     bool m_showHanging = false;
+    QString m_guideLanguage;
     void writeSetting(const QString &key, bool value);
+    void writeSetting(const QString &key, const QString &value);
     FilePicker *m_picker;
     Library *m_library;
     LibraryFilter *m_filter;

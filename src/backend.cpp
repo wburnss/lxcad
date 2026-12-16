@@ -84,6 +84,7 @@ Backend::Backend(FilePicker *picker, Library *library, QObject *parent)
             m_magnet = settings.value(QStringLiteral("magnet")).toBool(true);
             m_paperView = settings.value(QStringLiteral("paperView")).toBool(false);
             m_showHanging = settings.value(QStringLiteral("showHanging")).toBool(false);
+            m_guideLanguage = settings.value(QStringLiteral("guideLanguage")).toString();
         }
     }
     // A plan saved or opened goes to the top of the recent files.
@@ -164,6 +165,38 @@ void Backend::setShowHanging(bool on) {
     m_showHanging = on;
     writeSetting(QStringLiteral("showHanging"), on);
     emit showHangingChanged();
+}
+
+QString Backend::version() const {
+    const QString v = QCoreApplication::applicationVersion();
+    return v.isEmpty() ? QStringLiteral("dev") : v;
+}
+
+void Backend::setGuideLanguage(const QString &language) {
+    const QString l = language == QLatin1String("en") || language == QLatin1String("fr") ? language : QString();
+    if (l == m_guideLanguage)
+        return;
+    m_guideLanguage = l;
+    writeSetting(QStringLiteral("guideLanguage"), l);
+    emit guideLanguageChanged();
+}
+
+QString Backend::guide(const QString &language) const {
+    QFile file(QStringLiteral(":/guide/%1.md").arg(language == QLatin1String("fr") ? QStringLiteral("fr") : QStringLiteral("en")));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
+
+void Backend::writeSetting(const QString &key, const QString &value) {
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(folder);
+    QSaveFile file(QDir(folder).filePath(QStringLiteral("settings.json")));
+    QFile old(file.fileName());
+    QJsonObject settings = old.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(old.readAll()).object() : QJsonObject();
+    settings.insert(key, value);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(settings).toJson());
+        file.commit();
+    }
 }
 
 void Backend::writeSetting(const QString &key, bool value) {

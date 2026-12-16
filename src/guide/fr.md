@@ -1,0 +1,129 @@
+# Guide d'utilisation de LXCAD
+
+LXCAD dessine des plans de feux : l'implantation vue de dessus, de face et de côté, en 3D, avec son patch, sa structure et ses charges, et les imprime en PDF. Les types de projecteurs viennent de fichiers GDTF ; les scènes s'échangent avec les consoles en MVR.
+
+Ce guide fait le tour de l'application. La touche **?** liste tous les raccourcis.
+
+## La fenêtre
+
+- **Les onglets du haut** : **Plot** (le plan sur lequel on dessine, ou l'une de ses vues), **3D**, **Preview** (les feuilles telles qu'elles s'impriment), **Patch** (la liste de patch) et les quatre vues ensemble (**4**). **Tab** passe de l'un à l'autre.
+- **À gauche**, la bibliothèque de projecteurs, par fabricant. Choisis un type, puis appuie sur **Espace** sur le plan pour en accrocher un sous le pointeur, ou fais-le glisser.
+- **À droite**, l'inspecteur : ce qui est sélectionné, avec tout ce qu'on peut y changer. Sans sélection, il montre le plan lui-même : son titre, son lieu et ses contacts.
+- **Open, Recent, Save, Save as…, Export** sont en haut à droite. L'engrenage (⚙) ouvre ce guide, sa langue et la version.
+- Toute modification s'annule avec **Ctrl+Z** et se rétablit avec **Ctrl+Maj+Z**.
+
+## La bibliothèque de projecteurs
+
+- Les types de projecteurs sont des fichiers GDTF. Ajoute-les depuis un fichier, ou depuis **GDTF Share** avec ton compte : sa fenêtre cherche sur le site et télécharge les fichiers.
+- La même fenêtre liste les révisions plus récentes des types que tu as et les télécharge ; les plans qui utilisaient les anciennes passent sur les nouvelles.
+- Des projecteurs traditionnels sont fournis comme types Generic : PAR 64, découpes, PC et blinders.
+- Une scène MVR ouverte ajoute ses types de projecteurs à la bibliothèque.
+- Un clic droit sur un type le place, ou le supprime de la bibliothèque (pas tant que le plan ouvert l'utilise).
+- Un type sans modèle 3D reçoit un corps simple à sa taille, et la bibliothèque l'indique (« no 3D shape »).
+
+## Dessiner l'implantation
+
+- **P** dessine une perche : un clic à chaque bout. Avec une série de truss choisie dans le panneau sous le plan, chaque clic pose une longueur, accrochée au bout de la précédente ; le panneau propose aussi les angles de la série. **R** tourne une longueur libre, **Échap** arrête.
+- Une perche devient un truss quand tu choisis sa série dans l'inspecteur. L'inspecteur indique alors les longueurs à prévoir, leur poids et les kits de jonction.
+- **Pieds** (Draw, Stand) : un tube sur une embase ronde, posé d'un clic. Un projecteur posé dessus tient debout à son sommet.
+- **S** dessine des formes : rectangles, ellipses, lignes, flèches, boîtes (praticables et décors, avec une hauteur) et pendrillons. Une boîte cochée **Stage** est un plateau : ce qu'on pose au-dessus se tient dessus.
+- **M** pose un mètre ruban.
+- **Maj+M** active ou coupe l'aimant : avec lui, ce que tu dessines ou déplaces s'accroche à ce qui est proche.
+- **Make its middle the 0**, sur une boîte, décale tout le plan pour que le milieu du plateau soit en X 0, Y 0.
+
+## Placer les projecteurs
+
+- Choisis un type dans la bibliothèque, puis **Espace** l'accroche sous le pointeur : sur la perche ou la membrure de truss à cet endroit, ou posé au sol à l'écart.
+- Avec **Alt** (ou **AltGr**), le projecteur va sur la membrure sous le pointeur, celle du haut sur un truss carré.
+- Un projecteur glissé se déplace le long de sa perche, sur une autre ou au sol. En 3D on le glisse aussi ; **Maj** le monte et le descend.
+- L'inspecteur règle son mode, son nom, son Fixture ID, son unité, son univers et son adresse, sa couleur, sa gélatine et son usage, sa position exacte et son orientation.
+- **Copier, couper, coller** (Ctrl+C, Ctrl+X, Ctrl+V) emportent les perches avec leurs projecteurs. Les copies arrivent sous le pointeur, sans numéro ni patch.
+
+## Sélection et groupes
+
+- Un clic sélectionne ; **Maj** ou **Ctrl** ajoute à la sélection ou en retire. Un cadre tiré sur le plan sélectionne tout ce qu'il couvre.
+- **T** sélectionne tous les projecteurs du même type que ceux sélectionnés.
+- **Ctrl+G** groupe la sélection ; un clic sur n'importe quelle partie prend alors tout le groupe. Les groupes se groupent : Ctrl+G sur des groupes les met, chacun entier, dans un nouveau.
+- **Ctrl+Maj+G** retire un niveau de groupe.
+- **Alt+clic** prend un seul élément de son groupe.
+- **Alt+G** (ou AltGr+G) parcourt un groupe de groupes : on y entre, puis on passe à chaque groupe et projecteur ; **Alt+Maj+G** remonte. L'inspecteur montre où l'on est (« Group 1 › spot truss »), chaque niveau à un clic, et ce qu'il contient.
+- Un groupe se nomme dans l'inspecteur (**Group name**). Son nom apparaît dans la liste de patch, le rapport et le MVR.
+- Les projecteurs pris par un groupe ou un cadre arrivent dans l'ordre de leurs Fixture ID.
+
+## Calques et couleurs
+
+- **Les calques** (le panneau près du plan) classent projecteurs, perches et formes. Ce qui est nouveau va dans le calque courant.
+- Un calque masqué disparaît du plan, de la 3D et du PDF : on peut ainsi imprimer chaque calque seul. **Alt+clic** sur l'œil d'un calque l'affiche seul ; à nouveau, les affiche tous.
+- Un projecteur, une perche, une forme ou un calque peut avoir une **couleur** : sur le plan et le PDF, le projecteur est cerné de cette couleur et rempli d'une teinte plus claire ; en 3D, son corps et son faisceau la prennent.
+
+## Déplacer, tourner, aligner
+
+- Ce qui est sélectionné se déplace en le glissant, ou avec les flèches.
+- **R** tourne dans la vue sous le pointeur : autour de la verticale sur le plan, autour des autres axes dans les vues de face et de côté. Un groupe, ou un truss avec ses projecteurs, tourne d'un bloc autour de son milieu.
+- **X**, **Y** et **Z** alignent la sélection en largeur, en profondeur ou en hauteur.
+- **Maj+D** répartit régulièrement les projecteurs sélectionnés entre deux clics, sur le plan ou dans la vue de face ou de côté.
+- L'inspecteur place tout à un X (largeur), un Y (profondeur) et un Z (hauteur) exacts. Ses champs numériques se règlent avec les flèches ou la molette, par dix avec Maj.
+- Les truss peuvent être inclinés, tourner sur leur longueur ou se dresser en tours ; leurs projecteurs suivent, sauf s'ils doivent garder leur pointage.
+
+## Vues et 3D
+
+- **4** montre ensemble le plan, la face (depuis le public), le côté (depuis jardin) et la 3D. Dans les vues de face et de côté, un glisser déplace en largeur et en hauteur : une perche change de hauteur et emporte ses projecteurs.
+- **F** cadre toutes les vues sur ce qui est dessiné.
+- En **3D**, **C** passe d'un point de vue à l'autre : dessus, face, côté, trois quarts.
+- Un plan avec des structures inclinées les montre **telles qu'elles pendent** ou **à plat** (Maj+F), comme on les assemble au sol.
+- **Simuler** (O) allume l'implantation d'après ses fichiers GDTF : le programmeur à côté règle intensité, pan, tilt, couleur, gobo, zoom et strobe des projecteurs sélectionnés ; **W** pointe les lyres vers un clic. Les snapshots gardent son état dans le plan. Rien ne part sur le réseau.
+
+## Patch et numérotation
+
+- L'onglet **Patch** liste tous les projecteurs par univers et adresse, avec leur calque et leur groupe. Un clic sur une ligne sélectionne le projecteur (Maj ou Ctrl pour plusieurs).
+- **Number all…** (inspecteur, sans sélection) numérote les projecteurs ; avec une sélection, seulement ceux-là. Des projecteurs cliqués un par un sont numérotés dans l'ordre des clics.
+- Le patch donne les adresses à la suite, dans l'ordre des Fixture ID, chaque projecteur prenant le nombre de canaux de son mode.
+- La liste de patch s'exporte en CSV (Export).
+
+## Moteurs et charges
+
+- **H** (ou l'onglet Hoist) accroche un moteur à chaîne là où tu cliques sur un truss. L'inspecteur règle sa charge maximale d'utilisation, sa place le long du truss, son propre poids et celui de sa chaîne (au mètre ou au total).
+- Chaque moteur pend d'un **point d'accroche**, 10 m au-dessus sauf réglage contraire (X, Y, hauteur, ou **Hang plumb**). Le point d'accroche reste en place quand le truss bouge : la chaîne penche alors.
+- Chaque structure sur moteurs est calculée comme un ensemble : ce que porte chaque moteur (en rouge au-delà de sa limite), la flexion, l'effort tranchant et la flèche comparés aux tables du fabricant, et ce que prend chaque point d'accroche, vers le bas et de côté.
+- Une structure pend là où les tractions latérales des chaînes s'équilibrent. Dessinée ailleurs (les chaînes penchant toutes du même côté), elle se balancerait : **Laisser pendre**, dans l'inspecteur de ses perches ou de ses moteurs, la garde à sa position d'équilibre, les points d'accroche restant en place.
+- On peut donner le poids d'une perche simple (au mètre ou au total : 2 kg pour 2,5 m font 0,8 kg/m).
+- **Trusses as they hang on their chains** (menu Plot) les dessine tels que calculés, leur flexion agrandie.
+- C'est une aide à vérifier par un rigger : les charges sont statiques, sans coefficient dynamique.
+
+## Aperçu et PDF
+
+- **Preview** montre les feuilles telles qu'elles s'impriment, en A3 ou A4. **In the PDF** coche les pages : le plan, à plat, la face, le côté, le rapport des projecteurs, les poids par position et le calcul de charges. **Pages** les montre toutes en petit : glisse une page pour la déplacer, clique pour l'ouvrir, **Échap** revient aux Pages.
+- **Pages 3D** : dans la vue 3D, **Add to the PDF** prend la vue telle qu'elle est comme une page ; **Sketch** (K) la dessine en croquis.
+- Sur une page de dessin, **Fixture IDs**, **Patch** et **Stage directions** affichent ou masquent ces étiquettes pour cette vue. Les étiquettes se glissent sur la feuille là où elles se lisent le mieux ; un clic droit règle leur taille.
+- **Zoom to an area** imprime une partie d'une vue à plus grande échelle ; **Free scale** remplit exactement le dessin.
+- **Le cartouche** porte le titre, le lieu, la date, l'échelle et la légende. Tire son bord latéral pour l'élargir (la légende passe sur plus de colonnes), son bord bas pour l'agrandir en hauteur, son coin pour tout agrandir ; un double-clic sur un bord lui rend sa taille habituelle. **Title block on the plan** le pose sur le dessin, là où tu le glisses.
+- **Contacts** : sans sélection, coche **Contacts dans le cartouche** dans l'inspecteur et ajoutes-en autant qu'il faut, chacun avec fonction, entreprise, nom, téléphone et mail.
+- **Export** fait le PDF complet, ou deux : **éclairage seul**, et **structure, charges et poids**.
+
+## Fichiers et échanges
+
+- Les plans s'enregistrent en fichiers `.lxcad`. **Recent** liste les dix derniers.
+- Le travail non enregistré est gardé : si LXCAD s'arrête sans enregistrer, le lancement suivant le propose (**Recover**, **Throw Away** ou **Later**).
+- Les scènes **MVR** s'ouvrent comme des plans et s'exportent pour les consoles et les visualiseurs : projecteurs avec patch, ID et positions, truss, calques et groupes (groupes de groupes compris).
+- Depuis un terminal : `lxcad convert plan.lxcad plan.pdf` (avec `--lighting` ou `--structure` pour une seule partie), `lxcad update-library`, `lxcad --version`.
+
+## Raccourcis
+
+**?** montre tous les raccourcis. Les plus utilisés :
+
+| Touches | Effet |
+|---|---|
+| Espace | Accrocher le type choisi sous le pointeur |
+| P · S · M · H | Perche ou truss · formes · mètre · moteur |
+| Ctrl+G · Ctrl+Maj+G | Grouper · retirer un niveau |
+| Alt+G · Alt+Maj+G | Entrer dans un groupe, suivant · remonter |
+| Alt+clic | Un élément hors de son groupe ; sur l'œil d'un calque, ce calque seul |
+| R | Tourner dans la vue sous le pointeur |
+| X · Y · Z | Aligner |
+| Maj+D | Répartir entre deux clics |
+| T | Même type |
+| 4 · F | Quatre vues · cadrer |
+| O · W | Simuler · pointer d'un clic |
+| Tab | Onglet suivant |
+| Échap | Retour à la sélection ; dans une page, retour aux Pages |
+| F1 | Ce guide |

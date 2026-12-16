@@ -151,7 +151,7 @@ ApplicationWindow {
     onClosing: (close) => { if (plan.dirty) { close.accepted = false; guarded("quit") } }
 
     Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "F1"; enabled: !guide.opened; onActivated: guide.open() }
     Shortcut { sequence: "Q"; enabled: !win.typing; onActivated: win.guarded("quit") }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.guarded("quit") }
     Shortcut { sequences: [StandardKey.New]; onActivated: win.guarded("new") }
@@ -507,7 +507,50 @@ ApplicationWindow {
                             MenuItem { text: qsTr("Patch list as CSV…"); onTriggered: backend.chooseExport("csv") }
                         }
                     }
-                    ToolTab { text: "?"; onClicked: help.open() }
+                    // The guide, its language, the shortcuts and the version.
+                    ToolTab {
+                        id: gearButton
+                        objectName: "gearButton"
+                        text: "⚙"
+                        font.pixelSize: 16
+                        onClicked: gearMenu.open()
+                        Menu {
+                            id: gearMenu
+                            objectName: "gearMenu"
+                            y: gearButton.height
+                            Material.roundedScale: theme.radius
+                            MenuItem { objectName: "gearGuide"; text: qsTr("User guide (F1)"); onTriggered: guide.open() }
+                            MenuItem { text: qsTr("Shortcuts (?)"); onTriggered: help.open() }
+                            MenuSeparator {}
+                            MenuItem {
+                                objectName: "gearGuideAuto"
+                                text: qsTr("Guide in the app's language")
+                                checkable: true
+                                checked: backend.guideLanguage === ""
+                                onTriggered: backend.guideLanguage = ""
+                            }
+                            MenuItem {
+                                objectName: "gearGuideEn"
+                                text: "Guide in English"
+                                checkable: true
+                                checked: backend.guideLanguage === "en"
+                                onTriggered: backend.guideLanguage = "en"
+                            }
+                            MenuItem {
+                                objectName: "gearGuideFr"
+                                text: "Guide en français"
+                                checkable: true
+                                checked: backend.guideLanguage === "fr"
+                                onTriggered: backend.guideLanguage = "fr"
+                            }
+                            MenuSeparator {}
+                            MenuItem {
+                                objectName: "gearVersion"
+                                text: qsTr("LXCAD version %1").arg(backend.version)
+                                enabled: false
+                            }
+                        }
+                    }
                 }
             }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: win.line }
@@ -2792,6 +2835,8 @@ ApplicationWindow {
         }
     }
 
+    GuideDialog { id: guide }
+
     Popup {
         id: help
         objectName: "help"
@@ -2869,6 +2914,7 @@ ApplicationWindow {
                     { keys: "Ctrl+P", action: qsTr("Export a PDF") },
                     { keys: "Ctrl+Shift+E", action: qsTr("Export the patch list") },
                     { keys: "?", action: qsTr("Show or hide the shortcuts") },
+                    { keys: "F1", action: qsTr("The user guide, in English or French (also under ⚙)") },
                     { keys: "Q", action: qsTr("Quit") }
                 ]
                 delegate: RowLayout {

@@ -1,0 +1,129 @@
+# LXCAD user guide
+
+LXCAD draws lighting plots: the rig seen from above, from the front and from the side, in 3D, with its patch, its structure and its loads, and prints them as a PDF. Fixture types come from GDTF files; scenes go to and from consoles as MVR.
+
+This guide walks through the app. The **?** key lists every shortcut.
+
+## The window
+
+- **The tabs at the top**: **Plot** (the plan you draw on, or one of its views), **3D**, **Preview** (the sheets as they print), **Patch** (the patch list), and the four views together (**4**). **Tab** goes from one to the next.
+- **On the left**, the fixture library, by maker. Pick a type, then press **Space** on the plan to hang one under the pointer, or drag it there.
+- **On the right**, the inspector: what is selected, with everything that can be changed about it. With nothing selected it shows the plan itself: its title, venue and contacts.
+- **Open, Recent, Save, Save as…, Export** are at the top right. The gear (⚙) opens this guide, its language and the version.
+- Every change can be undone with **Ctrl+Z** and redone with **Ctrl+Shift+Z**.
+
+## The fixture library
+
+- Fixture types are GDTF files. Add them from a file, or from **GDTF Share** with your account: its window searches the share and fetches the files.
+- The same window lists the newer revisions of the types you have and fetches them; plans that used the old ones move onto the new.
+- Conventional fixtures come with LXCAD as Generic types: PAR 64, profiles, PCs and blinders.
+- An MVR scene opened adds its fixture types to the library.
+- A right click on a type places it, or deletes it from the library (not while the open plan uses it).
+- A type with no 3D model of its own gets a plain body of its size, and the library says "no 3D shape".
+
+## Drawing the rig
+
+- **P** draws a pipe: a click at each end. With a truss series picked in the panel below the plan, each click lays a section instead, snapping onto the ends of the last one; the panel also has the series' corners. **R** turns a free section, **Esc** stops.
+- A pipe becomes a truss when you pick its series in the inspector. The inspector then says which lengths to bring, what they weigh and which coupling kits the joints take.
+- **Stands** (Draw, Stand): a tube on a round base, put down with one click. A fixture put on it stands on its top.
+- **S** draws shapes: rectangles, ellipses, lines, arrows, boxes (risers and set pieces, with a height) and drapes. A box ticked **Stage** is a deck: what is put down over it stands on it.
+- **M** lays a measuring tape.
+- **Shift+M** turns the magnet on or off: with it, what you draw or move holds onto what is near.
+- A box's **Make its middle the 0** moves the whole plan so the middle of the stage is X 0, Y 0.
+
+## Placing fixtures
+
+- Pick a type in the library, then **Space** hangs it under the pointer: on the pipe or truss chord there, or standing on the floor away from them.
+- With **Alt** (or **AltGr**) a fixture goes on the chord under the pointer, a square truss's top one.
+- A fixture dragged moves along its pipe, onto another, or onto the floor. In 3D it is dragged too; **Shift** moves it up and down.
+- The inspector sets its mode, name, Fixture ID, unit, universe and address, its color, gel and purpose, its exact position and how it is turned.
+- **Copy, cut and paste** (Ctrl+C, Ctrl+X, Ctrl+V) take pipes with the fixtures on them. Copies land under the pointer, unnumbered and unpatched.
+
+## Selecting and groups
+
+- A click selects; **Shift** or **Ctrl** adds to the selection or takes out of it. A band dragged over the plan selects all it covers.
+- **T** selects every fixture of the same type as those selected.
+- **Ctrl+G** groups the selection; a click on any part then takes the whole group. Groups go in groups: Ctrl+G on groups puts them, each whole, in a new one.
+- **Ctrl+Shift+G** takes off one level of grouping.
+- **Alt+click** picks one thing out of its group.
+- **Alt+G** (or AltGr+G) steps through a group of groups: into it, then on to each group and fixture in it; **Alt+Shift+G** goes back up. The inspector shows where you are ("Group 1 › spot truss"), each level a click away, and what is in it.
+- A group can be named in the inspector (**Group name**). Its name shows in the patch list, the report and MVR.
+- Fixtures picked by a group or a band come in the order of their Fixture IDs.
+
+## Layers and colors
+
+- **Layers** (the panel by the plan) sort fixtures, pipes and shapes. New things go in the current layer.
+- A hidden layer is left off the plan, the 3D view and the PDF, so each layer can be printed on its own. **Alt+click** on a layer's eye shows it alone; again shows them all.
+- A fixture, pipe, shape or layer can have a **color**: on the plan and the PDF a fixture is outlined in it and filled with a paler tint; in 3D its body and beam take it.
+
+## Moving, turning and lining up
+
+- Selected things are dragged, or moved with the arrow keys.
+- **R** turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle.
+- **X**, **Y** and **Z** line the selection up across, up and down stage, or in height.
+- **Shift+D** spreads the selected fixtures evenly between two clicks, on the plan or in the front or side view.
+- The inspector puts anything at an exact X (across), Y (upstage) and Z (height). Its number fields turn with the arrows or the wheel, ten at a time with Shift.
+- Trusses can slope, roll on their length or stand up as towers; their fixtures follow, unless set to keep their aim.
+
+## Views and 3D
+
+- **4** shows the plan, the front (from the audience), the side (from stage left) and 3D together. In the front and side views a drag moves across and up: a pipe changes trim and takes its fixtures.
+- **F** fits every view to what is drawn.
+- In **3D**, **C** goes through the viewpoints: from above, from the front, from the side, three quarters.
+- A plan with tilted structures shows them **as they hang** or **laid flat** (Shift+F), as they are put together on the ground.
+- **Simulate** (O) lights the rig from its GDTF files: the programmer beside it sets intensity, pan, tilt, color, gobo, zoom and strobe for the selected fixtures; **W** aims moving heads at a click. Snapshots keep its state in the plan. Nothing goes out on the network.
+
+## Patch and numbering
+
+- The **Patch** tab lists every fixture by universe and address, with its layer and group. A row clicked selects the fixture (Shift or Ctrl for several).
+- **Number all…** (inspector, nothing selected) numbers the fixtures; with some selected, only those. Fixtures clicked one by one are numbered in the order they were clicked.
+- Patching gives addresses one after the other, in Fixture ID order, each fixture taking its mode's footprint.
+- The patch list exports as CSV (Export).
+
+## Hoists and loads
+
+- **H** (or the Hoist tab) hangs a chain hoist where you click on a truss. The inspector sets its working load limit, its place along the truss, its own weight and its chain's (a metre or in all).
+- Each hoist hangs from an **anchor**, 10 m above it unless set (X, Y, height, or **Hang plumb**). The anchor stays put when the truss moves, so its chain leans.
+- Each structure on hoists is worked out as a frame: what each hoist holds (red past its limit), the bending, shear and sag against the maker's tables, and what each anchor takes, down and sideways.
+- A structure hangs where the chains' sideways pulls balance. Drawn elsewhere (both chains leaning the same way), it would swing: **Let it hang**, in the inspector of its pipes or hoists, keeps it where it hangs still, its anchors staying.
+- A plain pipe's weight can be given (a metre or in all: 2 kg for 2.5 m is 0.8 kg/m).
+- **Trusses as they hang on their chains** (Plot menu) draws them as worked out, their bending made larger.
+- This is a guide to be checked by a rigger: loads are static, with no dynamic factor.
+
+## Preview and PDF
+
+- **Preview** shows the sheets as they print, on A3 or A4. **In the PDF** ticks the pages: the plan, laid flat, front, side, the fixture report, weights by position and the load calculation. **Pages** shows them all small: drag one to reorder it, click one to open it, **Esc** goes back to Pages.
+- **3D pages**: in the 3D view, **Add to the PDF** takes the view as shown as a page; **Sketch** (K) draws it as a sketch.
+- On a drawing page, **Fixture IDs**, **Patch** and **Stage directions** show or hide those labels for that view. Labels are dragged on the sheet where they read best; a right click sets their size.
+- **Zoom to an area** prints part of a view at a larger scale; **Free scale** fills the drawing exactly.
+- **The title block** has the title, venue, date, scale and legend. Drag its side to make it wider (the legend takes more columns), its bottom to make it taller, its corner to scale all of it; double click an edge for its usual size. **Title block on the plan** puts it over the drawing, where you drag it.
+- **Contacts**: with nothing selected, tick **Contacts in the title block** in the inspector and add as many as you need, each with role, company, name, phone and email.
+- **Export** makes the whole PDF, or two: **lighting only**, and **structure, loads and weights**.
+
+## Files and exchange
+
+- Plans are saved as `.lxcad` files. **Recent** lists the last ten.
+- Unsaved work is kept: if LXCAD stops without saving, the next start offers it back (**Recover**, **Throw Away** or **Later**).
+- **MVR** scenes open as plans and export for consoles and visualisers: fixtures with patch, IDs and positions, trusses, layers and groups (groups of groups included).
+- From a terminal: `lxcad convert plan.lxcad plan.pdf` (with `--lighting` or `--structure` for one part), `lxcad update-library`, `lxcad --version`.
+
+## Shortcuts
+
+**?** shows every shortcut. The most used:
+
+| Keys | Does |
+|---|---|
+| Space | Hang the chosen fixture type under the pointer |
+| P · S · M · H | Pipe or truss · shapes · tape · hoist |
+| Ctrl+G · Ctrl+Shift+G | Group · take off a level |
+| Alt+G · Alt+Shift+G | Into a group, on · back up |
+| Alt+click | One thing out of its group; on a layer's eye, that layer alone |
+| R | Turn in the view under the pointer |
+| X · Y · Z | Line up |
+| Shift+D | Spread between two clicks |
+| T | Same type |
+| 4 · F | Four views · fit |
+| O · W | Simulate · aim with a click |
+| Tab | Next tab |
+| Esc | Back to selecting; in a page, back to Pages |
+| F1 | This guide |

@@ -871,5 +871,10 @@
   "Contacts": "Contacts",
   "Let it hang (now %1 mm off)": "Let it hang (now %1 mm off)",
   "Let it hang": "Let it hang",
-  "Keeps the structure where it hangs still on its chains, their anchors staying where they are.": "Keeps the structure where it hangs still on its chains, their anchors staying where they are."
+  "Keeps the structure where it hangs still on its chains, their anchors staying where they are.": "Keeps the structure where it hangs still on its chains, their anchors staying where they are.",
+  "User guide (F1)": "User guide (F1)",
+  "Shortcuts (?)": "Shortcuts (?)",
+  "Guide in the app's language": "Guide in the app's language",
+  "LXCAD version %1": "LXCAD version %1",
+  "The user guide, in English or French (also under ⚙)": "The user guide, in English or French (also under ⚙)"
 }

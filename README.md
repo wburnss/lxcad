@@ -50,6 +50,10 @@ Robert Juliat's and are not shipped with LXCAD. It needs `assimp` for the
 
 Powered by GDTF.
 
+## User guide
+
+The gear (⚙) at the top right, or F1, opens the user guide inside the app, in English or French (src/guide/en.md and fr.md): its sections on the left, a search over them, the language picked kept between runs (or the app's own). The same menu has the shortcuts and the version.
+
 ## Shortcuts
 
 | Key | Action |
