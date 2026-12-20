@@ -14,6 +14,41 @@ ApplicationWindow {
     title: (plan.dirty ? "• " : "") + plan.displayName + " — LXCAD"
     color: theme.background
 
+    // The sketch's detail, seen as it will go in the PDF: from outlines only
+    // (Simple) to every crease (Detailed). Shared by the 3D views.
+    component SketchDetail: RowLayout {
+        property color textColor: win.overMuted
+        property real sliderWidth: 140
+        // The room the two words take beside the slider.
+        readonly property real labelsWidth: simpleWord.implicitWidth + detailedWord.implicitWidth + 2 * spacing
+        spacing: 4
+        Label {
+            id: simpleWord
+            text: qsTr("Simple")
+            font.pixelSize: 12
+            color: parent.textColor
+        }
+        Slider {
+            Layout.preferredWidth: parent.sliderWidth
+            from: 0.5
+            to: 4
+            stepSize: 0.1
+            snapMode: Slider.SnapAlways
+            value: win.sketchStrength
+            focusPolicy: Qt.NoFocus
+            onMoved: win.sketchStrength = Math.round(value * 10) / 10
+            ToolTip.visible: hovered || pressed
+            ToolTip.text: qsTr("Detail %1").arg(win.sketchStrength.toLocaleString(Qt.locale(), "f", 1))
+            ToolTip.delay: 300
+        }
+        Label {
+            id: detailedWord
+            text: qsTr("Detailed")
+            font.pixelSize: 12
+            color: parent.textColor
+        }
+    }
+
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
     Material.background: theme.background
@@ -1463,6 +1498,17 @@ ApplicationWindow {
                                 }
                             }
                             HoverHandler { onHoveredChanged: if (hovered) win.activeView = "3d" }
+                            SketchDetail {
+                                id: quadSketchDetail
+                                objectName: "quadSketchStrength"
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 4
+                                visible: quadStage.item !== null && quadStage.item.sketch
+                                textColor: win.paperView ? win.viewMuted : win.overMuted
+                                // Narrower in a small pane, the labels kept whole.
+                                sliderWidth: Math.max(40, Math.min(140, parent.width - 8 - labelsWidth))
+                            }
                             Label {
                                 anchors.left: parent.left
                                 anchors.top: parent.top
@@ -1654,35 +1700,11 @@ ApplicationWindow {
                             }
                             // The sketch's detail, seen as it will go in the PDF: from
                             // outlines only to every crease.
-                            RowLayout {
+                            SketchDetail {
+                                objectName: "sketchStrength"
                                 anchors.right: parent.right
                                 visible: win.sketch3d
-                                spacing: 4
-                                Label {
-                                    text: qsTr("Simple")
-                                    font.pixelSize: 12
-                                    color: win.overMuted
-                                }
-                                Slider {
-                                    id: strengthSlider
-                                    objectName: "sketchStrength"
-                                    Layout.preferredWidth: 140
-                                    from: 0.5
-                                    to: 4
-                                    stepSize: 0.1
-                                    snapMode: Slider.SnapAlways
-                                    value: win.sketchStrength
-                                    focusPolicy: Qt.NoFocus
-                                    onMoved: win.sketchStrength = Math.round(value * 10) / 10
-                                    ToolTip.visible: hovered || pressed
-                                    ToolTip.text: qsTr("Detail %1").arg(win.sketchStrength.toLocaleString(Qt.locale(), "f", 1))
-                                    ToolTip.delay: 300
-                                }
-                                Label {
-                                    text: qsTr("Detailed")
-                                    font.pixelSize: 12
-                                    color: win.overMuted
-                                }
+                                textColor: win.overMuted
                             }
                         }
 
