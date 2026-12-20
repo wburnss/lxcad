@@ -5,6 +5,8 @@
 #endif
 
 #include <QJsonObject>
+#include <QDateTime>
+#include <QJsonArray>
 
 #include <QJsonDocument>
 
@@ -13,10 +15,12 @@
 #include <QEventLoopLocker>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutexLocker>
 #include <QPointer>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThread>
 #include <QThreadPool>
 #include <QCryptographicHash>
 #include <QQuaternion>
@@ -97,13 +101,15 @@ void Library::addMissing(const QString &from) {
 }
 
 void Library::loadReplaced() {
-    m_replaced.clear();
+    QHash<QString, QString> replaced;
     QFile file(QDir(m_folder).filePath(QStringLiteral("replaced.json")));
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    const QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
-    for (auto it = o.begin(); it != o.end(); ++it)
-        m_replaced.insert(it.key(), it.value().toString());
+    if (file.open(QIODevice::ReadOnly)) {
+        const QJsonObject o = QJsonDocument::fromJson(file.readAll()).object();
+        for (auto it = o.begin(); it != o.end(); ++it)
+            replaced.insert(it.key(), it.value().toString());
+    }
+    QMutexLocker lock(&m_typesLock);
+    m_replaced = std::move(replaced);
 }
 
 QString Library::current(const QString &fileName) const {
@@ -128,7 +134,10 @@ bool Library::remove(const QString &fileName) {
         return false;
     }
     beginRemoveRows(QModelIndex(), row, row);
-    m_types.removeAt(row);
+    {
+        QMutexLocker lock(&m_typesLock);
+        m_types.removeAt(row);
+    }
     endRemoveRows();
     m_scenes.clear();
     emit countChanged();
@@ -155,14 +164,20 @@ bool Library::retire(const QString &oldName, const QString &newName, QString *er
         return false;
     }
     beginRemoveRows(QModelIndex(), row, row);
-    m_types.removeAt(row);
+    {
+        QMutexLocker lock(&m_typesLock);
+        m_types.removeAt(row);
+    }
     endRemoveRows();
     m_scenes.clear();
-    m_replaced.insert(oldName, newName);
-    // Whatever pointed at the old one points at the new one.
-    for (auto it = m_replaced.begin(); it != m_replaced.end(); ++it)
-        if (it.value() == oldName)
-            it.value() = newName;
+    {
+        QMutexLocker lock(&m_typesLock);
+        m_replaced.insert(oldName, newName);
+        // Whatever pointed at the old one points at the new one.
+        for (auto it = m_replaced.begin(); it != m_replaced.end(); ++it)
+            if (it.value() == oldName)
+                it.value() = newName;
+    }
     QJsonObject o;
     for (auto it = m_replaced.cbegin(); it != m_replaced.cend(); ++it)
         o.insert(it.key(), it.value());
@@ -358,7 +373,10 @@ void Library::insert(const GdtfType &type) {
     m_scenes.clear();
     for (int i = 0; i < m_types.size(); ++i) {
         if (m_types[i].fileName == type.fileName) {
-            m_types[i] = type;
+            {
+                QMutexLocker lock(&m_typesLock);
+                m_types[i] = type;
+            }
             emit dataChanged(index(i), index(i));
             emit typeAdded(type.fileName);
             return;
@@ -369,7 +387,10 @@ void Library::insert(const GdtfType &type) {
     });
     const int row = int(pos - m_types.begin());
     beginInsertRows({}, row, row);
-    m_types.insert(row, type);
+    {
+        QMutexLocker lock(&m_typesLock);
+        m_types.insert(row, type);
+    }
     endInsertRows();
     emit countChanged();
     emit typeAdded(type.fileName);
@@ -403,37 +424,23 @@ void Library::loadAsync(const QStringList &paths) {
     QPointer<Library> self(this);
     const int generation = m_generation;
     // Parsing a few hundred files takes a moment; the window stays responsive
-    // and the app waits for the work before quitting.
-    QThreadPool::globalInstance()->start([self, paths, generation, light = m_light, locker = std::make_shared<QEventLoopLocker>()] {
+    // and the app waits for the work before quitting, unless it is a catalogue
+    // looked at: that is left where it is (and picked up next time).
+    // A catalogue on a pool of its own, half the cores: each file's description
+    // is held whole while read, and the library's own types come first.
+    static QThreadPool *catalogues = [] {
+        auto *pool = new QThreadPool(qApp);
+        pool->setMaxThreadCount(std::max(2, QThread::idealThreadCount() / 2));
+        return pool;
+    }();
+    (m_light ? catalogues : QThreadPool::globalInstance())->start([self, paths, generation, light = m_light, cancel = m_cancel, locker = m_light ? nullptr : std::make_shared<QEventLoopLocker>()] {
         QList<GdtfType> types;
         QStringList errors;
         for (const QString &path : paths) {
+            if (cancel->load())
+                break;
             QString error;
-            GdtfType t = Gdtf::load(path, &error);
-            if (t.isValid() && light) {
-                // What the list shows, no more.
-                GdtfType kept;
-                kept.fileName = t.fileName;
-                kept.path = t.path;
-                kept.manufacturer = t.manufacturer;
-                kept.name = t.name;
-                kept.shortName = t.shortName;
-                kept.longName = t.longName;
-                kept.description = t.description;
-                kept.fixtureTypeId = t.fixtureTypeId;
-                for (const GdtfMode &m : std::as_const(t.modes))
-                    kept.modes.append(GdtfMode{m.name, m.footprint, {}});
-                kept.moving = t.moving;
-                kept.weight = t.weight;
-                kept.power = t.power;
-                kept.beamAngle = t.beamAngle;
-                kept.beamType = t.beamType;
-                kept.sizeGuessed = t.sizeGuessed;
-                kept.connectors = t.connectors;
-                kept.thumbnailName = t.thumbnailName;
-                kept.thumbnailFormat = t.thumbnailFormat;
-                t = std::move(kept);
-            }
+            GdtfType t = light ? Gdtf::loadLight(path, &error) : Gdtf::load(path, &error);
             if (t.isValid())
                 types.append(std::move(t));
             else
@@ -444,16 +451,22 @@ void Library::loadAsync(const QStringList &paths) {
                 return;
             // Read from a folder the library has since left.
             const bool stale = generation != self->m_generation;
-            for (const GdtfType &t : types)
-                if (!stale)
-                    self->insert(t);
-            if (!errors.isEmpty() && !stale)
-                self->setError(tr("Could not read %1").arg(errors.join(QStringLiteral("; "))));
+            if (!stale)
+                self->insertAll(types);
+            if (!errors.isEmpty() && !stale) {
+                // A catalogue can hold many broken files: a few named, the rest counted.
+                QStringList shown = errors.mid(0, 3);
+                if (errors.size() > 3)
+                    shown.append(tr("%n more", "", int(errors.size() - 3)));
+                self->setError(tr("Could not read %1").arg(shown.join(QStringLiteral("; "))));
+            }
             if (--self->m_pending == 0) {
 #ifdef __GLIBC__
                 // Reading big files side by side leaves the heap swollen: give it back.
                 malloc_trim(0);
 #endif
+                if (self->m_light && !stale)
+                    self->writeCache();
                 emit self->loadingChanged();
             }
         });
@@ -481,8 +494,13 @@ int Library::setFolder(const QString &folder, QString *error) {
             QFile::copy(replaced, QDir(target).filePath(QStringLiteral("replaced.json")));
     }
     ++m_generation;
+    m_cancel->store(true);
+    m_cancel = std::make_shared<std::atomic_bool>(false);
     beginResetModel();
-    m_types.clear();
+    {
+        QMutexLocker lock(&m_typesLock);
+        m_types.clear();
+    }
     m_scenes.clear();
     m_folder = target;
     loadReplaced();
@@ -495,9 +513,150 @@ int Library::setFolder(const QString &folder, QString *error) {
 void Library::reload() {
     QStringList paths;
     const QFileInfoList files = QDir(m_folder).entryInfoList({QStringLiteral("*.gdtf"), QStringLiteral("*.GDTF")}, QDir::Files);
-    for (const QFileInfo &f : files)
-        paths.append(f.absoluteFilePath());
+    if (!m_light) {
+        for (const QFileInfo &f : files)
+            paths.append(f.absoluteFilePath());
+        loadAsync(paths);
+        return;
+    }
+    // A light library (a whole catalogue) remembers what it read: only the
+    // files new or changed since are read again.
+    const QHash<QString, CachedType> cache = readCache();
+    QList<GdtfType> known;
+    for (const QFileInfo &f : files) {
+        const auto it = cache.constFind(f.fileName());
+        if (it != cache.constEnd() && it->size == f.size() && it->modified == f.lastModified().toMSecsSinceEpoch()) {
+            GdtfType t = it->type;
+            t.path = f.absoluteFilePath();
+            known.append(std::move(t));
+        } else {
+            paths.append(f.absoluteFilePath());
+        }
+    }
+    insertAll(known);
+    if (paths.isEmpty()) {
+        // Nothing to read, but files may have gone: the cache follows the folder.
+        if (cache.size() != known.size())
+            writeCache();
+        return;
+    }
     loadAsync(paths);
+}
+
+QString Library::cachePath() const {
+    const QByteArray key = QCryptographicHash::hash(QDir(m_folder).absolutePath().toUtf8(), QCryptographicHash::Sha1).toHex().left(16);
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/catalogues/") + QString::fromLatin1(key)
+           + QStringLiteral(".json");
+}
+
+QHash<QString, Library::CachedType> Library::readCache() const {
+    QHash<QString, CachedType> out;
+    QFile file(cachePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return out;
+    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    if (root.value(QStringLiteral("version")).toInt() != kCacheVersion)
+        return out;
+    const QJsonArray list = root.value(QStringLiteral("types")).toArray();
+    out.reserve(list.size());
+    for (const QJsonValue &v : list) {
+        const QJsonObject o = v.toObject();
+        CachedType c;
+        c.size = qint64(o.value(QStringLiteral("size")).toDouble());
+        c.modified = qint64(o.value(QStringLiteral("modified")).toDouble());
+        GdtfType &t = c.type;
+        t.fileName = o.value(QStringLiteral("fileName")).toString();
+        t.manufacturer = o.value(QStringLiteral("manufacturer")).toString();
+        t.name = o.value(QStringLiteral("name")).toString();
+        t.shortName = o.value(QStringLiteral("shortName")).toString();
+        t.longName = o.value(QStringLiteral("longName")).toString();
+        t.description = o.value(QStringLiteral("description")).toString();
+        t.fixtureTypeId = o.value(QStringLiteral("fixtureTypeId")).toString();
+        for (const QJsonValue &m : o.value(QStringLiteral("modes")).toArray()) {
+            const QJsonArray pair = m.toArray();
+            t.modes.append(GdtfMode{pair.at(0).toString(), pair.at(1).toInt(), {}});
+        }
+        t.moving = o.value(QStringLiteral("moving")).toBool();
+        t.weight = o.value(QStringLiteral("weight")).toDouble();
+        t.power = o.value(QStringLiteral("power")).toDouble();
+        t.beamAngle = o.value(QStringLiteral("beamAngle")).toDouble();
+        t.beamType = o.value(QStringLiteral("beamType")).toString();
+        t.sizeGuessed = o.value(QStringLiteral("sizeGuessed")).toBool();
+        for (const QJsonValue &c2 : o.value(QStringLiteral("connectors")).toArray())
+            t.connectors.append(c2.toString());
+        t.thumbnailName = o.value(QStringLiteral("thumbnailName")).toString();
+        t.thumbnailFormat = o.value(QStringLiteral("thumbnailFormat")).toString();
+        if (t.isValid())
+            out.insert(t.fileName, c);
+    }
+    return out;
+}
+
+void Library::writeCache() const {
+    QJsonArray list;
+    for (const GdtfType &t : m_types) {
+        const QFileInfo f(t.path);
+        if (!f.exists())
+            continue;
+        QJsonArray modes;
+        for (const GdtfMode &m : t.modes)
+            modes.append(QJsonArray{m.name, m.footprint});
+        list.append(QJsonObject{
+            {QStringLiteral("fileName"), t.fileName},
+            {QStringLiteral("size"), double(f.size())},
+            {QStringLiteral("modified"), double(f.lastModified().toMSecsSinceEpoch())},
+            {QStringLiteral("manufacturer"), t.manufacturer},
+            {QStringLiteral("name"), t.name},
+            {QStringLiteral("shortName"), t.shortName},
+            {QStringLiteral("longName"), t.longName},
+            {QStringLiteral("description"), t.description},
+            {QStringLiteral("fixtureTypeId"), t.fixtureTypeId},
+            {QStringLiteral("modes"), modes},
+            {QStringLiteral("moving"), t.moving},
+            {QStringLiteral("weight"), t.weight},
+            {QStringLiteral("power"), t.power},
+            {QStringLiteral("beamAngle"), t.beamAngle},
+            {QStringLiteral("beamType"), t.beamType},
+            {QStringLiteral("sizeGuessed"), t.sizeGuessed},
+            {QStringLiteral("connectors"), QJsonArray::fromStringList(t.connectors)},
+            {QStringLiteral("thumbnailName"), t.thumbnailName},
+            {QStringLiteral("thumbnailFormat"), t.thumbnailFormat},
+        });
+    }
+    const QString path = cachePath();
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), kCacheVersion}, {QStringLiteral("types"), list}})
+                       .toJson(QJsonDocument::Compact));
+        file.commit();
+    }
+}
+
+void Library::insertAll(const QList<GdtfType> &types) {
+    if (types.isEmpty())
+        return;
+    // Into an empty list (a catalogue opened): all at once, sorted, so the
+    // list and its filter take them in one go rather than row by row.
+    if (m_types.isEmpty()) {
+        QList<GdtfType> sorted = types;
+        std::stable_sort(sorted.begin(), sorted.end(), [](const GdtfType &a, const GdtfType &b) {
+            return a.label().compare(b.label(), Qt::CaseInsensitive) < 0;
+        });
+        beginResetModel();
+        {
+            QMutexLocker lock(&m_typesLock);
+            m_types = std::move(sorted);
+        }
+        m_scenes.clear();
+        endResetModel();
+        emit countChanged();
+        for (const GdtfType &t : std::as_const(m_types))
+            emit typeAdded(t.fileName);
+        return;
+    }
+    for (const GdtfType &t : types)
+        insert(t);
 }
 
 int Library::importFiles(const QList<QUrl> &urls) {
@@ -611,19 +770,31 @@ QVariantMap Library::info(const QString &fileName) const {
 }
 
 QByteArray Library::thumbnail(const QString &fileName, QString *format) const {
-    const GdtfType *t = type(fileName);
-    if (!t)
-        return {};
-    if (format)
-        *format = t->thumbnailFormat;
+    // Asked for from the pictures' own thread, while the list may be changing.
+    QString path, entry;
+    {
+        QMutexLocker lock(&m_typesLock);
+        const GdtfType *t = type(fileName);
+        if (!t)
+            return {};
+        if (format)
+            *format = t->thumbnailFormat;
+        if (!t->thumbnail.isEmpty() || t->thumbnailFormat.isEmpty())
+            return t->thumbnail;
+        path = t->path;
+        entry = t->thumbnailName + QLatin1Char('.') + t->thumbnailFormat;
+    }
     // A light type's is read from its file.
-    if (t->thumbnail.isEmpty() && !t->thumbnailFormat.isEmpty())
-        return Zip::read(t->path, t->thumbnailName + QLatin1Char('.') + t->thumbnailFormat);
-    return t->thumbnail;
+    return Zip::read(path, entry);
 }
 
 LibraryFilter::LibraryFilter(Library *library, QObject *parent) : QSortFilterProxyModel(parent) {
     setSourceModel(library);
+    // Before the change reaches the filter, so it works out the folded rows anew.
+    connect(library, &QAbstractItemModel::rowsAboutToBeInserted, this, &LibraryFilter::sourceChanging);
+    connect(library, &QAbstractItemModel::rowsAboutToBeRemoved, this, &LibraryFilter::sourceChanging);
+    connect(library, &QAbstractItemModel::modelAboutToBeReset, this, &LibraryFilter::sourceChanging);
+    connect(library, &QAbstractItemModel::dataChanged, this, &LibraryFilter::sourceChanging);
     setDynamicSortFilter(true);
     sort(0);
 }
@@ -658,11 +829,63 @@ void LibraryFilter::setHideShapeless(bool hide) {
         return;
     beginFilterChange();
     m_hideShapeless = hide;
+    m_firstDirty = true;
     endFilterChange(QSortFilterProxyModel::Direction::Rows);
     emit hideShapelessChanged();
 }
 
+void LibraryFilter::sourceChanging() {
+    m_firstDirty = true;
+    // A row the change put ahead of a brand's kept one: the brand is looked at again once settled.
+    if (m_refilterQueued)
+        return;
+    m_refilterQueued = true;
+    QMetaObject::invokeMethod(this, [this] {
+        m_refilterQueued = false;
+        if (!m_query.trimmed().isEmpty())
+            return;
+        beginFilterChange();
+        m_firstDirty = true;
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+    }, Qt::QueuedConnection);
+}
+
+void LibraryFilter::setOpenBrands(const QStringList &brands) {
+    if (brands == m_openBrands)
+        return;
+    beginFilterChange();
+    m_openBrands = brands;
+    m_open = QSet<QString>(brands.begin(), brands.end());
+    endFilterChange(QSortFilterProxyModel::Direction::Rows);
+    emit openBrandsChanged();
+}
+
 bool LibraryFilter::filterAcceptsRow(int row, const QModelIndex &parent) const {
+    if (!shown(row, parent))
+        return false;
+    if (!m_query.trimmed().isEmpty())
+        return true;
+    const QModelIndex index = sourceModel()->index(row, 0, parent);
+    const QString brand = index.data(Library::BrandRole).toString();
+    if (m_open.contains(brand))
+        return true;
+    if (m_firstDirty) {
+        m_firstOfBrand.clear();
+        const int rows = sourceModel()->rowCount(parent);
+        for (int r = 0; r < rows; ++r) {
+            if (!shown(r, parent))
+                continue;
+            const QModelIndex i = sourceModel()->index(r, 0, parent);
+            const QString b = i.data(Library::BrandRole).toString();
+            if (!m_firstOfBrand.contains(b))
+                m_firstOfBrand.insert(b, i.data(Library::FileNameRole).toString());
+        }
+        m_firstDirty = false;
+    }
+    return m_firstOfBrand.value(brand) == index.data(Library::FileNameRole).toString();
+}
+
+bool LibraryFilter::shown(int row, const QModelIndex &parent) const {
     if (m_hideShapeless && sourceModel()->index(row, 0, parent).data(Library::ShapelessRole).toBool())
         return false;
     if (m_query.trimmed().isEmpty())
@@ -673,4 +896,11 @@ bool LibraryFilter::filterAcceptsRow(int row, const QModelIndex &parent) const {
         if (!haystack.contains(word, Qt::CaseInsensitive))
             return false;
     return true;
+}
+
+Library::~Library() {
+    m_cancel->store(true);
+    // A catalogue left before it was all read: what was, is kept for next time.
+    if (m_light && m_pending > 0)
+        writeCache();
 }

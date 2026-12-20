@@ -1,12 +1,18 @@
 #pragma once
 
+#include <QSet>
+
 #include <QAbstractListModel>
 #include <QHash>
+#include <QMutex>
 #include <QSortFilterProxyModel>
 #include <QStringList>
 #include <QUrl>
 
 #include "gdtf.h"
+
+#include <atomic>
+#include <memory>
 
 // The fixture types the user can place: every .gdtf in the library folder,
 // read on a worker thread. MVR files and GDTF Share downloads add theirs here.
@@ -45,6 +51,7 @@ public:
     // there is one, so the library can travel with it; else the user's data
     // folder (~/.local/share/lxcad/library).
     explicit Library(const QString &folder = QString(), QObject *parent = nullptr);
+    ~Library() override;
     static QString defaultFolder();
     // Where LXCAD keeps it when the user has chosen nothing.
     static QString standardFolder();
@@ -121,6 +128,18 @@ signals:
 
 private:
     void insert(const GdtfType &type);
+    void insertAll(const QList<GdtfType> &types);
+    // A light library's types as last read, with their files' size and date,
+    // in the cache folder: a catalogue opens without reading its files again.
+    struct CachedType {
+        GdtfType type;
+        qint64 size = 0;
+        qint64 modified = 0;
+    };
+    static constexpr int kCacheVersion = 1;
+    QString cachePath() const;
+    QHash<QString, CachedType> readCache() const;
+    void writeCache() const;
     void loadReplaced();
     QHash<QString, QString> m_replaced; // retired file -> its replacement
     void loadAsync(const QStringList &paths);
@@ -128,11 +147,16 @@ private:
 
     QString m_folder;
     QList<GdtfType> m_types; // kept sorted by label
+    // Held while m_types changes, and by thumbnail(), which runs off the main thread.
+    mutable QMutex m_typesLock;
     QHash<QString, QVariantMap> m_scenes;
     QString m_modelCache;
     bool m_light = false;
     int m_pending = 0;
     int m_generation = 0; // bumped on a folder change: loads still running for the old one are dropped
+    // Set when those loads are no longer wanted (another folder, the library
+    // gone, the app quitting): they stop at the next file.
+    std::shared_ptr<std::atomic_bool> m_cancel = std::make_shared<std::atomic_bool>(false);
     QString m_lastError;
 };
 
@@ -142,8 +166,14 @@ class LibraryFilter : public QSortFilterProxyModel {
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
     // Leaves out the types whose file has no 3D shape.
     Q_PROPERTY(bool hideShapeless READ hideShapeless WRITE setHideShapeless NOTIFY hideShapelessChanged)
+    // While nothing is searched, a brand not opened here is folded: one row of
+    // it is kept, for its heading, so a whole catalogue lists as its makers
+    // (a list of rows drawn 0 high would make every row, picture and all).
+    Q_PROPERTY(QStringList openBrands READ openBrands WRITE setOpenBrands NOTIFY openBrandsChanged)
 
 public:
+    QStringList openBrands() const { return m_openBrands; }
+    void setOpenBrands(const QStringList &brands);
     bool hideShapeless() const { return m_hideShapeless; }
     void setHideShapeless(bool hide);
     explicit LibraryFilter(Library *library, QObject *parent = nullptr);
@@ -154,6 +184,7 @@ public:
 signals:
     void queryChanged();
     void hideShapelessChanged();
+    void openBrandsChanged();
 
 protected:
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
@@ -161,6 +192,15 @@ protected:
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;
 
 private:
+    bool shown(int row, const QModelIndex &parent) const;
+    void sourceChanging();
     QString m_query;
     bool m_hideShapeless = false;
+    QStringList m_openBrands;
+    QSet<QString> m_open;
+    // Each folded brand's row kept (by file name), worked out again after the
+    // library changes.
+    mutable QHash<QString, QString> m_firstOfBrand;
+    mutable bool m_firstDirty = true;
+    bool m_refilterQueued = false;
 };

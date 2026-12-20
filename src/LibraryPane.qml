@@ -45,6 +45,10 @@ Rectangle {
     Binding { target: backend.externalFilter; property: "query"; value: search.text; when: backend.externalFilter !== null }
     Binding { target: backend.externalFilter; property: "hideShapeless"; value: uiSettings.hideShapeless; when: backend.externalFilter !== null }
     Binding { target: backend.libraryFilter; property: "hideShapeless"; value: uiSettings.hideShapeless }
+    // The filters keep one row of a folded brand, for its heading.
+    readonly property var openBrands: Object.keys(folded).filter(b => folded[b] === false)
+    Binding { target: backend.libraryFilter; property: "openBrands"; value: pane.openBrands }
+    Binding { target: backend.externalFilter; property: "openBrands"; value: pane.openBrands; when: backend.externalFilter !== null }
 
     // A fixture type's own menu, from a right click on it in the list.
     Menu {
@@ -316,7 +320,9 @@ Rectangle {
                             anchors.fill: parent
                             anchors.margins: 2
                             visible: row.hasThumbnail
-                            source: row.hasThumbnail ? "image://gdtf/" + encodeURIComponent(row.fileName) : ""
+                            // Read from its file, away from the window: a catalogue's are not kept in memory.
+                            asynchronous: true
+                            source: row.hasThumbnail && !row.isFolded ? "image://gdtf/" + encodeURIComponent(row.fileName) : ""
                             sourceSize: Qt.size(80, 80)
                             fillMode: Image.PreserveAspectFit
                             smooth: true

@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
 
 bool Backend::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
@@ -341,8 +342,9 @@ void Backend::setExternalFolder(const QString &folder) {
     // QML lets go of them when told below.
     if (m_externalFilter)
         m_externalFilter->deleteLater();
+    // Pictures may still be read from it off the main thread: let go of it a while later.
     if (m_external)
-        m_external->deleteLater();
+        QTimer::singleShot(10000, m_external, &QObject::deleteLater);
     m_external = nullptr;
     m_externalFilter = nullptr;
     if (!path.isEmpty()) {

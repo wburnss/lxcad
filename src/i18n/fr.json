@@ -943,5 +943,10 @@
   "No folder %1": "Pas de dossier %1",
   "Only types with a 3D shape": "Seulement les types avec une forme 3D",
   "That is the library's own folder": "C'est le dossier de la bibliothèque elle-même",
-  "in the library": "dans la bibliothèque"
+  "in the library": "dans la bibliothèque",
+  "%n more": {
+    "one": "%n autre",
+    "many": "%n d'autres",
+    "other": "%n autres"
+  }
 }

@@ -904,5 +904,9 @@
   "No folder %1": "No folder %1",
   "Only types with a 3D shape": "Only types with a 3D shape",
   "That is the library's own folder": "That is the library's own folder",
-  "in the library": "in the library"
+  "in the library": "in the library",
+  "%n more": {
+    "one": "%n more",
+    "other": "%n more"
+  }
 }

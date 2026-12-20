@@ -875,6 +875,54 @@ GdtfType load(const QString &path, QString *error) {
     return type;
 }
 
+GdtfType light(const GdtfType &t) {
+    GdtfType kept;
+    kept.fileName = t.fileName;
+    kept.path = t.path;
+    kept.manufacturer = t.manufacturer;
+    kept.name = t.name;
+    kept.shortName = t.shortName;
+    kept.longName = t.longName;
+    kept.description = t.description;
+    kept.fixtureTypeId = t.fixtureTypeId;
+    for (const GdtfMode &m : t.modes)
+        kept.modes.append(GdtfMode{m.name, m.footprint, {}});
+    kept.moving = t.moving;
+    kept.weight = t.weight;
+    kept.power = t.power;
+    kept.beamAngle = t.beamAngle;
+    kept.beamType = t.beamType;
+    kept.sizeGuessed = t.sizeGuessed;
+    kept.connectors = t.connectors;
+    kept.thumbnailName = t.thumbnailName;
+    kept.thumbnailFormat = t.thumbnailFormat;
+    return kept;
+}
+
+GdtfType loadLight(const QString &path, QString *error) {
+    QString err;
+    const QByteArray xml = Zip::read(path, QStringLiteral("description.xml"), &err);
+    if (xml.isNull()) {
+        if (error)
+            *error = err;
+        return {};
+    }
+    GdtfType type = parseDescription(xml, error);
+    if (!type.isValid())
+        return type;
+    type.path = QFileInfo(path).absoluteFilePath();
+    type.fileName = QFileInfo(path).fileName();
+    if (!type.thumbnailName.isEmpty()) {
+        const QStringList entries = Zip::list(path);
+        for (const char *ext : {"png", "svg"})
+            if (entries.contains(type.thumbnailName + QLatin1Char('.') + QLatin1String(ext))) {
+                type.thumbnailFormat = QLatin1String(ext);
+                break;
+            }
+    }
+    return light(type);
+}
+
 } // namespace Gdtf
 
 namespace Gdtf {

@@ -164,6 +164,12 @@ namespace Gdtf {
 // Reads a .gdtf file. On failure, the returned type is not valid and
 // `error` says why.
 GdtfType load(const QString &path, QString *error = nullptr);
+// The same as a list shows it (name, modes and their footprints, whether it
+// has a 3D shape, where its thumbnail is), from its description.xml alone:
+// no model read. For a whole catalogue looked at.
+GdtfType loadLight(const QString &path, QString *error = nullptr);
+// A type trimmed down to what loadLight keeps.
+GdtfType light(const GdtfType &type);
 // The same from its description.xml alone, for tests and for files inside an MVR.
 GdtfType parseDescription(const QByteArray &xml, QString *error = nullptr);
 // "128/1" in a channel `bytes` wide.

@@ -4657,6 +4657,9 @@ private slots:
         QVERIFY(backend.externalLibrary());
         QCOMPARE(backend.externalFolder(), dir.path() + "/catalogue");
         QTRY_COMPARE(backend.externalLibrary()->count(), 3);
+        // A folded brand keeps one row, for its heading; opened, all of them.
+        QCOMPARE(backend.externalFilter()->rowCount(), 1);
+        backend.externalFilter()->setOpenBrands({QStringLiteral("Acme")});
         // Leaving out those with no 3D shape.
         QCOMPARE(backend.externalFilter()->rowCount(), 3);
         backend.externalFilter()->setHideShapeless(true);
@@ -4675,6 +4678,17 @@ private slots:
         QCOMPARE(backend.externalFolder(), dir.path() + "/catalogue");
         backend.setExternalFolder(QString());
         QVERIFY(!backend.externalLibrary());
+        // Opened again, the catalogue is read from what was kept of it, and a
+        // file changed since is read again.
+        Zip::write(dir.path() + "/catalogue/Acme@Bare@1.gdtf",
+                   {{QStringLiteral("description.xml"), QByteArray(kShapeless).replace("Bare", "Naked")}});
+        QFile::remove(dir.path() + "/catalogue/Acme@Probe@1.gdtf");
+        backend.setExternalFolder(dir.path() + "/catalogue");
+        QCOMPARE(backend.externalLibrary()->count(), 1);
+        QTRY_COMPARE(backend.externalLibrary()->count(), 2);
+        QVERIFY(!backend.externalLibrary()->loading());
+        QVERIFY(backend.externalLibrary()->type("Acme@Spot@2.gdtf"));
+        QCOMPARE(backend.externalLibrary()->type("Acme@Bare@1.gdtf")->name, QString("Naked"));
     }
 
     void libraryMovesToAChosenFolder() {
