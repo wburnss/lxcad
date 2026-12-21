@@ -508,6 +508,23 @@ QByteArray sampleDxf() {
 
 } // namespace
 
+// The popups (menus, dialogs, tooltips aside) open over a window, by their objectName or class.
+static QStringList openPopups(QQuickWindow *window) {
+    QStringList out;
+    QQuickItem *root = window->contentItem() ? window->contentItem()->parentItem() : nullptr;
+    if (!root)
+        return out;
+    for (QQuickItem *layer : root->childItems()) {
+        if (!QByteArray(layer->metaObject()->className()).contains("Overlay"))
+            continue;
+        for (QQuickItem *popup : layer->childItems())
+            if (popup->isVisible() && !QByteArray(popup->metaObject()->className()).contains("ToolTip")
+                && popup->width() > 0 && popup->height() > 0)
+                out << (popup->objectName().isEmpty() ? QString(popup->metaObject()->className()) : popup->objectName());
+    }
+    return out;
+}
+
 class LxcadTests : public QObject {
     Q_OBJECT
 
@@ -7396,10 +7413,20 @@ private slots:
             };
             window->setProperty("drawingUuid", uuid);
             window->setProperty("tool", "standDrawing");
-            // Its floor's left end (held by the magnet), where it goes, and which way it runs.
-            QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, 60, 2050));
-            QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, 1000, -3000));
-            QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, 1000, 5000));
+            // Nothing left over the plan from the steps before (a popup closing
+            // would take the first click), the window ready for clicks.
+            QVERIFY(QTest::qWaitForWindowActive(window));
+            QTRY_VERIFY2(openPopups(window).isEmpty(), qPrintable(openPopups(window).join(", ")));
+            // Its floor's left end (held by the magnet), where it goes, and which way it runs:
+            // each click taken before the next.
+            const QList<QPointF> clicks{{60, 2050}, {1000, -3000}, {1000, 5000}};
+            for (int i = 0; i < clicks.size(); ++i) {
+                QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, clicks[i].x(), clicks[i].y()));
+                if (i + 1 < clicks.size())
+                    QTRY_COMPARE_WITH_TIMEOUT(window->property("standStep").toInt(), i + 1, 2000);
+            }
+            QTRY_VERIFY2_WITH_TIMEOUT(backend.plan()->underlays().last().standing,
+                                      qPrintable(QString("not stood up, tool %1").arg(window->property("tool").toString())), 2000);
             const Underlay u = backend.plan()->underlays().last();
             QVERIFY(u.standing);
             QVERIFY(QLineF(u.base, QPointF(0, 2)).length() < 1e-6);
