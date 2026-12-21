@@ -7403,9 +7403,11 @@ private slots:
             auto *planView = item(window->contentItem(), "planView");
             auto *planArea = item(window->contentItem(), "planArea");
             QVERIFY(planView && planArea);
-            planView->setProperty("pxPerMeter", 20.0);
-            planView->setProperty("centerX", 0.0);
-            planView->setProperty("centerY", 0.0);
+            // The three clicks (x 0 to 1 m, y -3 to 5 m) in the middle of the view, whatever
+            // the window's size: at its edges the view's own buttons would take them.
+            planView->setProperty("pxPerMeter", std::min(20.0, std::min(planArea->width(), planArea->height()) * 0.5 / 8));
+            planView->setProperty("centerX", 500.0);
+            planView->setProperty("centerY", 1000.0);
             auto at = [&](QQuickItem *view, QQuickItem *area, double x, double y) {
                 QPointF p;
                 QMetaObject::invokeMethod(view, "toView", Q_RETURN_ARG(QPointF, p), Q_ARG(double, x), Q_ARG(double, y));
@@ -7421,7 +7423,27 @@ private slots:
             // each click taken before the next.
             const QList<QPointF> clicks{{60, 2050}, {1000, -3000}, {1000, 5000}};
             for (int i = 0; i < clicks.size(); ++i) {
-                QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, clicks[i].x(), clicks[i].y()));
+                const QPoint p = at(planView, planArea, clicks[i].x(), clicks[i].y());
+                // The plan's own, not a button or a panel over it.
+                QQuickItem *top = window->contentItem();
+                for (QQuickItem *in = top; in;) {
+                    QQuickItem *next = nullptr;
+                    const QList<QQuickItem *> children = in->childItems();
+                    for (auto c = children.crbegin(); c != children.crend(); ++c)
+                        if ((*c)->isVisible() && (*c)->isEnabled() && (*c)->contains((*c)->mapFromScene(p))
+                            && ((*c)->acceptedMouseButtons() || !(*c)->childItems().isEmpty())) {
+                            next = *c;
+                            break;
+                        }
+                    if (next)
+                        top = next;
+                    in = next;
+                }
+                QVERIFY2(top == planArea || planArea->isAncestorOf(top),
+                         qPrintable(QString("click %1 at %2,%3 lands on %4 (%5); window %6×%7, plan %8×%9")
+                                        .arg(i + 1).arg(p.x()).arg(p.y()).arg(top->objectName(), top->metaObject()->className())
+                                        .arg(window->width()).arg(window->height()).arg(planArea->width()).arg(planArea->height())));
+                QTest::mouseClick(window, Qt::LeftButton, {}, p);
                 if (i + 1 < clicks.size())
                     QTRY_COMPARE_WITH_TIMEOUT(window->property("standStep").toInt(), i + 1, 2000);
             }
