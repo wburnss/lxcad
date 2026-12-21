@@ -6,7 +6,9 @@ class Plan;
 
 // One part of a line array, a block of subs or a crash barrier as it looks, in the 3D scene's units (10 mm), x
 // across, y up, z toward the audience: "body" its cabinets' wedge-shaped
-// boxes, "grille" their fronts, "metal" their rigging and its frame.
+// boxes, "grille" their fronts, "metal" their rigging and its frame. Part
+// "wall": a wall's piece, only its faces that show, its edges through the
+// corners of the pieces in line with it, so no seam opens between them.
 class DetailGeometry : public QQuick3DGeometry {
     Q_OBJECT
     Q_PROPERTY(Plan *plan READ plan WRITE setPlan NOTIFY changed)
@@ -32,6 +34,7 @@ private:
     void rebuild();
     void buildSubs(const struct Tape &tape);
     void buildBarrier(const struct Tape &tape);
+    void buildWall(const struct Tape &tape);
     void finish(const QByteArray &vertices, const QVector3D &lo, const QVector3D &hi);
     Plan *m_plan = nullptr;
     QString m_uuid, m_part;

@@ -1330,12 +1330,14 @@ private slots:
         f.plan.sheetTransform(page, 1, &zoomed, nullptr, "front");
         f.plan.sheetTransform(page, 1, &whole, nullptr, "side");
         QVERIFY(zoomed < whole);
-        // A free scale: the area fills the drawing exactly, across or up.
+        // A free scale: the area all but fills the drawing, across or up, at a
+        // scale drawings are made at (1:47 is 1:50), or a round one.
         f.plan.setFreeScale(true, "front");
         QRectF fill;
-        const QTransform free = f.plan.sheetTransform(page, 1, nullptr, &fill, "front");
+        int freeScale = 0;
+        const QTransform free = f.plan.sheetTransform(page, 1, &freeScale, &fill, "front");
         const QRectF mapped = free.mapRect(QRectF(-2000, 4000, 4000, 3000));
-        QVERIFY(std::abs(mapped.width() - fill.width()) < 0.01 || std::abs(mapped.height() - fill.height()) < 0.01);
+        QVERIFY(mapped.width() * 1.2 >= fill.width() || mapped.height() * 1.2 >= fill.height());
         QVERIFY(fill.contains(mapped.adjusted(0.01, 0.01, -0.01, -0.01)));
         QVERIFY(!f.plan.freeScale("top"));
         // Kept through a save, and in the PDF as one page.
@@ -1344,6 +1346,13 @@ private slots:
         QCOMPARE(copy.sheetPages(), QStringList({"front"}));
         QVERIFY(copy.hasSheetArea("front") && !copy.hasSheetArea("top"));
         QVERIFY(copy.freeScale("front"));
+        // An area that would fill the drawing at 1:47 prints at 1:50; at 1:42, at 1:45.
+        for (const auto &[exact, printed] : {std::pair{47.0, 50}, std::pair{42.0, 45}, std::pair{98.0, 100}}) {
+            const double w = exact * fill.width();
+            copy.setSheetArea(-w / 2, 4000, w / 2, 4300, "front");
+            copy.sheetTransform(page, 1, &freeScale, nullptr, "front");
+            QCOMPARE(freeScale, printed);
+        }
         f.plan.undo(); // the free scale
         // Labels hidden on one view only; the report's columns chosen, in their order, one at least.
         QVERIFY(f.plan.sheetLabelShown("top", "id") && f.plan.sheetLabelShown("front", "id") && !f.plan.sheetLabelShown("front", "patch"));
@@ -5957,6 +5966,38 @@ private slots:
     }
 
     // A line array: a maker's cabinets hung in a J from their frame, its weight on the truss it hangs from.
+    void previewSideShowsALineArrayCurve() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        const QString uuid = plan.addLineArray("la-k2", 12, 0, 0, 0, 10000);
+        // From the side, how far across its cabinets reach on the page.
+        auto reach = [&](double splay) {
+            for (int i = 0; i < 11; ++i)
+                plan.setArraySplay(uuid, i, splay);
+            QImage page(800, 800, QImage::Format_RGB32);
+            page.fill(Qt::white);
+            QPainter painter(&page);
+            // Elevation mm (across, up) to the page: 1:20, up the page, the floor near its foot.
+            plan.paintSketch3d(painter, QRectF(0, 0, 800, 800), 1, "side", QTransform(0.05, 0, 0, -0.05, 400, 750), 0);
+            painter.end();
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+                page.save(qEnvironmentVariable("LXCAD_SHOTS") + QString("/preview-side-%1.png").arg(splay));
+            int left = 800, right = -1;
+            for (int y = 0; y < 800; ++y)
+                for (int x = 0; x < 800; ++x)
+                    if (qGray(page.pixel(x, y)) < 200) {
+                        left = std::min(left, x);
+                        right = std::max(right, x);
+                    }
+            return right - left;
+        };
+        const int straight = reach(0), curved = reach(5);
+        QVERIFY(straight > 0);
+        // Its J reaches back as far again as it is deep, and more.
+        QVERIFY2(curved > straight * 1.5, qPrintable(QString("%1 vs %2").arg(curved).arg(straight)));
+    }
+
     void subsStandAndWeigh() {
         QTemporaryDir dir;
         Library library(dir.path());
@@ -6015,7 +6056,7 @@ private slots:
             QVERIFY(std::abs(std::remainder(s.rotation, 360.0)) < 0.01);
     }
 
-    void doorJoinsAreFilledIn3d() {
+    void doorJoinsAreSeamlessIn3d() {
         QTemporaryDir dir;
         Library library(dir.path());
         // Straight and at a slant: a sliver across each side of the lintel, where the walls either side are.
@@ -6027,20 +6068,90 @@ private slots:
             QCOMPARE(plan.addWalls({line}, 200, 3000, "wall", 0).size(), 1);
             const QPointF d1 = r.map(QPointF(-500, 0)), d2 = r.map(QPointF(500, 0));
             QVERIFY(!plan.addDoor(d1.x(), d1.y(), d2.x(), d2.y(), 2100, false).isEmpty());
+            // In 3D its pieces are one closed skin: every edge of their triangles
+            // shared by two, none ending halfway along another's (a seam on screen).
             const QVariantList boxes = plan.boxes(0);
-            QCOMPARE(boxes.size(), 3 + 2);
-            QList<double> at;
+            QCOMPARE(boxes.size(), 3);
+            QMap<std::tuple<int, int, int, int, int, int>, int> edges;
             for (const QVariant &v : boxes) {
-                const QVariantMap m = v.toMap();
-                if (qRound(m.value("width").toDouble()) != 40)
-                    continue;
-                QCOMPARE(qRound(m.value("height").toDouble()), 900 - 2);
-                at << QTransform().rotate(-turn).map(QPointF(m.value("x").toDouble(), m.value("y").toDouble())).x();
+                QVERIFY(v.toMap().value("wall").toBool());
+                DetailGeometry g;
+                g.setPart("wall");
+                g.setUuid(v.toMap().value("uuid").toString());
+                g.setRevision(1);
+                g.setPlan(&plan);
+                const QByteArray data = g.vertexData();
+                const float *f = reinterpret_cast<const float *>(data.constData());
+                const qsizetype n = data.size() / qsizetype(6 * sizeof(float));
+                QVERIFY(n > 0 && n % 3 == 0);
+                auto key = [&](qsizetype i) { return std::tuple(qRound(f[i * 6] * 10), qRound(f[i * 6 + 1] * 10), qRound(f[i * 6 + 2] * 10)); };
+                for (qsizetype t = 0; t < n; t += 3)
+                    for (int k = 0; k < 3; ++k) {
+                        auto a = key(t + k), b = key(t + (k + 1) % 3);
+                        if (b < a)
+                            std::swap(a, b);
+                        if (std::get<1>(a) != 0 || std::get<1>(b) != 0) // open on the floor, no underside there
+                            ++edges[std::tuple_cat(a, b)];
+                    }
             }
-            std::sort(at.begin(), at.end());
-            QCOMPARE(at.size(), 2);
-            QVERIFY(std::abs(at[0] + 500) < 2 && std::abs(at[1] - 500) < 2);
+            for (auto it = edges.cbegin(); it != edges.cend(); ++it)
+                QCOMPARE(it.value(), 2);
+            // From the front, one wall with its opening, not three pieces.
+            if (turn == 0.0) {
+                QList<ElevationItem> walls;
+                for (const ElevationItem &e : plan.elevation("front"))
+                    if (e.kind == "box")
+                        walls << e;
+                QCOMPARE(walls.size(), 1);
+                QCOMPARE(walls.first().shapes.size(), 1);
+                QVERIFY(walls.first().shapes.first().size() >= 8);
+                QVERIFY(!walls.first().shapes.first().containsPoint(QPointF(0, 1000), Qt::OddEvenFill));
+                QVERIFY(walls.first().shapes.first().containsPoint(QPointF(0, 2500), Qt::OddEvenFill));
+            }
         }
+    }
+
+    void elevationPageDrawsAWallWithDoorsAsOne() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        const QVariantMap line{{"points", QVariantList{QPointF(-6000, 0), QPointF(6000, 0)}}, {"closed", false}};
+        QCOMPARE(plan.addWalls({line}, 200, 8000, "wall", 0).size(), 1);
+        for (const double x : {-3000.0, 1000.0})
+            QVERIFY(!plan.addDoor(x, 0, x + 900, 0, 2100, false).isEmpty());
+        // From the front at 1:50: in the band from 3 to 7 m up, over the doors, no line from side to side but the wall's ends.
+        QImage page(1000, 600, QImage::Format_RGB32);
+        page.fill(Qt::white);
+        QPainter painter(&page);
+        const QTransform t(0.02, 0, 0, -0.02, 500, 550);
+        plan.paintSketch3d(painter, QRectF(0, 0, 1000, 600), 1, "front", t, 0);
+        painter.end();
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+            page.save(qEnvironmentVariable("LXCAD_SHOTS") + "/wall-front.png");
+            QVERIFY(plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/wall-doors.lxcad"));
+        }
+        const int top = qRound(t.map(QPointF(0, 7000)).y()), bottom = qRound(t.map(QPointF(0, 3000)).y());
+        const int left = qRound(t.map(QPointF(-6000, 0)).x()), right = qRound(t.map(QPointF(6000, 0)).x());
+        QList<int> lines;
+        for (int x = left + 4; x < right - 4; ++x) {
+            int dark = 0;
+            for (int y = top; y <= bottom; ++y)
+                dark += qGray(page.pixel(x, y)) < 60 ? 1 : 0;
+            if (dark > (bottom - top) / 2)
+                lines << x;
+        }
+        // A plan of one's own, from the side, for a look (LXCAD_WALL_PLAN, LXCAD_SHOTS).
+        if (const QString own = qEnvironmentVariable("LXCAD_WALL_PLAN"); !own.isEmpty()) {
+            Plan other(&library);
+            QVERIFY(other.load(own));
+            QImage side(3000, 900, QImage::Format_RGB32);
+            side.fill(Qt::white);
+            QPainter p(&side);
+            other.paintSketch3d(p, QRectF(0, 0, 3000, 900), 1, "side", QTransform(0.075, 0, 0, -0.075, 1500, 850), 0);
+            p.end();
+            side.save(qEnvironmentVariable("LXCAD_SHOTS") + "/own-side.png");
+        }
+        QVERIFY2(lines.isEmpty(), qPrintable(QString("lines at %1").arg([&] { QStringList l; for (int x : lines) l << QString::number(x); return l.join(' '); }())));
     }
 
     void barrierFacesItsAudience() {

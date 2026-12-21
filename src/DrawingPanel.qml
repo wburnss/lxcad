@@ -14,6 +14,8 @@ Dialog {
     // Asks the window to pick a point of the plan, or to make volumes.
     signal pickZero(string uuid)
     signal pick(string uuid)
+    // All of one of its layers picked, to choose what it becomes.
+    signal pickLayer(string uuid, string layer)
     signal stand(string uuid)
     signal measure(string uuid)
     readonly property bool paper: (info.paperMm || 0) > 0
@@ -231,6 +233,18 @@ Dialog {
                     Rectangle { width: 12; height: 12; radius: 6; color: modelData.color }
                     Label { Layout.fillWidth: true; text: modelData.name; elide: Text.ElideRight; opacity: modelData.visible ? 1 : 0.5 }
                     Label { text: modelData.count; color: win.muted; font.pixelSize: 11 }
+                    ToolButton {
+                        objectName: "layerPick"
+                        visible: !dialog.standing
+                        text: qsTr("Make…")
+                        font.pixelSize: 11
+                        topPadding: 0
+                        bottomPadding: 0
+                        onClicked: { const u = dialog.uuid; dialog.close(); dialog.pickLayer(u, modelData.name) }
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Pick every line of this layer, then choose what they become: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes")
+                    }
                     ToolButton {
                         objectName: "layerPipes"
                         visible: !dialog.standing

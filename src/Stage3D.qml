@@ -202,9 +202,18 @@ Item {
                 readonly property bool drape: modelData.kind === "drape"
                 // Of an outline of its own (made from a drawing): a prism.
                 readonly property bool prism: !drape && (modelData.points || []).length >= 3
+                // A wall's piece, seamless with the pieces in line with it (a door's sides and lintel).
+                readonly property bool wall: modelData.wall === true
                 // A drape is cloth in folds; a box, a block.
-                source: drape || prism ? "" : "#Cube"
-                geometry: drape ? drapeCloth : prism ? prismBlock : null
+                source: drape || prism || wall ? "" : "#Cube"
+                geometry: drape ? drapeCloth : prism ? prismBlock : wall ? wallPiece : null
+                DetailGeometry {
+                    id: wallPiece
+                    plan: boxModel.wall ? backend.plan : null
+                    uuid: boxModel.modelData.uuid
+                    part: "wall"
+                    revision: backend.plan ? backend.plan.revision : 0
+                }
                 DrapeGeometry {
                     id: drapeCloth
                     width: Math.max(10, boxModel.modelData.width)
@@ -215,18 +224,17 @@ Item {
                     points: boxModel.prism ? boxModel.modelData.points : []
                     height: Math.max(10, boxModel.modelData.height)
                 }
-                position: stage.toScene(modelData.x, modelData.y, modelData.z)
-                eulerRotation.y: modelData.rotation
-                scale: drape || prism ? Qt.vector3d(1, 1, 1)
+                position: wall ? Qt.vector3d(0, 0, 0) : stage.toScene(modelData.x, modelData.y, modelData.z)
+                eulerRotation.y: wall ? 0 : modelData.rotation
+                scale: drape || prism || wall ? Qt.vector3d(1, 1, 1)
                              : Qt.vector3d(Math.max(10, modelData.width) / 1000, Math.max(10, modelData.height) / 1000,
                                            Math.max(10, modelData.depth) / 1000)
                 pickable: true
                 property string uuid: modelData.uuid
                 materials: PrincipledMaterial {
-                    // Black cloth and grey decks, as they are, unless given a color of
-                    // their own; the layer's color is for the plan.
+                    // Black cloth and grey decks, unless given a color, their own or their layer's.
                     baseColor: boxModel.modelData.selected && stage.marking ? theme.accent
-                             : (boxModel.modelData.ownColor || "") !== "" ? boxModel.modelData.ownColor
+                             : (boxModel.modelData.color || "") !== "" ? boxModel.modelData.color
                              : boxModel.drape ? "#18181c" : "#5a5a60"
                     roughness: boxModel.drape ? 1 : 0.7
                     cullMode: boxModel.drape ? Material.NoCulling : Material.BackFaceCulling
@@ -272,7 +280,7 @@ Item {
                         property string uuid: detailed.modelData.uuid
                         materials: PrincipledMaterial {
                             baseColor: detailed.lit ? theme.accent
-                                     : !detailed.steel && (detailed.modelData.ownColor || "") !== "" && modelData.part === "body" ? detailed.modelData.ownColor
+                                     : (detailed.modelData.color || "") !== "" && modelData.part === "body" ? detailed.modelData.color
                                      : modelData.color
                             roughness: modelData.roughness
                             metalness: detailed.lit ? 0 : modelData.metalness

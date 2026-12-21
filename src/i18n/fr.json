@@ -441,7 +441,6 @@
   "Power": "Puissance",
   "Weight": "Poids",
   "Free scale": "Échelle libre",
-  "Scale about 1:%1 on %2": "Échelle env. 1:%1 sur %2",
   "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Remplit le dessin avec cette vue, ou la zone zoomée, à l'échelle qui la fait tenir plutôt qu'à une échelle standard",
   "%1 is not there any more": "%1 n’existe plus",
   "&Later": "&Plus tard",
@@ -1098,5 +1097,8 @@
   "Cardioid of itself: a driver fires back": "Cardio par construction : un haut-parleur tire vers l'arrière",
   "%1 × %2 m, %3 m high": "%1 × %2 m, %3 m de haut",
   "%1 in all: %2 × %3": "%1 au total : %2 × %3",
-  "cardioid": "cardio"
+  "cardioid": "cardio",
+  "Make…": "Créer…",
+  "Pick every line of this layer, then choose what they become: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes": "Prend tous les traits de ce calque, puis choisissez ce qu’ils deviennent : murs, crash barrières, pendrillons, volumes, portes, subs, line array ou perches",
+  "Nothing to pick on %1": "Rien à prendre sur %1"
 }

@@ -168,13 +168,17 @@ void DetailGeometry::rebuild() {
     const Tape *tape = nullptr;
     if (m_plan)
         for (const Tape &t : m_plan->tapes())
-            if (t.uuid == m_uuid && t.isDetailed())
+            if (t.uuid == m_uuid && (m_part == QLatin1String("wall") ? t.isWall() : t.isDetailed()))
                 tape = &t;
     const QByteArray key = tape ? (m_part + QString::number(m_revision)).toUtf8() : QByteArray("-");
     if (key == m_builtFor)
         return;
     m_builtFor = key;
     clear();
+    if (tape && m_part == QLatin1String("wall")) {
+        buildWall(*tape);
+        return;
+    }
     if (tape && tape->isSubBlock()) {
         buildSubs(*tape);
         return;
@@ -255,6 +259,74 @@ void DetailGeometry::finish(const QByteArray &vertices, const QVector3D &lo, con
     }
     update();
     emit changed();
+}
+
+void DetailGeometry::buildWall(const Tape &tape) {
+    const WallSpan w = m_plan->wallSpan(tape);
+    // The pieces in line with it, end to end: a door's sides and lintel, a wall laid in pieces.
+    QList<WallSpan> before, after; // against its start, against its end
+    for (const Tape &o : m_plan->tapes()) {
+        if (&o == &tape || !o.isWall() || !o.onPlan() || !m_plan->isVisible(o) || !o.points.isEmpty())
+            continue;
+        const WallSpan v = m_plan->wallSpan(o);
+        if (v.plane != w.plane || v.z1 <= w.z0 || v.z0 >= w.z1)
+            continue;
+        if (std::abs(v.u1 - w.u0) < 5)
+            before << v;
+        else if (std::abs(v.u0 - w.u1) < 5)
+            after << v;
+    }
+    // Up to the next piece when it is a hair away: one wall, not a slit.
+    const double u0 = w.u0;
+    double u1 = w.u1;
+    for (const WallSpan &v : std::as_const(after))
+        u1 = v.u0;
+    // Each end's heights: its own, and where the pieces against it start and stop.
+    auto heights = [&](const QList<WallSpan> &against) {
+        QList<double> z{w.z0, w.z1};
+        for (const WallSpan &v : against)
+            for (const double h : {v.z0, v.z1})
+                if (h > w.z0 + 0.5 && h < w.z1 - 0.5)
+                    z << h;
+        std::sort(z.begin(), z.end());
+        z.erase(std::unique(z.begin(), z.end(), [](double a, double b) { return std::abs(a - b) < 0.5; }), z.end());
+        return z;
+    };
+    const QList<double> zStart = heights(before), zEnd = heights(after);
+    auto at = [&](double u, double n, double z) {
+        const QPointF p = w.along * u + w.across * n;
+        return scene(QVector3D(float(p.x()), float(p.y()), float(z)));
+    };
+    const QVector3D inside = at((u0 + u1) / 2, (w.n0 + w.n1) / 2, (w.z0 + w.z1) / 2);
+    Mesh mesh;
+    // Its two faces: round its outline through every corner on its ends, in a fan from its middle.
+    for (const double n : {w.n0, w.n1}) {
+        QList<QVector3D> ring;
+        for (const double z : zEnd)
+            ring << at(u1, n, z);
+        for (qsizetype i = zStart.size() - 1; i >= 0; --i)
+            ring << at(u0, n, zStart[i]);
+        const QVector3D middle = at((u0 + u1) / 2, n, (w.z0 + w.z1) / 2);
+        for (qsizetype i = 0; i < ring.size(); ++i)
+            mesh.triOut(middle, ring[i], ring[(i + 1) % ring.size()], inside);
+    }
+    // Its top, and its underside off the floor (a lintel's).
+    mesh.triOut(at(u0, w.n0, w.z1), at(u1, w.n0, w.z1), at(u1, w.n1, w.z1), inside);
+    mesh.triOut(at(u0, w.n0, w.z1), at(u1, w.n1, w.z1), at(u0, w.n1, w.z1), inside);
+    if (w.z0 > 1) {
+        mesh.triOut(at(u0, w.n0, w.z0), at(u1, w.n0, w.z0), at(u1, w.n1, w.z0), inside);
+        mesh.triOut(at(u0, w.n0, w.z0), at(u1, w.n1, w.z0), at(u0, w.n1, w.z0), inside);
+    }
+    // Its ends, in the bands no piece stands against: a door's jamb, the wall's end.
+    for (const auto &[u, zs, against] : {std::tuple(u0, zStart, before), std::tuple(u1, zEnd, after)})
+        for (qsizetype i = 0; i + 1 < zs.size(); ++i) {
+            const double mid = (zs[i] + zs[i + 1]) / 2;
+            if (std::any_of(against.cbegin(), against.cend(), [&](const WallSpan &v) { return v.z0 < mid && v.z1 > mid; }))
+                continue;
+            mesh.triOut(at(u, w.n0, zs[i]), at(u, w.n1, zs[i]), at(u, w.n1, zs[i + 1]), inside);
+            mesh.triOut(at(u, w.n0, zs[i]), at(u, w.n1, zs[i + 1]), at(u, w.n0, zs[i + 1]), inside);
+        }
+    finish(mesh.vertices, mesh.lo, mesh.hi);
 }
 
 void DetailGeometry::buildSubs(const Tape &tape) {

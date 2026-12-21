@@ -321,6 +321,17 @@ struct Fixture {
 // Something as the front or side view shows it, in that view's millimetres:
 // u across (left to right as the audience sees it from the front; downstage
 // to upstage from the side, seen from stage left), v up from the floor.
+// A piece of a wall seen along its line, whichever of its sides it was laid
+// along: on the plan, a unit along it and one across it; its run along
+// (u0 to u1) and across (n0 to n1), mm from the plan's 0 on them; and up.
+// Walls in one plane (a wall's pieces, walls laid in line) share `plane`.
+struct WallSpan {
+    QPointF along, across;
+    double u0 = 0, u1 = 0, n0 = 0, n1 = 0, z0 = 0, z1 = 0;
+    QString plane;
+    QPointF at(double u, double n) const { return along * u + across * n; }
+};
+
 struct ElevationItem {
     QString uuid;
     QString kind;            // "fixture", "pipe", "box", "drape"
@@ -554,6 +565,8 @@ public:
     Q_INVOKABLE QVariantMap underlayElementAt(double x, double y, double tolerance) const;
     // Those wholly inside a box, as a lasso takes them.
     Q_INVOKABLE QVariantList underlayElementsIn(double x1, double y1, double x2, double y2) const;
+    // All the lines and outlines of one of a drawing's layers, as underlayElementsIn gives them.
+    Q_INVOKABLE QVariantList underlayLayerElements(const QString &uuid, const QString &layer) const;
     // A box of that outline (plan mm), as extrudeOutlineAt makes; `role` as Tape::role.
     Q_INVOKABLE QString extrudeOutline(const QVariantList &points, double tall, bool stage = false, double base = 0,
                                        const QString &role = QString());
@@ -822,6 +835,9 @@ public:
     // The boxes and drapes, for the 3D view: [{ uuid, kind, x, y, z (middle, mm),
     // width, depth, height, rotation, color, selected }]; a drape is a box 0 deep.
     Q_INVOKABLE QVariantList boxes(int revision) const;
+    // A wall's piece along its line (WallSpan): along its longer side, or, a
+    // piece shorter than it is thick (a sliver by a door), along the rest of its wall.
+    WallSpan wallSpan(const Tape &t) const;
     // The truss catalogue, for the inspector: [{ id, label, maker, series, detail }].
     Q_INVOKABLE QVariantList trussModels() const;
     // "2 × 3 m, 1 × 0.5 m": straight lengths in mm, each with how many.

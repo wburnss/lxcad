@@ -420,7 +420,6 @@
   "Power": "Power",
   "Weight": "Weight",
   "Free scale": "Free scale",
-  "Scale about 1:%1 on %2": "Scale about 1:%1 on %2",
   "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one": "Fill the drawing with this view, or the area zoomed to, at whatever scale fits it rather than a standard one",
   "%1 is not there any more": "%1 is not there any more",
   "&Later": "&Later",
@@ -1054,5 +1053,8 @@
   "Cardioid of itself: a driver fires back": "Cardioid of itself: a driver fires back",
   "%1 × %2 m, %3 m high": "%1 × %2 m, %3 m high",
   "%1 in all: %2 × %3": "%1 in all: %2 × %3",
-  "cardioid": "cardioid"
+  "cardioid": "cardioid",
+  "Make…": "Make…",
+  "Pick every line of this layer, then choose what they become: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes": "Pick every line of this layer, then choose what they become: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes",
+  "Nothing to pick on %1": "Nothing to pick on %1"
 }

@@ -495,7 +495,7 @@ QVariantList Plan::detailed(int) const {
     QVariantList out;
     for (const Tape &t : m_tapes)
         if (t.isDetailed() && isVisible(t))
-            out << QVariantMap{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.role}, {QStringLiteral("selected"), isSelected(t.uuid)},
+            out << QVariantMap{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.role}, {QStringLiteral("color"), colorOf(t)}, {QStringLiteral("selected"), isSelected(t.uuid)},
                                {QStringLiteral("ownColor"), t.color}};
     return out;
 }

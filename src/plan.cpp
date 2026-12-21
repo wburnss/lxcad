@@ -1467,6 +1467,52 @@ QList<Fixture *> Plan::fixturesInScope() {
     return list;
 }
 
+WallSpan Plan::wallSpan(const Tape &t) const {
+    WallSpan s;
+    const QPolygonF outline = t.outline();
+    const double r = qDegreesToRadians(t.rotation);
+    const QPointF ex(std::cos(r), std::sin(r)), ey(-std::sin(r), std::cos(r));
+    auto range = [&](const QPointF &d, double *lo, double *hi) {
+        *lo = 1e300;
+        *hi = -1e300;
+        for (const QPointF &p : outline) {
+            *lo = std::min(*lo, QPointF::dotProduct(p, d));
+            *hi = std::max(*hi, QPointF::dotProduct(p, d));
+        }
+    };
+    double x0, x1, y0, y1;
+    range(ex, &x0, &x1);
+    range(ey, &y0, &y1);
+    bool alongX = x1 - x0 >= y1 - y0;
+    // About as long as thick: along the longest piece of its wall turned as it is.
+    if (std::max(x1 - x0, y1 - y0) < 1.5 * std::min(x1 - x0, y1 - y0) && !t.group.isEmpty()) {
+        double longest = 0;
+        for (const Tape &o : m_tapes) {
+            if (&o == &t || !o.isWall() || o.group != t.group)
+                continue;
+            const QRectF b = QTransform().rotate(-o.rotation).map(o.outline()).boundingRect();
+            const double ro = qDegreesToRadians(o.rotation);
+            const QPointF along = b.width() >= b.height() ? QPointF(std::cos(ro), std::sin(ro)) : QPointF(-std::sin(ro), std::cos(ro));
+            if (std::max(b.width(), b.height()) > longest && std::abs(std::abs(QPointF::dotProduct(along, ex)) - 0.5) > 0.45) {
+                longest = std::max(b.width(), b.height());
+                alongX = std::abs(QPointF::dotProduct(along, ex)) > 0.5;
+            }
+        }
+    }
+    // One way for every piece of a line, whichever way it was turned: x, else y, growing.
+    s.along = alongX ? ex : ey;
+    if (s.along.x() < -1e-6 || (std::abs(s.along.x()) <= 1e-6 && s.along.y() < 0))
+        s.along = -s.along;
+    s.across = QPointF(-s.along.y(), s.along.x());
+    range(s.along, &s.u0, &s.u1);
+    range(s.across, &s.n0, &s.n1);
+    s.z0 = t.base;
+    s.z1 = t.base + t.tall;
+    const double angle = qRadiansToDegrees(std::atan2(s.along.y(), s.along.x()));
+    s.plane = QStringLiteral("%1|%2|%3").arg(std::lround(angle * 2)).arg(std::lround((s.n0 + s.n1) / 2 / 20)).arg(std::lround(s.n1 - s.n0));
+    return s;
+}
+
 QVariantList Plan::boxes(int) const {
     QVariantList out;
     for (const Tape &t : m_tapes) {
@@ -1476,6 +1522,8 @@ QVariantList Plan::boxes(int) const {
         const QPointF c = (t.a + t.b) / 2;
         const QSizeF s = t.isDrape() ? QSizeF(t.length(), 0) : t.size();
         out.append(QVariantMap{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.kind},
+                               // A wall's piece: drawn as its wall's (DetailGeometry, part "wall").
+                               {QStringLiteral("wall"), t.isWall() && t.onPlan() && t.points.isEmpty()},
                                {QStringLiteral("x"), c.x()}, {QStringLiteral("y"), c.y()},
                                {QStringLiteral("z"), t.base + t.tall / 2}, {QStringLiteral("width"), s.width()},
                                {QStringLiteral("depth"), s.height()}, {QStringLiteral("height"), t.tall},
@@ -1491,36 +1539,6 @@ QVariantList Plan::boxes(int) const {
                                     return points;
                                 }()},
                                {QStringLiteral("selected"), isSelected(t.uuid)}});
-        // A wall that ends against one standing higher or lower in line with
-        // it (a lintel between the walls either side of a door): its end and
-        // the side of the other meet on a line whose corners are not theirs,
-        // and the screen leaves pixels open along it, the other's end showing
-        // through, dotted. A sliver of it, a millimetre in from its faces,
-        // across the join, fills them with the same face.
-        if (!t.isWall() || !t.onPlan())
-            continue;
-        const QPolygonF local = QTransform().rotate(-t.rotation).map(t.outline());
-        const QRectF r = local.boundingRect();
-        if (r.width() < 100 || r.height() < 20)
-            continue;
-        for (const double end : {r.left(), r.right()}) {
-            const QPointF beyond = QTransform().rotate(t.rotation).map(QPointF(end + (end == r.left() ? -15 : 15), r.center().y()));
-            const bool against = std::any_of(m_tapes.cbegin(), m_tapes.cend(), [&](const Tape &o) {
-                return &o != &t && o.isWall() && o.onPlan() && isVisible(o) && o.base <= t.base + 1 && o.base + o.tall >= t.base + t.tall - 1
-                       && (std::abs(o.base - t.base) > 1 || std::abs(o.tall - t.tall) > 1)
-                       && o.outline().containsPoint(beyond, Qt::OddEvenFill);
-            });
-            if (!against)
-                continue;
-            const QPointF at = QTransform().rotate(t.rotation).map(QPointF(end, r.center().y()));
-            out.append(QVariantMap{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.kind},
-                                   {QStringLiteral("x"), at.x()}, {QStringLiteral("y"), at.y()},
-                                   {QStringLiteral("z"), t.base + t.tall / 2}, {QStringLiteral("width"), 40.0},
-                                   {QStringLiteral("depth"), r.height() - 2}, {QStringLiteral("height"), t.tall - 2},
-                                   {QStringLiteral("rotation"), t.rotation}, {QStringLiteral("color"), colorOf(t)},
-                                   {QStringLiteral("ownColor"), t.color}, {QStringLiteral("points"), QVariantList()},
-                                   {QStringLiteral("selected"), isSelected(t.uuid)}});
-        }
     }
     return out;
 }
@@ -5999,6 +6017,8 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
     // Far is big: away from the viewer.
     auto depthOf = [&axes](const QVector3D &p) { return -double(QVector3D::dotProduct(p, axes.toward)); };
     QList<ElevationItem> out;
+    // A wall's pieces in one plane, by its group, its turn and where its plane lies: its item.
+    QHash<QString, int> wallPlanes;
 
     const QHash<QString, int> heads = structureHeads();
     for (const Pipe &p : m_pipes) {
@@ -6077,6 +6097,27 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         }
         item.depth = depth / std::max<qsizetype>(1, corners.size());
         item.shapes.append(convexHull(points));
+        // The pieces a door cut a wall into, and walls laid in line, in one
+        // plane: one wall with its openings, not an outline round each piece.
+        if (t.isWall()) {
+            const QString key = wallSpan(t).plane;
+            if (const auto at = wallPlanes.constFind(key); at != wallPlanes.cend()) {
+                ElevationItem &whole = out[*at];
+                QPainterPath path;
+                for (const QPolygonF &shape : std::as_const(whole.shapes))
+                    path.addPolygon(shape);
+                path.closeSubpath();
+                QPainterPath piece;
+                piece.addPolygon(item.shapes.first());
+                piece.closeSubpath();
+                // A hair wider either way: pieces a millimetre apart are one wall, not a slit.
+                path = path.united(piece).united(piece.translated(2.5, 0)).united(piece.translated(-2.5, 0)).simplified();
+                whole.shapes = path.toFillPolygons();
+                whole.selected = whole.selected || item.selected;
+                continue;
+            }
+            wallPlanes.insert(key, int(out.size()));
+        }
         out.append(item);
     }
 

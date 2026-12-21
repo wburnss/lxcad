@@ -3329,6 +3329,12 @@ ApplicationWindow {
         id: drawingDialog
         onPickZero: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "drawingZero" }
         onPick: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "drawingPick" }
+        onPickLayer: (uuid, layer) => {
+            win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "drawingPick"
+            const found = plan.underlayLayerElements(uuid, layer)
+            win.pickAll(found, false)
+            if (found.length === 0) backend.say(qsTr("Nothing to pick on %1").arg(layer))
+        }
         onStand: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "standDrawing" }
         onMeasure: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "measureDrawing" }
     }

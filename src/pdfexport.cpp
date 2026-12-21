@@ -28,6 +28,21 @@ double sidebarMm(const QString &paper) { return paper == QLatin1String("A4") ? 6
 // On the plan it is smaller: narrower, its text this much smaller.
 double insetMm(const QString &paper) { return paper == QLatin1String("A4") ? 48 : 58; }
 constexpr double kInsetScale = 0.72;
+
+// A free scale as it prints: the next one drawings are made at when it is near
+// (1:47 is 1:50), else a round one just over it (1:42 is 1:45), so the view
+// still fits.
+double roundScale(double s) {
+    static const int known[] = {1, 2, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000};
+    for (const int k : known)
+        if (k >= s - 1e-9) {
+            if (k <= s * 1.15)
+                return k;
+            break;
+        }
+    const double step = s < 20 ? 1 : s < 100 ? 5 : s < 1000 ? 10 : 50;
+    return std::ceil(s / step - 1e-9) * step;
+}
 } // namespace
 
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut, const QString &view) const {
@@ -44,9 +59,9 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
     const bool free = m_freeScales.contains(view);
     double scale = 500;
     if (free) {
-        // Just what fills the drawing: no standard scale, nothing wasted.
-        scale = std::max({1.0, extent.width() * dpmm / std::max(1.0, drawing.width()),
-                          extent.height() * dpmm / std::max(1.0, drawing.height())});
+        // What fills the drawing, at the scale drawings are made at nearest over it.
+        scale = roundScale(std::max({1.0, extent.width() * dpmm / std::max(1.0, drawing.width()),
+                                     extent.height() * dpmm / std::max(1.0, drawing.height())}));
     } else {
         for (int s : {10, 20, 25, 50, 75, 100, 150, 200, 250, 500}) {
             if (extent.width() / s * dpmm <= drawing.width() && extent.height() / s * dpmm <= drawing.height()) {
@@ -186,7 +201,7 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
     if (!m_venue.isEmpty())
         write(m_venue, 4.2, false);
     write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
-    write((m_freeScales.contains(view) ? tr("Scale about 1:%1 on %2") : tr("Scale 1:%1 on %2")).arg(scale).arg(m_paper), 3.2, false,
+    write(tr("Scale 1:%1 on %2").arg(scale).arg(m_paper), 3.2, false,
           Qt::darkGray);
     if (m_isLaidFlat)
         write(tr("Tilted structures laid flat, as put together on the ground"), 3.2, true);

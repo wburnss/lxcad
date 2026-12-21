@@ -70,6 +70,7 @@ This guide walks through the app. The **?** key lists every shortcut.
 - Walls go **outside the line**, on it, or **inside** (for an open line: one side or the other; pointing at **Wall** shows where they go, dashed). Lines picked together that meet end to end are one run, so a room drawn line by line has an outside. Walls meeting end to end are **mitred**, one ending on another's side **stops on its face**, those laid before included; a door keeps the corner of the piece it leaves, and the lintel over it is drawn dashed.
 - The drawing is kept in the plan's file, its blocks once each, so a plan with a whole venue under it stays small.
 - A **PDF** works too, when it is drawn in lines (a plan printed to PDF from CAD), not a scan: its lines are grouped by the PDF's own layers, or by color when it has none. A PDF does not say how big the room is: give its **scale** (1:100, 1:50…) in its window, or **Scale it from a length you know…**: click the two ends of a ruler, a dimension or a wall, then type how long it really is.
+- **Make…** beside one of its layers picks every line of that layer at once, then you choose what they become, as with **Pick on the drawing…**: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes.
 - The **Pipes** button beside one of its layers hangs a pipe along every straight line 1 m long or more on that layer at once, numbered from the bottom of the drawing up; lines that already have a pipe are left alone.
 
 ## Moving, turning and lining up
@@ -111,7 +112,7 @@ This guide walks through the app. The **?** key lists every shortcut.
 - **Preview** shows the sheets as they print, on A3 or A4. **In the PDF** ticks the pages: the plan, laid flat, front, side, the fixture report, weights by position and the load calculation. **Pages** shows them all small: drag one to reorder it, click one to open it, **Esc** goes back to Pages.
 - **3D pages**: in the 3D view, **Add to the PDF** takes the view as shown as a page; **Sketch** (K) draws it as a sketch.
 - On a drawing page, **Fixture IDs**, **Patch** and **Stage directions** show or hide those labels for that view. Labels are dragged on the sheet where they read best; a right click sets their size.
-- **Zoom to an area** prints part of a view at a larger scale; **Free scale** fills the drawing exactly.
+- **Zoom to an area** prints part of a view at a larger scale; **Free scale** fills the drawing, at the nearest usual scale over what fits (1:47 prints at 1:50).
 - **The title block** has the title, venue, date, scale and legend. Drag its side to make it wider (the legend takes more columns), its bottom to make it taller, its corner to scale all of it; double click an edge for its usual size. **Title block on the plan** puts it over the drawing, where you drag it.
 - **The legend**: a right click on an entry, **Edit its text…**, changes its type's name, mode, channels and beam, and adds a line of your own, for a type standing in for one GDTF Share does not have. The fixture report takes them too.
 - **Contacts**: with nothing selected, tick **Contacts in the title block** in the inspector and add as many as you need, each with role, company, name, phone and email.

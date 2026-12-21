@@ -25,6 +25,8 @@
 #include "drapegeometry.h"
 #include "library.h"
 #include "plan.h"
+#include "linearray.h"
+#include "subwoofer.h"
 #include "truss.h"
 
 namespace sketch {
@@ -547,10 +549,92 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             }
         }
 
+        // Walls cut by doors, or laid in pieces: those in one plane drawn as one
+        // wall with its openings, not each piece in its outline.
+        QHash<QString, QList<std::pair<const Tape *, WallSpan>>> wallPlanes;
+        for (const Tape &t : m_tapes)
+            if (isVisible(t) && t.isWall() && t.onPlan()) {
+                const WallSpan w = wallSpan(t);
+                wallPlanes[w.plane].append({&t, w});
+            }
+        for (auto it = wallPlanes.cbegin(); it != wallPlanes.cend(); ++it) {
+            const QList<std::pair<const Tape *, WallSpan>> &pieces = it.value();
+            const WallSpan &first = pieces.first().second;
+            auto at = [&](const WallSpan &w, double u, double n, double z) {
+                const QPointF p = w.at(u, n);
+                return QVector3D(float(p.x()), float(p.y()), float(z));
+            };
+            // Its faces either side, in tiles; their outline round them all, where it shows.
+            QPainterPath whole;
+            for (const auto &[t, w] : pieces) {
+                const QColor color(colorOf(*t));
+                const QColor fill = color.isValid() ? color : QColor(222, 222, 222);
+                const QVector3D middle = at(w, (w.u0 + w.u1) / 2, (w.n0 + w.n1) / 2, (w.z0 + w.z1) / 2);
+                for (const double n : {w.n0, w.n1})
+                    face({at(w, w.u0, n, w.z0), at(w, w.u1, n, w.z0), at(w, w.u1, n, w.z1), at(w, w.u0, n, w.z1)}, fill, &middle, false);
+                // Its top, and its underside when it is off the floor (a lintel).
+                face({at(w, w.u0, w.n0, w.z1), at(w, w.u1, w.n0, w.z1), at(w, w.u1, w.n1, w.z1), at(w, w.u0, w.n1, w.z1)}, fill, &middle, false);
+                if (w.z0 > 1)
+                    face({at(w, w.u0, w.n0, w.z0), at(w, w.u1, w.n0, w.z0), at(w, w.u1, w.n1, w.z0), at(w, w.u0, w.n1, w.z0)}, fill, &middle);
+                // Its ends where no other piece stands against them: a jamb, the wall's end.
+                for (const double end : {w.u0, w.u1}) {
+                    QList<std::pair<double, double>> covered;
+                    for (const auto &[o, v] : pieces)
+                        if (o != t && std::abs((end == w.u0 ? v.u1 : v.u0) - end) < 5 && v.u1 - v.u0 > 0)
+                            covered.append({std::max(v.z0, w.z0), std::min(v.z1, w.z1)});
+                    std::sort(covered.begin(), covered.end());
+                    double z = w.z0;
+                    auto endFace = [&](double a, double b) {
+                        if (b - a > 1)
+                            face({at(w, end, w.n0, a), at(w, end, w.n1, a), at(w, end, w.n1, b), at(w, end, w.n0, b)}, fill, &middle);
+                    };
+                    for (const auto &[a, b] : covered) {
+                        if (b <= a)
+                            continue;
+                        endFace(z, a);
+                        z = std::max(z, b);
+                    }
+                    endFace(z, w.z1);
+                }
+                // Up to the next piece when it is a hair away: one wall, not a slit.
+                double u0 = w.u0, u1 = w.u1;
+                for (const auto &[o, v] : pieces) {
+                    if (o != t && v.u0 > w.u1 && v.u0 - w.u1 < 5)
+                        u1 = std::max(u1, v.u0);
+                    if (o != t && v.u1 < w.u0 && w.u0 - v.u1 < 5)
+                        u0 = std::min(u0, v.u1);
+                }
+                whole.addRect(QRectF(QPointF(u0, w.z0), QPointF(u1, w.z1)));
+            }
+            const QVector3D middle = at(first, (first.u0 + first.u1) / 2, (first.n0 + first.n1) / 2, (first.z0 + first.z1) / 2);
+            whole.setFillRule(Qt::WindingFill); // where pieces overlap, wall, not a hole
+            for (const QPolygonF &ring : whole.simplified().toSubpathPolygons()) {
+                for (int i = 0; i + 1 < ring.size(); ++i) {
+                    const QPointF a = ring[i], b = ring[i + 1];
+                    const int n = std::max(1, int(std::ceil(QLineF(a, b).length() / kTile)));
+                    for (const double side : {first.n0, first.n1})
+                        for (int k = 0; k < n; ++k) {
+                            const QPointF p = a + (b - a) * (double(k) / n), q = a + (b - a) * (double(k + 1) / n);
+                            Prim edge;
+                            edge.points = {at(first, p.x(), side, p.y()), at(first, q.x(), side, q.y())};
+                            edge.fill = Qt::black;
+                            edge.border = true;
+                            edge.closed = true;
+                            edge.inside = middle;
+                            const QPointF out = first.across * (side == first.n0 ? -1.0 : 1.0);
+                            edge.faceNormal = QVector3D(float(out.x()), float(out.y()), 0);
+                            prims.append(edge);
+                        }
+                }
+            }
+        }
+
         // Drapes and decks.
         for (const Tape &t : m_tapes) {
             if (!isVisible(t) || !t.hasVolume())
                 continue;
+            if (t.isWall() && t.onPlan())
+                continue; // drawn above, with the rest of its wall
             const QColor color(colorOf(t));
             const float z0 = float(t.base), z1 = float(t.base + t.tall);
             if (t.isDrape()) {
@@ -586,6 +670,24 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                         const int n = std::max(1, int(std::ceil((z1 - z0) / kTile)));
                         line(at(i, z0 + (z1 - z0) * k / n), at(i, z0 + (z1 - z0) * (k + 1) / n));
                     }
+                continue;
+            }
+            // Line arrays and subs: each cabinet (and a line array's frame) as it hangs or stands.
+            if (t.isSpeaker()) {
+                QList<ArrayShape::Box> boxes;
+                if (t.isLineArray()) {
+                    const ArrayShape shape = LineArray::shape(t);
+                    boxes = QList<ArrayShape::Box>{shape.frame} + shape.cabinets;
+                } else {
+                    for (const SubShape::Cabinet &c : Subwoofer::shape(t).cabinets)
+                        boxes << c.box;
+                }
+                const QColor dark = t.color.isEmpty() ? QColor(70, 70, 76) : QColor(t.color);
+                for (const ArrayShape::Box &b : std::as_const(boxes)) {
+                    QVector3D middle = (b[0] + b[6]) / 2;
+                    for (const auto &f : {std::array<int, 4>{0, 1, 2, 3}, {5, 4, 7, 6}, {4, 5, 1, 0}, {3, 2, 6, 7}, {4, 0, 3, 7}, {1, 5, 6, 2}})
+                        face({b[f[0]], b[f[1]], b[f[2]], b[f[3]]}, dark, &middle);
+                }
                 continue;
             }
             const QColor fill = color.isValid() ? color : QColor(222, 222, 222);
@@ -672,7 +774,8 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             const QVector3D middle = (prim.points[0] + prim.points[1]) / 2;
             if (QVector3D::dotProduct(n, middle - prim.inside) < 0)
                 n = -n;
-            if (QVector3D::dotProduct(n, eye - middle) <= 0)
+            // Seen on its edge (a hair off, a wall turned 90.005°): no face, no outline.
+            if (QVector3D::dotProduct(n.normalized(), ortho ? -forward : (eye - middle).normalized()) <= 0.002f)
                 return false;
         }
         if (prim.edge) {
@@ -723,6 +826,9 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                 normal = -normal;
             const bool facing = QVector3D::dotProduct(normal, eye - middle) > 0;
             if (prim.closed && !facing)
+                return false;
+            // A solid's face seen on its edge, a hair off: a line on paper, not a face.
+            if (prim.closed && std::abs(QVector3D::dotProduct(normal.normalized(), ortho ? -forward : (eye - middle).normalized())) <= 0.002f)
                 return false;
             if (!facing)
                 normal = -normal;

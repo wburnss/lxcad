@@ -1132,6 +1132,25 @@ QVariantList Plan::underlayElementsIn(double x1, double y1, double x2, double y2
     return out;
 }
 
+QVariantList Plan::underlayLayerElements(const QString &uuid, const QString &layer) const {
+    QVariantList out;
+    for (const Underlay &u : m_underlays) {
+        const auto drawing = u.uuid == uuid && !u.standing ? underlayDrawing(u.data) : nullptr;
+        if (!drawing)
+            continue;
+        const QTransform t = u.transform();
+        for (const CadDrawing::Path &path : drawing->paths) {
+            if (path.points.size() < 2 || drawing->layers.value(path.layer).name != layer)
+                continue;
+            const QPolygonF on = t.map(path.points);
+            out.append(elementOf(m_tapes, u, *drawing, path, (on[0] + on[1]) / 2));
+            if (out.size() >= 2000)
+                return out;
+        }
+    }
+    return out;
+}
+
 QVariantList Plan::shapeElementsIn(double x1, double y1, double x2, double y2) const {
     const QRectF box = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
     QVariantList out;
