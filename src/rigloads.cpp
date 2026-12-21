@@ -3,6 +3,7 @@
 
 #include "gdtf.h"
 #include "library.h"
+#include "linearray.h"
 #include "plan.h"
 
 #include <QQuaternion>
@@ -351,6 +352,37 @@ const QList<Plan::StructureLoad> &Plan::structureLoads() const {
                 ++load.fixtures;
                 load.points.append({best->a + (best->b - best->a) * float(bestT), kg});
             }
+        }
+        // Line arrays hung from it: all their weight where their frame is picked up.
+        for (const Tape &t : m_tapes) {
+            if (!t.isLineArray() || !isVisible(t))
+                continue;
+            const QString pipe = arrayPipe(t);
+            if (!uuids.contains(pipe))
+                continue;
+            const ArrayShape s = LineArray::shape(t);
+            Member *best = nullptr;
+            double bestD = 1e18, bestT = 0;
+            for (Member &m : members) {
+                if (m.pipe->uuid != pipe)
+                    continue;
+                QVector3D a = m.a, b = m.b, p = s.pickup;
+                a.setZ(0);
+                b.setZ(0);
+                p.setZ(0);
+                double tt = 0;
+                if (const double d = distanceToSegment3d(p, a, b, &tt); d < bestD) {
+                    bestD = d;
+                    best = &m;
+                    bestT = tt;
+                }
+            }
+            if (!best)
+                continue;
+            best->loads.append({bestT * best->length(), s.kg * g});
+            load.arrayKg += s.kg;
+            ++load.arrays;
+            load.points.append({best->a + (best->b - best->a) * float(bestT), s.kg});
         }
         // The hoists, on their pipe: a corner's at its node.
         for (const Hoist *h : std::as_const(hoists))

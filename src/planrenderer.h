@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <QColor>
+#include <QImage>
 #include <QList>
 #include <QPointF>
 #include <QRectF>
@@ -27,6 +28,12 @@ struct PlanStyle {
     double labelPx = 12;   // text size for labels, in device pixels
     double lineWidth = 1;  // in device pixels
     bool showGrid = true;
+    bool showUnderlay = true; // the CAD drawings under the plan
+    // Or them drawn already into this picture, laid on with this transform.
+    const QImage *underlayImage = nullptr;
+    QTransform underlayImageTransform;
+    // "+uuid": that drawing alone; "-uuid": all but it; empty: all of them.
+    QString underlayFocus;
     bool showSelection = true;
     bool showPatch = true;
     bool showIds = true;
@@ -81,6 +88,11 @@ struct LabelBox {
 
 // The look of the printed sheet, `dpmm` device pixels to a paper millimetre.
 PlanStyle sheetStyle(double dpmm, bool small = false);
+// The CAD drawings laid under the plan, as `paint` draws them first.
+void paintUnderlays(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport, const PlanStyle &style);
+// The sections standing in the room, in an elevation as `paintElevation` draws them first.
+void paintStandingUnderlays(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
+                            const PlanStyle &style, const QString &view);
 // Draws the plan; `labels`, when given, collects where its labels went.
 void paint(QPainter &painter, const Plan &plan, const QTransform &toDevice, const QRectF &viewport,
            const PlanStyle &style, QList<LabelBox> *labels = nullptr);

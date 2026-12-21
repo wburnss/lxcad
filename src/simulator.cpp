@@ -651,12 +651,9 @@ double Simulator::reach(const QVector3D &o, const QVector3D &d) const {
         const double k = (top - o.z()) / d.z();
         if (best >= 0 && k >= best)
             continue;
-        // In the box's own axes: turned back about its middle.
-        const QPointF c = (t.a + t.b) / 2000.0;
-        const double a = -t.rotation * kPi / 180;
-        const double x = o.x() + d.x() * k - c.x(), y = o.y() + d.y() * k - c.y();
-        const double u = x * std::cos(a) - y * std::sin(a), v = x * std::sin(a) + y * std::cos(a);
-        if (std::abs(u) <= std::abs(t.b.x() - t.a.x()) / 2000 && std::abs(v) <= std::abs(t.b.y() - t.a.y()) / 2000)
+        // Inside its outline, a rectangle's or any other (mm).
+        const QPointF at((o.x() + d.x() * k) * 1000, (o.y() + d.y() * k) * 1000);
+        if (t.outline().containsPoint(at, Qt::OddEvenFill))
             best = k;
     }
     return best;

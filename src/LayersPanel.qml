@@ -16,6 +16,82 @@ ColumnLayout {
     readonly property real autoListHeight: Math.min(layerList.count, 5) * 34
     readonly property real currentListHeight: layerList.height
 
+    // The CAD drawings under the plan: each shown or not, set up in its own window.
+    RowLayout {
+        Layout.fillWidth: true
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Drawings")
+            font.bold: true
+            font.pixelSize: 14
+        }
+        ToolButton {
+            objectName: "addDrawing"
+            text: "+"
+            font.pixelSize: 18
+            implicitWidth: 32
+            implicitHeight: 32
+            focusPolicy: Qt.NoFocus
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Lay a DWG or DXF drawing under the plan")
+            ToolTip.delay: 600
+            onClicked: backend.chooseDrawing()
+        }
+    }
+    Repeater {
+        model: plan.drawings
+        delegate: Rectangle {
+            id: drawingRow
+            required property var modelData
+            required property int index
+            Layout.fillWidth: true
+            Layout.preferredHeight: 34
+            radius: Math.min(4, theme.radius)
+            color: drawingHover.hovered ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.05) : "transparent"
+            HoverHandler { id: drawingHover }
+            TapHandler { onTapped: win.openDrawing(drawingRow.modelData.uuid) }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                anchors.rightMargin: 2
+                spacing: 8
+                Rectangle {
+                    objectName: "drawingEye_" + drawingRow.index
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    radius: 4
+                    color: drawingRow.modelData.visible ? theme.accent : "transparent"
+                    border.width: drawingRow.modelData.visible ? 0 : 1.5
+                    border.color: win.muted
+                    Rectangle {
+                        visible: drawingRow.modelData.visible
+                        anchors.centerIn: parent
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: theme.accentForeground
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: plan.setUnderlay(drawingRow.modelData.uuid, "visible", !drawingRow.modelData.visible) }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: drawingRow.modelData.name
+                    elide: Text.ElideMiddle
+                    font.pixelSize: 13
+                    opacity: drawingRow.modelData.visible ? 1 : 0.5
+                }
+                ToolButton {
+                    text: "⋯"
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    focusPolicy: Qt.NoFocus
+                    onClicked: win.openDrawing(drawingRow.modelData.uuid)
+                }
+            }
+        }
+    }
+
     RowLayout {
         Layout.fillWidth: true
         Label {

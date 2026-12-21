@@ -1,4 +1,7 @@
 #include "planrenderer.h"
+#include "linearray.h"
+#include "subwoofer.h"
+#include "barrier.h"
 #include <QPolygonF>
 
 #include <QFontMetricsF>
@@ -8,6 +11,7 @@
 
 #include <cmath>
 
+#include "cad.h"
 #include "library.h"
 #include "plan.h"
 #include "truss.h"
@@ -129,6 +133,146 @@ void paintSymbol(QPainter &painter, const GdtfType *type, const QPointF &at, dou
     painter.restore();
 }
 
+namespace {
+QPolygonF convexHull(QList<QPointF> points);
+}
+
+// A line array from above: each cabinet's outline dashed (it is overhead), its
+// frame, an arrow the way it faces, and what it is.
+void paintLineArray(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
+    const ArrayShape s = LineArray::shape(shape);
+    const ArrayModel *m = ArrayModel::find(shape.arrayModel);
+    if (!m || s.cabinets.isEmpty())
+        return;
+    auto seen = [&](const ArrayShape::Box &b) {
+        QList<QPointF> pts;
+        for (const QVector3D &c : b)
+            pts.append(t.map(QPointF(c.x(), c.y())));
+        return convexHull(pts);
+    };
+    QColor fill = ink;
+    fill.setAlphaF(0.14);
+    QPen dashed(ink, style.lineWidth * 1.2);
+    dashed.setStyle(Qt::DashLine);
+    painter.setPen(dashed);
+    painter.setBrush(fill);
+    for (const ArrayShape::Box &b : s.cabinets)
+        painter.drawPolygon(seen(b));
+    painter.setPen(QPen(ink, style.lineWidth * 1.5));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPolygon(seen(s.frame));
+    // The way it faces: from its frame's front edge, out.
+    const QPointF front = (QPointF(s.frame[0].x(), s.frame[0].y()) + QPointF(s.frame[1].x(), s.frame[1].y())) / 2;
+    const QPointF back = (QPointF(s.frame[4].x(), s.frame[4].y()) + QPointF(s.frame[5].x(), s.frame[5].y())) / 2;
+    const QPointF a = t.map(front), dir = t.map(front + (front - back)) - a;
+    const double len = std::hypot(dir.x(), dir.y());
+    if (len > 1) {
+        const QPointF u = dir / len, n(-u.y(), u.x());
+        const double head = std::clamp(len * 0.6, 4.0, style.labelPx * 1.2);
+        const QPointF tip = a + u * std::max(len, head * 1.6);
+        painter.drawLine(a, tip);
+        painter.setBrush(ink);
+        painter.drawPolygon(QPolygonF{tip, tip - u * head + n * head * 0.45, tip - u * head - n * head * 0.45});
+    }
+    // What it is, over its frame when it has room.
+    const QRectF r = seen(s.frame).boundingRect().united(seen(s.cabinets.last()).boundingRect());
+    QFont font = painter.font();
+    font.setPixelSize(int(std::round(std::clamp(std::min(r.width(), r.height()) * 0.35, 6.0, style.labelPx))));
+    font.setBold(true);
+    painter.setFont(font);
+    painter.setPen(ink);
+    if (r.width() > 16 && r.height() > 6)
+        painter.drawText(r, Qt::AlignCenter, QStringLiteral("%1 × %2").arg(m->name).arg(shape.arrayCount));
+}
+
+// A block of subs from above: each column of them, an arrow the way each
+// fires (both ways in a column with one turned back), and what they are.
+void paintSubs(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
+    const SubShape s = Subwoofer::shape(shape);
+    const SubModel *m = SubModel::find(shape.subModel);
+    if (!m || s.cabinets.isEmpty())
+        return;
+    QColor fill = ink;
+    fill.setAlphaF(0.18);
+    painter.setPen(QPen(ink, style.lineWidth * 1.5));
+    auto arrow = [&](const QPointF &from, const QPointF &dir) {
+        const double len = std::hypot(dir.x(), dir.y());
+        if (len < 3)
+            return;
+        const QPointF u = dir / len, n(-u.y(), u.x());
+        const double head = std::min(len * 0.45, style.labelPx * 0.9);
+        const QPointF tip = from + dir;
+        painter.drawLine(from, tip);
+        painter.drawPolygon(QPolygonF{tip, tip - u * head + n * head * 0.5, tip - u * head - n * head * 0.5});
+    };
+    QRectF all;
+    for (int i = 0; i < shape.subCount; ++i) {
+        // The column's cabinets: its footprint is any of them seen from above.
+        QPolygonF foot;
+        bool ahead = false, back = false;
+        QPointF middle, front;
+        for (int j = 0; j < shape.subStack; ++j) {
+            const SubShape::Cabinet &c = s.cabinets[i * shape.subStack + j];
+            (c.turned ? back : ahead) = true;
+            if (foot.isEmpty()) {
+                for (int k : {0, 1, 5, 4})
+                    foot << t.map(QPointF(c.box[k].x(), c.box[k].y()));
+                const QPointF f = (QPointF(c.box[0].x(), c.box[0].y()) + QPointF(c.box[1].x(), c.box[1].y())) / 2;
+                const QPointF b = (QPointF(c.box[4].x(), c.box[4].y()) + QPointF(c.box[5].x(), c.box[5].y())) / 2;
+                middle = t.map((f + b) / 2);
+                front = t.map(c.turned ? b : f) - middle;
+            }
+        }
+        painter.setBrush(fill);
+        painter.drawPolygon(foot);
+        all = all.united(foot.boundingRect());
+        // Its arrows from the middle: forward, and back when one is turned.
+        painter.setBrush(ink);
+        const QPointF forward = s.cabinets[i * shape.subStack].turned ? -front : front;
+        if (ahead)
+            arrow(middle, forward * 0.8);
+        if (back)
+            arrow(middle, -forward * 0.8);
+    }
+    QFont font = painter.font();
+    font.setPixelSize(int(std::round(std::clamp(std::min(all.width(), all.height()) * 0.3, 6.0, style.labelPx))));
+    font.setBold(true);
+    painter.setFont(font);
+    painter.setPen(ink);
+    QString label = shape.subStack > 1 ? QStringLiteral("%1 × %2 × %3").arg(m->name).arg(shape.subCount).arg(shape.subStack)
+                                       : QStringLiteral("%1 × %2").arg(m->name).arg(shape.subCount);
+    if (shape.subCardioid && !m->cardioid)
+        label += QStringLiteral(" · ") + Plan::tr("cardioid");
+    // Beside the block, on its back side, so the arrows stay clear.
+    const QFontMetricsF fm(font);
+    if (all.width() > 16)
+        painter.drawText(QRectF(all.center().x() - fm.horizontalAdvance(label), all.bottom() + 2, fm.horizontalAdvance(label) * 2, fm.height()),
+                         Qt::AlignHCenter | Qt::AlignTop, label);
+}
+
+// A crash barrier from above: its outline, its foot plate tinted on its
+// audience side, its panel, and the joints of its sections.
+void paintBarrier(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
+    const Barrier::Layout l = Barrier::layout(shape);
+    const QPointF edge = l.middle + l.audience * (l.depth / 2), stage = -l.audience;
+    const double panel = std::clamp(l.depth * 0.5, 150.0, std::max(150.0, l.depth - 100));
+    auto at = [&](double x, double s) { return t.map(edge + l.along * x + stage * s); };
+    const double half = l.length / 2;
+    QColor fill = ink;
+    fill.setAlphaF(0.12);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(fill);
+    painter.drawPolygon(QPolygonF{at(-half, 0), at(half, 0), at(half, panel), at(-half, panel)});
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(ink, style.lineWidth));
+    painter.drawPolygon(QPolygonF{at(-half, 0), at(half, 0), at(half, l.depth), at(-half, l.depth)});
+    const double step = l.length / l.sections;
+    for (int i = 1; i < l.sections; ++i)
+        painter.drawLine(at(-half + i * step, panel), at(-half + i * step, l.depth));
+    painter.setPen(QPen(ink, style.lineWidth * 2.5, Qt::SolidLine, Qt::FlatCap));
+    painter.drawLine(at(-half, panel), at(half, panel));
+}
+
 void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
     if (shape.isNote()) {
         paintNote(painter, t, shape, ink, style);
@@ -144,12 +288,83 @@ void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const
     pen.setJoinStyle(Qt::MiterJoin);
     painter.setPen(pen);
     const QPolygonF outline = t.map(shape.outline());
+    if (shape.isLineArray()) {
+        paintLineArray(painter, t, shape, ink, style);
+        painter.restore();
+        return;
+    }
+    if (shape.isSubBlock()) {
+        paintSubs(painter, t, shape, ink, style);
+        painter.restore();
+        return;
+    }
+    if (shape.isBarrier() && shape.onPlan()) {
+        paintBarrier(painter, t, shape, ink, style);
+        painter.restore();
+        return;
+    }
+    if (shape.isDoor()) {
+        // A door: its leaf open square to the opening, and the arc it swings along.
+        const QPointF hinge = t.map(shape.a), end = t.map(shape.b);
+        const QLineF opening(hinge, end);
+        if (opening.length() > 2) {
+            const QPointF d = (end - hinge) / opening.length();
+            // Left of a→b on the plan (y up) is right of it on the screen (y down), unless the view mirrors.
+            const bool mirrored = t.determinant() > 0;
+            const QPointF left = mirrored ? QPointF(-d.y(), d.x()) : QPointF(d.y(), -d.x());
+            const QPointF tip = hinge + (shape.flip ? -left : left) * opening.length();
+            painter.drawLine(hinge, tip);
+            QPen thin(ink, style.lineWidth * 0.8);
+            painter.setPen(thin);
+            const double r = opening.length();
+            const double a0 = QLineF(hinge, end).angle(), a1 = QLineF(hinge, tip).angle();
+            double sweep = a1 - a0;
+            if (sweep > 180)
+                sweep -= 360;
+            if (sweep < -180)
+                sweep += 360;
+            painter.drawArc(QRectF(hinge.x() - r, hinge.y() - r, 2 * r, 2 * r), int(a0 * 16), int(sweep * 16));
+        }
+        painter.restore();
+        return;
+    }
     if (shape.isArea()) {
         QColor fill = ink;
-        fill.setAlphaF(shape.isBox() ? 0.16 : 0.12);
+        fill.setAlphaF(shape.isWall() ? 0.55 : shape.isBox() ? 0.16 : 0.12);
         painter.setBrush(shape.filled || shape.isBox() ? QBrush(fill) : Qt::NoBrush);
+        // A hung line array, or a lintel over a door, is overhead: dashed, as CAD draws what is above.
+        const bool lintel = shape.isWall() && shape.base > 10;
+        if (lintel)
+            painter.setBrush(Qt::NoBrush);
+        if (shape.isBox() && (shape.role == QLatin1String("array") || lintel)) {
+            QPen dashed = pen;
+            dashed.setStyle(Qt::DashLine);
+            painter.setPen(dashed);
+        }
         painter.drawPolygon(outline);
-        if (shape.isBox() && outline.size() == 4 && !shape.heightHidden) {
+        painter.setPen(pen);
+        if (shape.isBox() && shape.role == QLatin1String("barrier") && outline.size() >= 3) {
+            // A crash barrier: hatched, as venue plans draw it.
+            QColor hatch = ink;
+            hatch.setAlphaF(0.6);
+            QBrush lines(hatch, Qt::BDiagPattern);
+            painter.setBrush(lines);
+            painter.setPen(Qt::NoPen);
+            painter.drawPolygon(outline);
+            painter.setPen(pen);
+        }
+        if (shape.isBox() && (shape.role == QLatin1String("sub") || shape.role == QLatin1String("array")) && outline.size() >= 3) {
+            // What it is, in its middle, when it is big enough to hold it.
+            const QRectF r = outline.boundingRect();
+            QFont font = painter.font();
+            font.setPixelSize(int(std::round(std::clamp(std::min(r.width(), r.height()) * 0.45, 6.0, style.labelPx))));
+            font.setBold(true);
+            painter.setFont(font);
+            if (r.width() > 10 && r.height() > 6)
+                painter.drawText(r, Qt::AlignCenter, shape.role == QLatin1String("sub") ? QStringLiteral("SUB") : QStringLiteral("LA"));
+        }
+        if (shape.isBox() && outline.size() >= 3 && !shape.heightHidden && shape.role != QLatin1String("sub")
+            && shape.role != QLatin1String("array")) {
             // A box: its top height in its middle, as a riser is marked.
             QFont font = painter.font();
             font.setPixelSize(int(std::round(style.labelPx)));
@@ -887,6 +1102,156 @@ void paintHoists(QPainter &painter, const Plan &plan, const QTransform &t, const
 }
 } // namespace
 
+namespace {
+bool focused(const Underlay &u, const PlanStyle &style) {
+    if (style.underlayFocus.isEmpty())
+        return true;
+    if (style.underlayFocus.startsWith(QLatin1Char('+')))
+        return style.underlayFocus.mid(1) == u.uuid;
+    return style.underlayFocus.mid(1) != u.uuid;
+}
+
+// One drawing, its units to device pixels by `m`.
+void paintDrawing(QPainter &painter, const Underlay &u, const CadDrawing *drawing, const QTransform &m, const QRectF &viewport,
+                  const PlanStyle &style) {
+    {
+        bool invertible = false;
+        const QTransform back = m.inverted(&invertible);
+        if (!invertible)
+            return;
+        const QRectF seen = back.mapRect(viewport);
+        const double pxPerUnit = std::sqrt(std::abs(m.determinant()));
+        // A line shorter than this is a dot on screen: one point of it is enough.
+        const double dot = 0.6 / std::max(1e-12, pxPerUnit);
+        QList<bool> shown(drawing->layers.size());
+        for (qsizetype i = 0; i < drawing->layers.size(); ++i)
+            shown[i] = !u.hiddenLayers.contains(drawing->layers[i].name);
+        // In grey, between the ink and the paper, so the rig reads over it; or in its own colors.
+        const QColor grey = QColor::fromRgbF(style.ink.redF() * 0.42 + style.background.redF() * 0.58,
+                                             style.ink.greenF() * 0.42 + style.background.greenF() * 0.58,
+                                             style.ink.blueF() * 0.42 + style.background.blueF() * 0.58);
+        auto colorFor = [&](QRgb rgb) {
+            if (!u.ownColors)
+                return grey;
+            QColor c(rgb);
+            // White on the screen's dark ground is black on paper, as in CAD.
+            const double contrast = std::abs(c.lightnessF() - style.background.lightnessF());
+            return contrast < 0.25 ? style.ink : c;
+        };
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(Qt::NoBrush);
+        painter.setTransform(m, true);
+        QPen pen(grey, style.lineWidth * (style.sheet ? 0.6 : 0.8));
+        pen.setCosmetic(true);
+        QRgb lastColor = 0;
+        bool lastDashed = false;
+        pen.setColor(colorFor(0));
+        painter.setPen(pen);
+        for (const CadDrawing::Path &path : drawing->paths) {
+            // Not QRectF::intersects: a straight line across or up has empty bounds, which it never finds.
+            const QRectF &pb = path.bounds;
+            if (!shown.value(path.layer) || pb.right() < seen.left() - dot || pb.left() > seen.right() + dot
+                || pb.bottom() < seen.top() - dot || pb.top() > seen.bottom() + dot)
+                continue;
+            const QRgb rgb = drawing->colorOf(path);
+            if (rgb != lastColor || path.dashed != lastDashed) {
+                lastColor = rgb;
+                lastDashed = path.dashed;
+                pen.setColor(colorFor(rgb));
+                pen.setStyle(path.dashed ? Qt::DashLine : Qt::SolidLine);
+                painter.setPen(pen);
+            }
+            if (path.bounds.width() < dot && path.bounds.height() < dot) {
+                painter.drawPoint(path.bounds.center());
+                continue;
+            }
+            if (path.closed)
+                painter.drawPolygon(path.points);
+            else
+                painter.drawPolyline(path.points);
+        }
+        painter.restore();
+        // Its texts, the size the drawing has them, those too small to read left out.
+        painter.save();
+        painter.setRenderHint(QPainter::TextAntialiasing);
+        QFont font = painter.font();
+        font.setPixelSize(100);
+        const QFontMetricsF metrics(font);
+        const double cap = metrics.capHeight() > 0 ? metrics.capHeight() : 70;
+        for (const CadDrawing::Text &text : drawing->texts) {
+            if (!shown.value(text.layer))
+                continue;
+            const double px = text.height * pxPerUnit;
+            if (px < (style.sheet ? 1.2 * style.dpmm : 4) || !seen.adjusted(-text.height * 40, -text.height * 40, text.height * 40, text.height * 40).contains(text.at))
+                continue;
+            const double a = qDegreesToRadians(text.rotation);
+            const QPointF at = m.map(text.at), along = m.map(text.at + QPointF(std::cos(a), std::sin(a))) - at;
+            painter.setTransform(QTransform());
+            painter.translate(at);
+            painter.rotate(qRadiansToDegrees(std::atan2(along.y(), along.x())));
+            const double k = px / cap;
+            painter.scale(k, k);
+            painter.setFont(font);
+            painter.setPen(colorFor(drawing->colorOf(text)));
+            const QStringList lines = text.text.split(QLatin1Char('\n'));
+            const double step = cap * 1.667;
+            const double n = double(lines.size() - 1);
+            const double first = text.valign == 3 ? cap : text.valign == 2 ? cap / 2 - n * step / 2 : text.valign == 1 ? -n * step : 0;
+            for (qsizetype i = 0; i < lines.size(); ++i) {
+                const double w = metrics.horizontalAdvance(lines[i]);
+                const double x = text.halign == 1 ? -w / 2 : text.halign == 2 ? -w : 0;
+                painter.drawText(QPointF(x, first + i * step), lines[i]);
+            }
+        }
+        painter.restore();
+    }
+}
+} // namespace
+
+void paintUnderlays(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style) {
+    for (const Underlay &u : plan.underlays()) {
+        const auto drawing = u.visible && focused(u, style) ? plan.underlayDrawing(u.data) : nullptr;
+        if (!drawing)
+            continue;
+        if (!u.standing) {
+            paintDrawing(painter, u, drawing.get(), u.transform() * t, viewport, style);
+            continue;
+        }
+        // A section standing: the line it stands on, dashed and dotted, and its name.
+        const QPointF a = u.roomPoint(QPointF(drawing->bounds.left(), u.base.y())).toPointF(),
+                      b = u.roomPoint(QPointF(drawing->bounds.right(), u.base.y())).toPointF();
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPen pen(style.muted, style.lineWidth * 1.4, Qt::DashDotLine);
+        pen.setCosmetic(true);
+        painter.setPen(pen);
+        painter.drawLine(t.map(a), t.map(b));
+        QFont font = painter.font();
+        font.setPixelSize(int(std::max(8.0, style.labelPx * 0.85)));
+        painter.setFont(font);
+        const QPointF from = t.map(a), to = t.map(b);
+        painter.translate(from);
+        double angle = qRadiansToDegrees(std::atan2(to.y() - from.y(), to.x() - from.x()));
+        const bool flip = angle > 90 || angle < -90;
+        painter.rotate(flip ? angle + 180 : angle);
+        const double length = QLineF(from, to).length();
+        painter.drawText(QRectF(flip ? -length : 0, -style.labelPx * 1.6, length, style.labelPx * 1.5), Qt::AlignHCenter | Qt::AlignBottom,
+                         Plan::tr("Section: %1").arg(u.name));
+        painter.restore();
+    }
+}
+
+void paintStandingUnderlays(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style,
+                            const QString &view) {
+    for (const Underlay &u : plan.underlays()) {
+        QTransform m;
+        const auto drawing = u.visible && u.standing && focused(u, style) ? plan.underlayDrawing(u.data) : nullptr;
+        if (drawing && u.viewTransform(view, &m))
+            paintDrawing(painter, u, drawing.get(), m * t, viewport, style);
+    }
+}
+
 void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRectF &viewport, const PlanStyle &style,
            QList<LabelBox> *labels) {
     auto record = [labels](const QString &uuid, const char *part, const QRectF &rect) {
@@ -921,6 +1286,16 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
     painter.setClipRect(viewport);
     if (style.showGrid)
         paintGrid(painter, t, viewport, style);
+    // The venue's drawing, under everything else.
+    if (style.showUnderlay && style.underlayImage) {
+        painter.save();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setTransform(style.underlayImageTransform, true);
+        painter.drawImage(QPointF(0, 0), *style.underlayImage);
+        painter.restore();
+    } else if (style.showUnderlay) {
+        paintUnderlays(painter, plan, t, viewport, style);
+    }
 
     const double pxPerMeter = t.m11() * 1000;
     QFont font = painter.font();
@@ -1238,6 +1613,16 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
     QColor under = style.muted;
     under.setAlphaF(0.12);
     painter.fillRect(QRectF(QPointF(viewport.left(), floorLeft.y()), viewport.bottomRight()).normalized(), under);
+    // A section of the venue standing in the room, seen square on: under the rig.
+    if (style.showUnderlay && style.underlayImage) {
+        painter.save();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setTransform(style.underlayImageTransform, true);
+        painter.drawImage(QPointF(0, 0), *style.underlayImage);
+        painter.restore();
+    } else if (style.showUnderlay) {
+        paintStandingUnderlays(painter, plan, t, viewport, style, view);
+    }
     painter.setPen(QPen(style.ink, style.lineWidth * 2));
     painter.drawLine(floorLeft, floorRight);
     QFont font = painter.font();

@@ -21,6 +21,8 @@ Item {
     // Drawing a shape or a pipe: its first click is down.
     readonly property bool drawing: win.tool === "shape" || win.tool === "pipe"
     readonly property bool piping: win.tool === "pipe"
+    // Taking a volume's underside and top off a section standing: two clicks.
+    readonly property bool heights: win.tool === "heights"
     property bool started: false
     property point from
     readonly property bool cornerShape: !piping && ["rect", "ellipse", "box", "drape", "note"].indexOf(win.drawShape) >= 0
@@ -43,6 +45,7 @@ Item {
         elevationView.fit()
     }
     onDrawingChanged: cancelDraw()
+    onHeightsChanged: cancelDraw()
     onViewChanged: { cancelDraw(); area.touched = false; fitLater.restart() }
     Connections {
         target: win
@@ -75,9 +78,28 @@ Item {
         return p
     }
     function showSnap(x, y, free) {
-        const s = pane.drawing && area.containsMouse ? held(x, y, free) : null
+        const s = (pane.drawing || pane.heights) && area.containsMouse ? held(x, y, free) : null
         elevationView.snapShown = s !== null
         if (s !== null) elevationView.snapMark = s
+    }
+    // The first click its underside, the second its top: the volume tool takes them.
+    function pickHeight(x, y, free) {
+        const h = held(x, y, free)
+        const p = h !== null ? h : elevationView.snapped(elevationView.toPlan(x, y).x, elevationView.toPlan(x, y).y, free ? 0 : 10)
+        if (!started) {
+            from = p
+            started = true
+            elevationView.pipeFrom = p
+            elevationView.pipeTo = p
+            elevationView.pipePreview = true
+            return
+        }
+        const low = Math.min(from.y, p.y), high = Math.max(from.y, p.y)
+        cancelDraw()
+        if (high - low < 10) return
+        win.extrudeBase = Math.round(low)
+        win.extrudeTall = Math.round(high - low)
+        win.tool = "drawingPick"
     }
     function click(x, y, free) {
         const p = drawPoint(x, y, free)
@@ -148,7 +170,7 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         preventStealing: true
-        cursorShape: pane.drawing ? Qt.CrossCursor : Qt.ArrowCursor
+        cursorShape: pane.drawing || pane.heights ? Qt.CrossCursor : Qt.ArrowCursor
         property bool dragging: false
         property bool banding: false
         property bool panning: false
@@ -175,6 +197,10 @@ Item {
             }
             if (pane.drawing) {
                 pane.click(mouse.x, mouse.y, (mouse.modifiers & Qt.ShiftModifier) !== 0)
+                return
+            }
+            if (pane.heights) {
+                pane.pickHeight(mouse.x, mouse.y, (mouse.modifiers & Qt.ShiftModifier) !== 0)
                 return
             }
             const additive = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
@@ -208,6 +234,16 @@ Item {
             if (pane.drawing) {
                 pane.showSnap(mouse.x, mouse.y, free)
                 if (pane.started) elevationView.pipeTo = pane.drawPoint(mouse.x, mouse.y, free)
+                return
+            }
+            if (pane.heights) {
+                pane.showSnap(mouse.x, mouse.y, free)
+                if (pane.started) {
+                    const h = pane.held(mouse.x, mouse.y, free)
+                    const q = elevationView.toPlan(mouse.x, mouse.y)
+                    // Straight up from the first click: only heights count.
+                    elevationView.pipeTo = Qt.point(pane.from.x, h !== null ? h.y : q.y)
+                }
                 return
             }
             if (!(mouse.buttons & Qt.LeftButton)) return
@@ -256,7 +292,7 @@ Item {
             touched = true
         }
         onDoubleClicked: (mouse) => {
-            if (pane.drawing) return
+            if (pane.drawing || pane.heights) return
             // A note: its words, in the inspector.
             if (plan.selectionInfo.shape === "note") {
                 inspector.editText()
@@ -290,7 +326,7 @@ Item {
     }
     // What a click does while drawing.
     Rectangle {
-        visible: pane.drawing && area.containsMouse
+        visible: (pane.drawing || pane.heights) && area.containsMouse
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 8
@@ -303,7 +339,9 @@ Item {
             anchors.centerIn: parent
             color: theme.accentForeground
             font.pixelSize: 12
-            text: pane.piping ? (pane.started ? qsTr("Click where the pipe ends · level or upright, Shift for any slope · Esc to stop")
+            text: pane.heights ? (pane.started ? qsTr("Click its top · it holds on the section's lines · Shift off them · Esc to cancel")
+                                               : qsTr("Click the volume's underside on the section · Esc to cancel"))
+                  : pane.piping ? (pane.started ? qsTr("Click where the pipe ends · level or upright, Shift for any slope · Esc to stop")
                                               : qsTr("Click where the pipe starts, at its height · Esc to stop"))
                   : win.drawShape === "stand" ? qsTr("Click where the stand goes, at the height of its top · Esc to stop")
                   : !pane.started ? (win.drawShape === "note" ? qsTr("Click what the note points at · click there again for no arrow · Esc to stop")

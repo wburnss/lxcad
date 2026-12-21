@@ -10,7 +10,12 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QThread>
 #include <QTimer>
+
+#include <memory>
+
+#include "cad.h"
 
 bool Backend::eventFilter(QObject *watched, QEvent *event) {
     if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
@@ -251,6 +256,22 @@ bool Backend::openPath(const QString &path) {
             writeRecent();
         return false;
     }
+    if (suffix == QLatin1String("dxf") || suffix == QLatin1String("dwg") || suffix == QLatin1String("pdf")) {
+        // Converting and reading a venue takes seconds: on a thread of its own,
+        // so the window goes on answering and says what it is doing.
+        auto drawing = std::make_shared<CadDrawing>();
+        auto error = std::make_shared<QString>();
+        auto read = std::make_shared<bool>(false);
+        QThread *thread = QThread::create([path, drawing, error, read] { *read = Cad::readFile(path, drawing.get(), error.get()); });
+        connect(thread, &QThread::finished, this, [this, thread, path, drawing, error, read] {
+            thread->deleteLater();
+            m_plan->layDrawing(path, *drawing, *read, *error);
+        });
+        say(suffix == QLatin1String("dwg") ? tr("Converting %1…").arg(QFileInfo(path).fileName())
+                                           : tr("Reading %1…").arg(QFileInfo(path).fileName()));
+        thread->start();
+        return true;
+    }
     if (suffix == QLatin1String("mvr")) {
         if (!m_plan->importMvr(path))
             return false;
@@ -266,7 +287,13 @@ bool Backend::openPath(const QString &path) {
 
 void Backend::chooseOpen() {
     m_picker->open(QStringLiteral("open"), tr("Open a Plan"),
-                   {{tr("Plans and MVR scenes"), {QStringLiteral("*.lxcad"), QStringLiteral("*.rigplan"), QStringLiteral("*.mvr")}}}, false);
+                   {{tr("Plans and MVR scenes"), {QStringLiteral("*.lxcad"), QStringLiteral("*.rigplan"), QStringLiteral("*.mvr"), QStringLiteral("*.dwg"), QStringLiteral("*.dxf"), QStringLiteral("*.DWG"), QStringLiteral("*.DXF")}},
+                    {tr("Drawings to lay under the plan"), {QStringLiteral("*.dwg"), QStringLiteral("*.dxf"), QStringLiteral("*.pdf"), QStringLiteral("*.DWG"), QStringLiteral("*.DXF"), QStringLiteral("*.PDF")}}}, false);
+}
+
+void Backend::chooseDrawing() {
+    m_picker->open(QStringLiteral("drawing"), tr("Lay a Drawing under the Plan"),
+                   {{tr("DWG, DXF and PDF drawings"), {QStringLiteral("*.dwg"), QStringLiteral("*.dxf"), QStringLiteral("*.pdf"), QStringLiteral("*.DWG"), QStringLiteral("*.DXF"), QStringLiteral("*.PDF")}}}, false);
 }
 
 void Backend::chooseGdtf() {
@@ -318,7 +345,7 @@ void Backend::onOpened(const QString &purpose, const QList<QUrl> &urls) {
     if (purpose == QLatin1String("gdtf")) {
         const int added = m_library->importFiles(urls);
         say(tr("Adding %Ln fixture types to the library", "", added));
-    } else if (purpose == QLatin1String("open")) {
+    } else if (purpose == QLatin1String("open") || purpose == QLatin1String("drawing")) {
         openPath(urls.first().toLocalFile());
     } else if (purpose == QLatin1String("libraryFolder")) {
         moveLibrary(urls.first().toLocalFile(), true);

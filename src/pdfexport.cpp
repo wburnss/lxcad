@@ -127,6 +127,8 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     style.showHeights = sheetLabelShown(view, QStringLiteral("heights"));
     // Hidden by choice: kept as such, so plans from before show them.
     style.showHoistLabels = !sheetLabelShown(view, QStringLiteral("hoistsHidden"));
+    // Only finding where the legend is: the drawing under the plan is not wanted.
+    style.showUnderlay = legendBoxes == nullptr;
     if (view == QLatin1String("top"))
         PlanRenderer::paint(painter, *this, t, drawing, style);
     else {

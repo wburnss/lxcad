@@ -24,8 +24,11 @@
 #include "filepicker.h"
 #include "gdtf.h"
 #include "planrenderer.h"
+#include <tuple>
 #include "glb.h"
 #include <QPainter>
+#include <QPdfWriter>
+#include <QStyleHints>
 #include <QImage>
 #include "gdtfshare.h"
 #include "library.h"
@@ -33,9 +36,16 @@
 #include "sheetview.h"
 #include "trussgeometry.h"
 #include "plan.h"
+#include "linearray.h"
+#include "subwoofer.h"
+#include "barrier.h"
 #include "structure.h"
 #include "truss.h"
 #include "drapegeometry.h"
+#include "prismgeometry.h"
+#include "detailgeometry.h"
+#include "underlaygeometry.h"
+#include "cad.h"
 #include "theme.h"
 #include <QStandardPaths>
 #include "recovery.h"
@@ -362,6 +372,139 @@ struct Fixture_ {
     Plan plan{&library};
     Fixture_() { library.loadNow(writeGdtf(library.folder())); }
 };
+
+// A DXF of a small venue in centimetres: a room, an arc, a seat block
+// inserted turned and scaled, texts, an L-shaped riser and a hidden layer.
+// A section drawn in metres: a floor 10 m long, a wall 6 m high at its left end,
+// a gallery 0.5 m thick at 4 m, its 0 two metres under the floor.
+QByteArray sectionDxf() {
+    QByteArray dxf;
+    auto g = [&dxf](int code, const QByteArray &value) { dxf += QByteArray::number(code) + "\n" + value + "\n"; };
+    auto line = [&](double x1, double y1, double x2, double y2) {
+        g(0, "LINE");
+        g(8, "0");
+        g(10, QByteArray::number(x1));
+        g(20, QByteArray::number(y1));
+        g(11, QByteArray::number(x2));
+        g(21, QByteArray::number(y2));
+    };
+    g(0, "SECTION");
+    g(2, "ENTITIES");
+    line(0, 2, 10, 2);
+    line(0, 2, 0, 8);
+    line(3, 6, 7, 6);
+    line(3, 6.5, 7, 6.5);
+    g(0, "ENDSEC");
+    g(0, "EOF");
+    return dxf;
+}
+
+QByteArray sampleDxf() {
+    QByteArray dxf;
+    auto g = [&dxf](int code, const QByteArray &value) { dxf += QByteArray::number(code) + "\n" + value + "\n"; };
+    auto lwpolyline = [&](const QByteArray &layer, const QList<QPointF> &points, bool closed, const QList<double> &bulges = {}) {
+        g(0, "LWPOLYLINE");
+        g(8, layer);
+        g(90, QByteArray::number(points.size()));
+        g(70, closed ? "1" : "0");
+        for (int i = 0; i < points.size(); ++i) {
+            g(10, QByteArray::number(points[i].x()));
+            g(20, QByteArray::number(points[i].y()));
+            if (i < bulges.size())
+                g(42, QByteArray::number(bulges[i]));
+        }
+    };
+    g(0, "SECTION");
+    g(2, "HEADER");
+    g(9, "$ACADVER");
+    g(1, "AC1027");
+    g(9, "$INSUNITS");
+    g(70, "5");
+    g(0, "ENDSEC");
+    g(0, "SECTION");
+    g(2, "TABLES");
+    g(0, "TABLE");
+    g(2, "LTYPE");
+    g(0, "LTYPE");
+    g(2, "DASHED");
+    g(49, "0.5");
+    g(49, "-0.25");
+    g(0, "ENDTAB");
+    g(0, "TABLE");
+    g(2, "LAYER");
+    for (const auto &[name, color, type] : {std::tuple<QByteArray, QByteArray, QByteArray>{"0", "7", "CONTINUOUS"},
+                                            {"WALLS", "1", "CONTINUOUS"}, {"SEATS", "3", "DASHED"}, {"HIDDEN", "-5", "CONTINUOUS"}}) {
+        g(0, "LAYER");
+        g(2, name);
+        g(62, color);
+        g(6, type);
+    }
+    g(0, "ENDTAB");
+    g(0, "ENDSEC");
+    g(0, "SECTION");
+    g(2, "BLOCKS");
+    g(0, "BLOCK");
+    g(2, "SEAT");
+    g(10, "10");
+    g(20, "0");
+    g(0, "LINE");
+    g(8, "0");
+    g(62, "0"); // BYBLOCK
+    g(10, "10");
+    g(20, "0");
+    g(11, "60");
+    g(21, "0");
+    g(0, "CIRCLE");
+    g(8, "0");
+    g(10, "35");
+    g(20, "20");
+    g(40, "10");
+    g(0, "ENDBLK");
+    g(0, "ENDSEC");
+    g(0, "SECTION");
+    g(2, "ENTITIES");
+    lwpolyline("WALLS", {{0, 0}, {1000, 0}, {1000, 500}, {0, 500}}, true);
+    lwpolyline("WALLS", {{0, 0}, {100, 0}}, false, {1});
+    lwpolyline("WALLS", {{2000, 2000}, {3000, 2000}, {3000, 2500}, {2500, 2500}, {2500, 3000}, {2000, 3000}}, true);
+    g(0, "INSERT");
+    g(8, "SEATS");
+    g(62, "5");
+    g(2, "SEAT");
+    g(10, "200");
+    g(20, "100");
+    g(41, "2");
+    g(42, "2");
+    g(50, "90");
+    g(0, "TEXT");
+    g(8, "WALLS");
+    g(10, "480");
+    g(20, "250");
+    g(40, "25");
+    g(1, "Sc\\U+00E8ne %%c50");
+    g(72, "1");
+    g(11, "500");
+    g(21, "250");
+    g(0, "MTEXT");
+    g(8, "WALLS");
+    g(10, "100");
+    g(20, "400");
+    g(40, "20");
+    g(71, "1");
+    g(1, "{\\fArial|b0;Line one}\\PLine two");
+    g(0, "CIRCLE");
+    g(8, "HIDDEN");
+    g(10, "300");
+    g(20, "300");
+    g(40, "10");
+    g(210, "0");
+    g(220, "0");
+    g(230, "-1");
+    g(0, "HATCH");
+    g(8, "WALLS");
+    g(0, "ENDSEC");
+    g(0, "EOF");
+    return dxf;
+}
 
 } // namespace
 
@@ -1232,6 +1375,624 @@ private slots:
         f.plan.undo(); // the area
         f.plan.undo();
         QCOMPARE(f.plan.sheetPages(), QStringList({"front", "side"}));
+    }
+
+    void readsADxfFromAbove() {
+        CadDrawing d;
+        QString error;
+        QVERIFY2(Cad::readDxf(sampleDxf(), &d, &error), qPrintable(error));
+        QCOMPARE(d.unitMm, 10.0);
+        // Layer 0 holds nothing once the seat's lines take the insert's layer.
+        QStringList names;
+        for (const CadDrawing::Layer &l : d.layers)
+            names << l.name;
+        QCOMPARE(names, QStringList({"WALLS", "SEATS", "HIDDEN"}));
+        QVERIFY(d.layers[2].off);
+        QVERIFY(d.layers[1].dashed);
+        QCOMPARE(d.skipped, QString("HATCH 1"));
+        // The room, the arc, the L and the hidden circle; then the seat's line and circle.
+        QCOMPARE(d.paths.size(), 6);
+        QVERIFY(d.paths[0].closed);
+        QCOMPARE(d.paths[0].points.size(), 4);
+        // A bulge of 1 is a half circle, anticlockwise: under its chord.
+        const QPolygonF arc = d.paths[1].points;
+        QVERIFY(std::any_of(arc.cbegin(), arc.cend(), [](const QPointF &p) { return QLineF(p, QPointF(50, -50)).length() < 0.5; }));
+        // The seat: its base taken off, doubled, turned a quarter, where it is inserted.
+        const CadDrawing::Path &line = d.paths[4];
+        QCOMPARE(line.points.size(), 2);
+        QVERIFY(QLineF(line.points[0], QPointF(200, 100)).length() < 1e-6);
+        QVERIFY(QLineF(line.points[1], QPointF(200, 200)).length() < 1e-6);
+        QCOMPARE(line.layer, 1);
+        QCOMPARE(d.colorOf(line), QRgb(0xff0000ff)); // BYBLOCK: the insert's blue
+        QVERIFY(line.dashed);                        // its layer's dashes
+        const QRectF circle = d.paths[5].bounds;
+        QVERIFY(QLineF(circle.center(), QPointF(160, 150)).length() < 0.1);
+        QVERIFY(std::abs(circle.width() - 40) < 0.1);
+        QCOMPARE(d.colorOf(d.paths[5]), d.layers[1].color);
+        // Seen from below (its extrusion down): mirrored across.
+        QVERIFY(QLineF(d.paths[3].bounds.center(), QPointF(-300, 300)).length() < 0.1);
+        // Texts: escapes and codes read, a paragraph a line, aligned as said.
+        QCOMPARE(d.texts.size(), 2);
+        QCOMPARE(d.texts[0].text, QString("Scène Ø50"));
+        QCOMPARE(d.texts[0].at, QPointF(500, 250));
+        QCOMPARE(d.texts[0].halign, 1);
+        QCOMPARE(d.texts[1].text, QString("Line one\nLine two"));
+        QCOMPARE(d.texts[1].valign, 3);
+        // Kept as blocks, the same once unpacked.
+        QCOMPARE(d.blocks.size(), 2);
+        CadDrawing back;
+        QVERIFY(CadDrawing::unpack(d.pack(), &back));
+        QCOMPARE(back.paths.size(), d.paths.size());
+        QCOMPARE(back.texts.size(), d.texts.size());
+        QVERIFY(QLineF(back.paths[4].points[1], QPointF(200, 200)).length() < 1e-4);
+        QCOMPARE(back.bounds, d.bounds);
+        // Not a DXF.
+        QVERIFY(!Cad::readDxf("hello", &back, &error));
+    }
+
+    void sectionStandsInTheRoom() {
+        const QByteArray dxf = sectionDxf();
+        CadDrawing d;
+        QString error;
+        QVERIFY2(Cad::readDxf(dxf, &d, &error), qPrintable(error));
+        Fixture_ f;
+        const QString uuid = f.plan.addUnderlay(d, "Section");
+        QCOMPARE(f.plan.underlays().first().unitMm, 1000.0);
+        QVERIFY(!f.plan.hasStandingDrawing());
+
+        // Its floor's left end, where the plan has (2, 1) m, running along +y.
+        const QPointF floorLeft = f.plan.underlays().first().transform().map(QPointF(0, 2));
+        f.plan.standUnderlay(uuid, floorLeft.x(), floorLeft.y(), 2000, 1000, 2000, 9000);
+        const Underlay u = f.plan.underlays().first();
+        QVERIFY(u.standing);
+        QVERIFY(f.plan.hasStandingDrawing());
+        QVERIFY((u.roomPoint(QPointF(0, 2)) - QVector3D(2000, 1000, 0)).length() < 0.01f);
+        QVERIFY((u.roomPoint(QPointF(10, 8)) - QVector3D(2000, 11000, 6000)).length() < 0.01f);
+        // Seen from the side it shows across; from the front, edge on, not at all.
+        QTransform side;
+        QVERIFY(u.viewTransform("side", &side));
+        QCOMPARE(side.map(QPointF(3, 6)), Plan::project("side", u.roomPoint(QPointF(3, 6))));
+        QTransform front;
+        QVERIFY(!u.viewTransform("front", &front));
+        // The magnet holds on the gallery's corner, and the volume tool takes its heights from there.
+        const QPointF gallery = Plan::project("side", QVector3D(2000, 4000, 4000));
+        const QVariantMap held = f.plan.objectSnapInView("side", gallery.x() + 40, gallery.y() - 30, 100);
+        QCOMPARE(QPointF(held.value("x").toDouble(), held.value("y").toDouble()), gallery);
+        // Not laid on the plan any more: no outline, no corner there.
+        QPointF to;
+        QVERIFY(!f.plan.underlaySnap(QPointF(2000, 1000), 100, &to));
+        // In 3D, its lines stand where it does.
+        bool high = false;
+        for (const auto &l : f.plan.underlayLines())
+            high = high || std::abs(l.first.z() - 6000) < 0.5f || std::abs(l.second.z() - 6000) < 0.5f;
+        QVERIFY(high);
+
+        // Saved and opened again, it still stands.
+        Fixture_ g2;
+        const QString path = f.dir.path() + "/section.lxcad";
+        QVERIFY(f.plan.save(path));
+        QVERIFY(g2.plan.load(path));
+        QCOMPARE(g2.plan.underlays().size(), 1);
+        QVERIFY(g2.plan.underlays().first().standing);
+        QCOMPARE(g2.plan.underlays().first().base, u.base);
+
+        // Laid flat again: back on the plan, its floor point where it stood.
+        f.plan.layUnderlayFlat(uuid);
+        QVERIFY(!f.plan.underlays().first().standing);
+        QVERIFY(QLineF(f.plan.underlays().first().transform().map(QPointF(0, 2)), QPointF(2000, 1000)).length() < 0.01);
+    }
+
+    void readsAPdfsLines() {
+        // A plan printed to PDF by Qt (compressed, y down on its painter):
+        // pipes in blue, one of them in two pieces, the room in black, a
+        // number's tick too short to be a pipe, and a white sheet behind.
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/venue.pdf";
+        {
+            QPdfWriter writer(path);
+            writer.setResolution(72);
+            writer.setPageSize(QPageSize(QPageSize::A4));
+            writer.setPageMargins(QMarginsF(0, 0, 0, 0));
+            QPainter p(&writer);
+            p.fillRect(QRectF(0, 0, 595, 842), Qt::white);
+            p.setPen(QPen(Qt::black, 1));
+            p.drawRect(QRectF(50, 50, 450, 650));
+            p.setPen(QPen(QColor(0, 0, 221), 1));
+            p.drawLine(QPointF(100, 700), QPointF(400, 700));
+            p.drawLine(QPointF(100, 660), QPointF(250, 660));
+            p.drawLine(QPointF(250, 660), QPointF(400, 660));
+            p.drawLine(QPointF(400, 620), QPointF(100, 620));
+            p.drawLine(QPointF(450, 700), QPointF(450, 500));
+            p.drawLine(QPointF(90, 700), QPointF(90, 697));
+            p.setBrush(Qt::magenta);
+            p.setPen(Qt::NoPen);
+            p.drawEllipse(QPointF(300, 300), 20, 20);
+        }
+        CadDrawing d;
+        QString error;
+        QVERIFY2(Cad::readFile(path, &d, &error), qPrintable(error));
+        QVERIFY(d.paperMm > 0);
+        QStringList names;
+        for (const auto &l : d.layers)
+            names << l.name;
+        QVERIFY2(names.contains("Blue #0000DD"), qPrintable(names.join(", ")));
+        QVERIFY(names.contains("Black #000000"));
+        QVERIFY(names.contains("Magenta #FF00FF"));
+        QVERIFY(!names.contains("White #FFFFFF"));
+        // Points, y up: the room's rectangle 450 × 650.
+        bool room = false;
+        for (const auto &p : d.paths)
+            room = room || (d.layers[p.layer].name.startsWith("Black") && qRound(p.bounds.width()) == 450 && qRound(p.bounds.height()) == 650);
+        QVERIFY(room);
+        // The circle, round.
+        for (const auto &p : d.paths)
+            if (d.layers[p.layer].name.startsWith("Magenta"))
+                QVERIFY(p.points.size() >= 16 && qRound(p.bounds.width()) == 40);
+
+        Fixture_ f;
+        const QString uuid = f.plan.addUnderlay(d, "venue");
+        // At 1:100 until said otherwise.
+        QCOMPARE(qRound(f.plan.underlayInfo(uuid).value("scale").toDouble()), 100);
+        f.plan.setUnderlay(uuid, "scale", 50);
+        QCOMPARE(qRound(f.plan.underlayInfo(uuid).value("scale").toDouble()), 50);
+        // Every blue line a metre long or more: three across, the cut one whole, and one up and down.
+        QCOMPARE(f.plan.pipesFromUnderlay(uuid, "Blue #0000DD"), 4);
+        QCOMPARE(f.plan.pipes().size(), 4);
+        const double pt = 25.4 / 72 * 50;
+        for (int i = 0; i < 3; ++i) {
+            const Pipe &p = f.plan.pipes()[i];
+            QCOMPARE(qRound(QLineF(p.a, p.b).length()), qRound(300 * pt));
+            QVERIFY(p.a.x() < p.b.x());
+            QCOMPARE(qRound(p.a.y()), qRound(p.b.y()));
+        }
+        // Numbered from the bottom up.
+        QVERIFY(f.plan.pipes()[0].a.y() < f.plan.pipes()[1].a.y() && f.plan.pipes()[1].a.y() < f.plan.pipes()[2].a.y());
+        QCOMPARE(qRound(QLineF(f.plan.pipes()[3].a, f.plan.pipes()[3].b).length()), qRound(200 * pt));
+        // Again: none, they are there.
+        QCOMPARE(f.plan.pipesFromUnderlay(uuid, "Blue #0000DD"), 0);
+        f.plan.undo();
+        QCOMPARE(f.plan.pipes().size(), 0);
+        // One clicked: the cut line, whole.
+        const Pipe cut = [&] {
+            f.plan.pipesFromUnderlay(uuid, "Blue #0000DD");
+            const Pipe p = f.plan.pipes()[1];
+            f.plan.undo();
+            return p;
+        }();
+        const QPointF onIt = cut.a + (cut.b - cut.a) * 0.2;
+        QVERIFY(!f.plan.pipeFromUnderlayAt(onIt.x(), onIt.y() + 30, 100).isEmpty());
+        QCOMPARE(qRound(QLineF(f.plan.pipes().last().a, f.plan.pipes().last().b).length()), qRound(300 * pt));
+        QVERIFY(f.plan.pipeFromUnderlayAt(onIt.x(), onIt.y() + 3000, 100).isEmpty());
+        // Scaled from a length: that pipe is really 12 m, its left end stays.
+        f.plan.scaleUnderlay(uuid, cut.a.x(), cut.a.y(), cut.b.x(), cut.b.y(), 12000);
+        const QVariantMap line = f.plan.underlayLineAt(onIt.x(), onIt.y(), 100);
+        QCOMPARE(qRound(line.value("x1").toDouble()), qRound(cut.a.x()));
+        QCOMPARE(qRound(line.value("y1").toDouble()), qRound(cut.a.y()));
+        QCOMPARE(qRound(QLineF(line.value("x1").toDouble(), line.value("y1").toDouble(), line.value("x2").toDouble(),
+                               line.value("y2").toDouble()).length()), 12000);
+        // Saved and opened again, still a PDF at its scale.
+        QVERIFY(f.plan.save(dir.path() + "/venue.lxcad"));
+        Plan again(&f.library);
+        QVERIFY(again.load(dir.path() + "/venue.lxcad"));
+        QCOMPARE(qRound(again.underlayInfo(again.underlays().first().uuid).value("scale").toDouble() * 10),
+                 qRound(12000 / (300 * 25.4 / 72) * 10));
+    }
+
+    void straightDrawingLinesAreDrawn() {
+        // A line straight up has empty bounds: it is drawn all the same.
+        Fixture_ f;
+        CadDrawing d;
+        d.layers.append({"0", 0xffffffff, false, false});
+        CadDrawing::Block model;
+        CadDrawing::Path up;
+        up.points = QPolygonF({QPointF(0, -2), QPointF(0, 2)});
+        model.paths.append(up);
+        d.blocks.append(model);
+        d.unitMm = 1000;
+        d.flatten();
+        f.plan.addUnderlay(d, "line");
+        QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+        PlanStyle style;
+        image.fill(style.background);
+        QPainter painter(&image);
+        PlanRenderer::paint(painter, f.plan, PlanRenderer::transform(QRectF(0, 0, 200, 200), QPointF(0, 0), 30), QRectF(0, 0, 200, 200), style);
+        painter.end();
+        int marked = 0;
+        for (int y = 40; y < 160; ++y)
+            for (int x = 95; x <= 105; ++x)
+                marked += image.pixelColor(x, y) != style.background;
+        QVERIFY(marked > 60);
+    }
+
+    void drawingBecomesWallsDoorsAndMore() {
+        // A drawing in metres: a wall line, a room outline, a door's swing,
+        // a drape drawn as a wave, a sub's rectangle.
+        Fixture_ f;
+        CadDrawing d;
+        d.layers.append({"0", 0xffffffff, false, false});
+        CadDrawing::Block model;
+        auto path = [&](QPolygonF pts, bool closed) {
+            CadDrawing::Path p;
+            p.points = pts;
+            p.closed = closed;
+            model.paths.append(p);
+        };
+        path({QPointF(0, 0), QPointF(10, 0)}, false);                                        // a wall
+        path({QPointF(0, 20), QPointF(8, 20), QPointF(8, 26), QPointF(0, 26)}, true);        // a room
+        QPolygonF swing;                                                                      // hinge (2, 0), 0.9 m
+        for (int i = 0; i <= 16; ++i) {
+            const double a = M_PI / 2 * i / 16;
+            swing << QPointF(2 + 0.9 * std::cos(a), 0.9 * std::sin(a));
+        }
+        path(swing, false);
+        QPolygonF wave;
+        for (int i = 0; i <= 40; ++i)
+            wave << QPointF(i * 0.2, 12 + 0.1 * std::sin(i));
+        path(wave, false);
+        path({QPointF(14, 0), QPointF(15.2, 0), QPointF(15.2, 0.8), QPointF(14, 0.8)}, true); // a sub
+        d.blocks.append(model);
+        d.unitMm = 1000;
+        d.flatten();
+        f.plan.addUnderlay(d, "venue");
+
+        // The line: straight, a wall, a pipe, a drape, a door.
+        QVariantMap e = f.plan.underlayElementAt(6000, 30, 100);
+        QVERIFY(e.value("straight").toBool());
+        QVERIFY(!e.value("closed").toBool());
+        QCOMPARE(qRound(e.value("x2").toDouble() - e.value("x1").toDouble()), 10000);
+        // The room: inside it, its outline.
+        e = f.plan.underlayElementAt(4000, 23000, 100);
+        QVERIFY(e.value("closed").toBool());
+        QCOMPARE(e.value("points").toList().size(), 4);
+        // The swing: a door from its hinge along the wall, the leaf toward +y (left of +x).
+        e = f.plan.underlayElementAt(2000 + 900 * std::cos(0.7), 900 * std::sin(0.7), 50);
+        const QVariantMap door = e.value("door").toMap();
+        QVERIFY(!door.isEmpty());
+        QCOMPARE(qRound(door.value("x1").toDouble()), 2000);
+        QCOMPARE(qRound(door.value("y1").toDouble()), 0);
+        // The wave: a drape end to end.
+        e = f.plan.underlayElementAt(4000, 12050, 150);
+        QVERIFY(!e.value("straight").toBool());
+        const QVariantMap drape = e.value("drape").toMap();
+        QCOMPARE(qRound(drape.value("x2").toDouble() - drape.value("x1").toDouble()), 8000);
+
+        // Walls round the room: four, grouped, into the corners.
+        e = f.plan.underlayElementAt(4000, 23000, 100);
+        QVERIFY(!f.plan.addWall(e.value("points").toList(), true, 200, 3000).isEmpty());
+        QCOMPARE(f.plan.tapes().size(), 4);
+        for (const Tape &t : f.plan.tapes()) {
+            QVERIFY(t.isWall());
+            QCOMPARE(t.group, f.plan.tapes().first().group);
+            QCOMPARE(qRound(t.size().height()), 200);
+        }
+        QCOMPARE(qRound(f.plan.tapes().first().size().width()), 8200);
+        f.plan.undo();
+        QCOMPARE(f.plan.tapes().size(), 0);
+
+        // The wall, then the door in it: two pieces and a lintel over 2.1 m.
+        QVERIFY(!f.plan.addWall(QVariantList{QPointF(0, 0), QPointF(10000, 0)}, false, 200, 4000).isEmpty());
+        QCOMPARE(qRound(f.plan.tapes().first().size().width()), 10000);
+        QVERIFY(!f.plan.addDoor(door.value("x1").toDouble(), door.value("y1").toDouble(), door.value("x2").toDouble(),
+                                door.value("y2").toDouble(), 2100, door.value("flip").toBool()).isEmpty());
+        QList<double> widths;
+        double lintel = 0;
+        QString group;
+        for (const Tape &t : f.plan.tapes()) {
+            if (t.isDoor()) {
+                group = t.group;
+                continue;
+            }
+            QVERIFY(t.isWall());
+            widths << qRound(t.size().width());
+            if (t.base > 0)
+                lintel = t.base;
+        }
+        std::sort(widths.begin(), widths.end());
+        QCOMPARE(widths, QList<double>({900, 2000, 7100}));
+        QCOMPARE(lintel, 2100.0);
+        QVERIFY(!group.isEmpty());
+        for (const Tape &t : f.plan.tapes())
+            QCOMPARE(t.group, group);
+
+        // A sub and a hung line array: boxes that say what they are, saved so.
+        e = f.plan.underlayElementAt(14600, 400, 100);
+        QVERIFY(e.value("closed").toBool());
+        QVERIFY(!f.plan.extrudeOutline(e.value("points").toList(), 600, false, 0, "sub").isEmpty());
+        QVERIFY(!f.plan.extrudeOutline(e.value("points").toList(), 4000, false, 6000, "array").isEmpty());
+        QTemporaryDir dir;
+        QVERIFY(f.plan.save(dir.path() + "/roles.lxcad"));
+        Plan again(&f.library);
+        QVERIFY(again.load(dir.path() + "/roles.lxcad"));
+        QStringList roles;
+        for (const Tape &t : again.tapes())
+            roles << (t.isDoor() ? QString("door%1").arg(qRound(t.tall)) : t.role);
+        std::sort(roles.begin(), roles.end());
+        QCOMPARE(roles, QStringList({"array", "door2100", "sub", "wall", "wall", "wall"}));
+        // Drawn on the plan without trouble.
+        QImage image(400, 300, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        PlanRenderer::paint(painter, again, PlanRenderer::transform(QRectF(0, 0, 400, 300), QPointF(5000, 0), 30), QRectF(0, 0, 400, 300),
+                            PlanStyle());
+    }
+
+    void wallsMeetCleanly() {
+        auto line = [](QPointF a, QPointF b) { return QVariantMap{{"points", QVariantList{a, b}}, {"closed", false}}; };
+        auto has = [](const QPolygonF &poly, QPointF p) {
+            for (const QPointF &q : poly)
+                if (QLineF(q, p).length() < 1)
+                    return true;
+            return false;
+        };
+        {
+            // Four lines round a room, picked together: one outline, the walls outside it, mitred.
+            Fixture_ f;
+            const QStringList made = f.plan.addWalls({line({0, 0}, {8000, 0}), line({8000, 0}, {8000, 6000}),
+                                                      line({0, 6000}, {8000, 6000}), line({0, 0}, {0, 6000})},
+                                                     200, 3000, "wall", 1);
+            QCOMPARE(made.size(), 4);
+            QPolygonF all;
+            for (const Tape &t : f.plan.tapes())
+                all += t.outline();
+            QCOMPARE(all.boundingRect(), QRectF(-200, -200, 8400, 6400));
+            // The front wall: its inner face on the line, its ends cut at 45°.
+            const Tape *front = nullptr;
+            for (const Tape &t : f.plan.tapes())
+                if (t.outline().boundingRect().bottom() <= 1)
+                    front = &t;
+            QVERIFY(front);
+            const QPolygonF o = front->outline();
+            QVERIFY(has(o, {0, 0}) && has(o, {8000, 0}) && has(o, {-200, -200}) && has(o, {8200, -200}));
+            // Inside instead: within the room.
+            f.plan.undo();
+            f.plan.addWalls({line({0, 0}, {8000, 0}), line({8000, 0}, {8000, 6000}), line({0, 6000}, {8000, 6000}), line({0, 0}, {0, 6000})},
+                            200, 3000, "wall", -1);
+            all.clear();
+            for (const Tape &t : f.plan.tapes())
+                all += t.outline();
+            QCOMPARE(all.boundingRect(), QRectF(0, 0, 8000, 6000));
+            // What would be laid, shown before.
+            QCOMPARE(f.plan.wallFootprints({line({0, 9000}, {4000, 9000})}, 200).size(), 1);
+        }
+        {
+            // A wall, then another from its end: both mitred at the corner.
+            Fixture_ f;
+            f.plan.addWall({QPointF(0, 0), QPointF(5000, 0)}, false, 200, 3000);
+            f.plan.addWall({QPointF(5000, 0), QPointF(5000, 4000)}, false, 200, 3000);
+            QCOMPARE(f.plan.tapes().size(), 2);
+            QVERIFY(has(f.plan.tapes()[0].outline(), {5100, -100}) && has(f.plan.tapes()[0].outline(), {4900, 100}));
+            QVERIFY(has(f.plan.tapes()[1].outline(), {5100, -100}) && has(f.plan.tapes()[1].outline(), {4900, 100}));
+            // One coming onto its side stops on its face.
+            f.plan.addWall({QPointF(2500, 3000), QPointF(2500, 0)}, false, 200, 3000);
+            QCOMPARE(qRound(f.plan.tapes()[2].outline().boundingRect().top()), 100);
+            QCOMPARE(qRound(f.plan.tapes()[2].outline().boundingRect().bottom()), 3000);
+            // A door in the mitred wall: the corner kept on the piece left.
+            f.plan.addDoor(1000, 0, 1900, 0, 2100);
+            bool corner = false;
+            int pieces = 0;
+            for (const Tape &t : f.plan.tapes())
+                if (t.isWall() && t.outline().boundingRect().bottom() <= 101) {
+                    ++pieces;
+                    corner = corner || has(t.outline(), {5100, -100});
+                }
+            QCOMPARE(pieces, 3);
+            QVERIFY(corner);
+            f.plan.addWalls({line({0, 6000}, {3000, 6000}), line({3000, 6000}, {3000, 9000}), line({3000, 9000}, {0, 9000}),
+                             line({0, 9000}, {0, 6000})}, 300, 3000, "wall", 1);
+            f.plan.addWalls({line({6000, 6000}, {9000, 8000})}, 1000, 1200, "barrier", 1);
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+                f.plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/walls.lxcad");
+        }
+        {
+            // A line drawn on the plan made into a wall, in its place, in one undo.
+            Fixture_ f;
+            const QString drawn = f.plan.addShape("line", 0, 0, 4000, 0);
+            const QVariantMap e = f.plan.shapeElementAt(2000, 50, 100);
+            QCOMPARE(e.value("source").toString(), drawn);
+            QVERIFY(e.value("straight").toBool() && e.contains("door") && e.contains("drape"));
+            f.plan.beginBatch();
+            f.plan.addWalls({QVariantMap{{"points", e.value("points")}, {"closed", false}}}, 200, 3000, "wall", 0);
+            f.plan.removeShapes({drawn});
+            f.plan.endBatch();
+            QCOMPARE(f.plan.tapes().size(), 1);
+            QVERIFY(f.plan.tapes().first().isWall());
+            f.plan.undo();
+            QCOMPARE(f.plan.tapes().size(), 1);
+            QCOMPARE(f.plan.tapes().first().kind, QString("line"));
+            // A rectangle drawn: an outline.
+            const QString rect = f.plan.addShape("rect", 0, 2000, 2000, 3000);
+            QVERIFY(f.plan.shapeElement(rect).value("closed").toBool());
+        }
+    }
+
+    void picksJoinIntoOne() {
+        Fixture_ f;
+        // A swing (a quarter circle about 0,0, radius 900, from +y to +x) and its leaf, picked apart.
+        QVariantList arc;
+        for (int i = 0; i <= 12; ++i)
+            arc.append(QPointF(900 * std::sin(i * M_PI / 24), 900 * std::cos(i * M_PI / 24)));
+        const QVariantMap swing{{"points", arc}, {"closed", false}};
+        const QVariantMap leaf{{"points", QVariantList{QPointF(0, 0), QPointF(0, 900)}}, {"closed", false}};
+        const QVariantMap door = f.plan.joinElements({swing, leaf}).value("door").toMap();
+        // The leaf stands up the y axis: the opening runs along x, from the hinge.
+        QCOMPARE(qRound(door.value("x1").toDouble()), 0);
+        QCOMPARE(qRound(door.value("y1").toDouble()), 0);
+        QCOMPARE(qRound(door.value("x2").toDouble()), 900);
+        QCOMPARE(qRound(door.value("y2").toDouble()), 0);
+        // The leaf the other way: the opening along y.
+        const QVariantMap other{{"points", QVariantList{QPointF(0, 0), QPointF(900, 0)}}, {"closed", false}};
+        const QVariantMap door2 = f.plan.joinElements({swing, other}).value("door").toMap();
+        QCOMPARE(qRound(door2.value("x2").toDouble()), 0);
+        QCOMPARE(qRound(door2.value("y2").toDouble()), 900);
+        // A wall line ending at the swing, joined with it: the wall leaves the door out, square at its end.
+        const QVariantMap wallLine{{"points", QVariantList{QPointF(-3000, 900), QPointF(0, 900)}}, {"closed", false}};
+        const QVariantMap withWall = f.plan.joinElements({wallLine, swing, other});
+        QVERIFY(withWall.contains("door"));
+        const QVariantList wp = withWall.value("wallParts").toList();
+        QCOMPARE(wp.size(), 1);
+        QCOMPARE(wp.first().toMap().value("points").toList().size(), 2);
+        // Made in a wall along x: cut out of it.
+        f.plan.addWall({QPointF(-3000, -100), QPointF(4000, -100)}, false, 200, 3000);
+        f.plan.addDoor(door.value("x1").toDouble(), door.value("y1").toDouble(), door.value("x2").toDouble(), door.value("y2").toDouble(),
+                       2100, door.value("flip").toBool());
+        int walls = 0;
+        for (const Tape &t : f.plan.tapes())
+            walls += t.isWall();
+        QCOMPARE(walls, 3);
+        // Two drawn lines end to end: one run, both shapes its sources; straight ones one straight line.
+        const QString a = f.plan.addShape("line", 0, 5000, 2000, 5000), b = f.plan.addShape("line", 2000, 5000, 2000, 7000);
+        const QVariantMap l = f.plan.joinElements({f.plan.shapeElement(a), f.plan.shapeElement(b)});
+        QCOMPARE(l.value("parts").toList().size(), 1);
+        QCOMPARE(l.value("points").toList().size(), 3);
+        QCOMPARE(l.value("sources").toList().size(), 2);
+        QVERIFY(!l.value("straight").toBool());
+        const QString c = f.plan.addShape("line", 2000, 5000, 5000, 5000);
+        const QVariantMap s = f.plan.joinElements({f.plan.shapeElement(a), f.plan.shapeElement(c)});
+        QVERIFY(s.value("straight").toBool());
+        QCOMPARE(qRound(s.value("x2").toDouble() - s.value("x1").toDouble()), 5000);
+    }
+
+    void readsAPdfsLayers() {
+        // A PDF with layers of its own (optional content), one turned off, a
+        // form drawn twice, a CMYK stroke, a curve, and text left out.
+        const QByteArray content =
+            "/OC /L1 BDC 0 0 1 RG 10 10 m 300 10 l S EMC\n"
+            "/OC /L2 BDC 1 0 0 0 K 10 50 m 10 150 l S q 1 0 0 1 100 0 cm /F Do Q q 1 0 0 1 200 0 cm /F Do Q EMC\n"
+            "BT /F1 12 Tf 10 200 Td (Stage) Tj ET\n"
+            "10 300 m 10 350 60 350 60 300 c S\n";
+        const QByteArray form = "0 0 m 0 40 l 40 40 l 40 0 l h S";
+        QByteArray pdf = "%PDF-1.5\n";
+        auto obj = [&](int n, const QByteArray &body) { pdf += QByteArray::number(n) + " 0 obj\n" + body + "\nendobj\n"; };
+        obj(1, "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] /D << /OFF [7 0 R] >> >> >>");
+        obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 400] >>");
+        obj(3, "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Properties << /L1 6 0 R /L2 7 0 R >> /XObject << /F 5 0 R >> >> >>");
+        obj(4, "<< /Length " + QByteArray::number(content.size()) + " >>\nstream\n" + content + "\nendstream");
+        obj(5, "<< /Type /XObject /Subtype /Form /BBox [0 0 50 50] /Length " + QByteArray::number(form.size()) + " >>\nstream\n" + form + "\nendstream");
+        obj(6, "<< /Type /OCG /Name (Pipes) >>");
+        obj(7, "<< /Type /OCG /Name <FEFF00570061006C006C0073> >>"); // "Walls", UTF-16
+        pdf += "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        CadDrawing d;
+        QString error;
+        QVERIFY2(Cad::readPdf(pdf, &d, &error), qPrintable(error));
+        QStringList names;
+        for (const auto &l : d.layers)
+            names << l.name + (l.off ? " off" : "");
+        QCOMPARE(names, QStringList({"Pipes", "Walls off", "0"}));
+        QCOMPARE(d.paths.size(), 5);
+        // The form twice, 100 and 200 points over, closed.
+        QList<double> lefts;
+        for (const auto &p : d.paths)
+            if (p.closed)
+                lefts << p.bounds.left();
+        std::sort(lefts.begin(), lefts.end());
+        QCOMPARE(lefts, QList<double>({100, 200}));
+        // CMYK cyan is cyan.
+        QCOMPARE(QColor(d.colorOf(d.paths[1])).name(), QString("#00ffff"));
+        QVERIFY(d.skipped.contains("text 1"));
+        // A protected file is said to be so.
+        QVERIFY(!Cad::readPdf(QByteArray(pdf).replace("<< /Root 1 0 R >>", "<< /Root 1 0 R /Encrypt 9 0 R >>"), &d, &error));
+        QCOMPARE(error, QString("encrypted"));
+    }
+
+    void drawingLiesUnderThePlan() {
+        Fixture_ f;
+        CadDrawing d;
+        QString error;
+        QVERIFY(Cad::readDxf(sampleDxf(), &d, &error));
+        const QString uuid = f.plan.addUnderlay(d, "Venue");
+        QCOMPARE(f.plan.underlays().size(), 1);
+        QCOMPARE(f.plan.underlays().first().unitMm, 10.0);
+        {
+            // A file saying millimetres for a venue drawn in metres: the guess wins.
+            Fixture_ g;
+            CadDrawing m = d;
+            m.unitMm = 1;
+            m.bounds = QRectF(0, 0, 110, 30);
+            g.plan.addUnderlay(m, "Section");
+            QCOMPARE(g.plan.underlays().first().unitMm, 1000.0);
+        }
+        // What the file turned off stays off.
+        QCOMPARE(f.plan.underlays().first().hiddenLayers, QStringList({"HIDDEN"}));
+        // An empty plan's extent is the drawing's.
+        QVERIFY(f.plan.extent().contains(QRectF(0, 0, 10000, 5000)));
+        // The magnet holds on its corners.
+        QCOMPARE(f.plan.objectSnap(9950, 4960, 100).value("x").toDouble(), 10000.0);
+        QCOMPARE(f.plan.objectSnap(9950, 4960, 100).value("y").toDouble(), 5000.0);
+        // Its 0 moved to a corner of the room, and back.
+        f.plan.setUnderlayZero(uuid, 10000, 5000);
+        QCOMPARE(f.plan.underlays().first().offset, QPointF(-10000, -5000));
+        f.plan.undo();
+        QCOMPARE(f.plan.underlays().first().offset, QPointF(0, 0));
+        // The plan's own 0 moved takes the drawing along.
+        f.plan.setOrigin(1000, 0);
+        QCOMPARE(f.plan.underlays().first().offset, QPointF(-1000, 0));
+        f.plan.undo();
+        // Turned and in metres it lies elsewhere.
+        f.plan.setUnderlay(uuid, "rotation", 90);
+        QCOMPARE(qRound(f.plan.objectSnap(-5000, 10000, 100).value("x").toDouble()), -5000);
+        f.plan.undo();
+        // The room stood up as a stage: a plain box, what stands in it on its top.
+        const QString deck = f.plan.extrudeOutlineAt(5000, 2500, 50, 1000, true);
+        QVERIFY(!deck.isEmpty());
+        const Tape *box = nullptr;
+        for (const Tape &t : f.plan.tapes())
+            if (t.uuid == deck)
+                box = &t;
+        QVERIFY(box && box->isBox() && box->points.isEmpty());
+        QCOMPARE(qRound(f.plan.floorAt(QPointF(5000, 2500))), 1000);
+        // The L-shaped riser: a box of its outline, its notch empty.
+        const QString riser = f.plan.extrudeOutlineAt(22000, 28000, 50, 400, true);
+        QVERIFY(!riser.isEmpty());
+        const Tape &l = f.plan.tapes().last();
+        QCOMPARE(l.points.size(), 6);
+        QCOMPARE(qRound(f.plan.floorAt(QPointF(22000, 28000))), 400);
+        QCOMPARE(qRound(f.plan.floorAt(QPointF(28000, 28000))), 0);
+        QCOMPARE(f.plan.boxes(0).last().toMap().value("points").toList().size(), 6);
+        // A gallery: the same outline 4 m up, half a metre thick.
+        const QString gallery = f.plan.extrudeOutlineAt(22000, 28000, 50, 500, false, 4000);
+        QVERIFY(!gallery.isEmpty());
+        QCOMPARE(f.plan.tapes().last().base, 4000.0);
+        QCOMPARE(f.plan.tapes().last().tall, 500.0);
+        // Nothing closed there.
+        QVERIFY(f.plan.extrudeOutlineAt(50000, 50000, 50, 400).isEmpty());
+        // A layer turned off leaves its lines out of the magnet and the 3D floor.
+        const qsizetype lines = f.plan.underlayLines().size();
+        f.plan.setUnderlayLayer(uuid, "SEATS", false);
+        QVERIFY(f.plan.underlayLines().size() < lines);
+        // Saved and opened again, all of it is there.
+        const QString path = f.dir.path() + "/venue.lxcad";
+        QVERIFY(f.plan.save(path));
+        Plan again(&f.library);
+        QVERIFY(again.load(path));
+        QCOMPARE(again.underlays().size(), 1);
+        QCOMPARE(again.underlays().first().hiddenLayers, QStringList({"HIDDEN", "SEATS"}));
+        const auto drawing = again.underlayDrawing(again.underlays().first().data);
+        QVERIFY(drawing);
+        QCOMPARE(drawing->paths.size(), d.paths.size());
+        QCOMPARE(again.tapes().last().points.size(), 6);
+        // Drawn on the plan without trouble, and taken away.
+        QImage image(400, 300, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        PlanRenderer::paint(painter, again, PlanRenderer::transform(QRectF(0, 0, 400, 300), QPointF(5000, 2500), 30),
+                            QRectF(0, 0, 400, 300), PlanStyle());
+        painter.end();
+        again.removeUnderlay(again.underlays().first().uuid);
+        QVERIFY(again.underlays().isEmpty());
+    }
+
+    void outlinesAreFilledWithTriangles() {
+        const QPolygonF l{{0, 0}, {10, 0}, {10, 5}, {5, 5}, {5, 10}, {0, 10}};
+        for (const QPolygonF &outline : {l, QPolygonF(QList<QPointF>(l.crbegin(), l.crend()))}) {
+            const QList<int> tris = PrismGeometry::triangulate(outline);
+            QCOMPARE(tris.size(), 12);
+            double area = 0;
+            for (int i = 0; i < tris.size(); i += 3) {
+                const QPointF a = outline[tris[i]], b = outline[tris[i + 1]], c = outline[tris[i + 2]];
+                const double twice = (b.x() - a.x()) * (c.y() - a.y()) - (b.y() - a.y()) * (c.x() - a.x());
+                QVERIFY(twice > 0); // anticlockwise
+                area += twice / 2;
+            }
+            QCOMPARE(area, 75.0);
+        }
     }
 
     void stagesRaiseWhatStandsOnThem() {
@@ -5004,6 +5765,76 @@ private slots:
     }
 
     // Needs a GPU-backed window (picking in 3D does), so it skips offscreen.
+    // A 3D picture of a plan, for looking at by hand: LXCAD_PLAN_SHOT=plan.lxcad and LXCAD_SHOTS=folder.
+    void stageShotOfAPlan() {
+        if (qEnvironmentVariableIsEmpty("LXCAD_PLAN_SHOT") || qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+            QSKIP("LXCAD_PLAN_SHOT and LXCAD_SHOTS not set");
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(new FakePicker, library);
+        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        if (!QSGRendererInterface::isApiRhiBased(window->rendererInterface()->graphicsApi()))
+            QSKIP("no GPU-backed window here: run it with a display");
+        Plan *plan = backend.plan();
+        if (qEnvironmentVariable("LXCAD_PLAN_SHOT") == "arrays") {
+            // Two line arrays under a pipe, before a long wall built in pieces.
+            plan->addPipe(-7000, 0, 7000, 0, 10300, "PA");
+            plan->addLineArray("la-k2", 12, -4500, 0, 0, 10000);
+            plan->addLineArray("db-v8", 8, 4500, 0, 0, 10000);
+            auto line = [](double x1, double y1, double x2, double y2) {
+                return QVariantMap{{"points", QVariantList{QPointF(x1, y1), QPointF(x2, y2)}}, {"closed", false}};
+            };
+            plan->addWalls({line(-12000, 6000, -4000, 6000), line(-4000, 6000, 4000, 6000), line(4000, 6000, 12000, 6000)}, 200, 9000, "wall", 0);
+            const QString subs = plan->addSubs("la-ks28", 4, 2, -3500, -1500, 0);
+            plan->setSubs(subs, "cardioid", true);
+            plan->addSubs("db-sl-sub", 2, 1, 3500, -1500, 0);
+            plan->addWalls({line(-8000, -3500, 8000, -3500)}, 1100, 1200, "barrier", 0);
+            // A black drape behind, to tell the arrays from in a sketch.
+            plan->addShape("drape", -9000, 2000, 9000, 2000);
+            plan->clearSelection();
+        } else {
+            QVERIFY(plan->load(qEnvironmentVariable("LXCAD_PLAN_SHOT")));
+        }
+        window->setProperty("mode", 2);
+        QTest::qWait(1500);
+        window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d.png");
+        window->setProperty("sketch3d", true);
+        QTest::qWait(800);
+        window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-sketch.png");
+        // Nearer: LXCAD_SHOT_AT=x,y,z (scene units, 10 mm) looked at from LXCAD_SHOT_FROM=pitch,yaw,distance.
+        if (const QStringList at = qEnvironmentVariable("LXCAD_SHOT_AT").split(','), from = qEnvironmentVariable("LXCAD_SHOT_FROM").split(',');
+            at.size() == 3 && from.size() == 3) {
+            QObject *orbit = window->findChild<QObject *>("orbit"), *camera = window->findChild<QObject *>("camera3d");
+            QVERIFY(orbit && camera);
+            orbit->setProperty("position", QVector3D(at[0].toFloat(), at[1].toFloat(), at[2].toFloat()));
+            orbit->setProperty("eulerRotation", QVector3D(from[0].toFloat(), from[1].toFloat(), 0));
+            camera->setProperty("position", QVector3D(0, 0, from[2].toFloat()));
+            QTest::qWait(600);
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near-sketch.png");
+            window->setProperty("sketch3d", false);
+            QTest::qWait(600);
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near.png");
+        }
+        plan->clearSelection();
+    }
+
     void stageDragsFixtures() {
         QTemporaryDir dir;
         Translator translator(dir.path() + "/language");
@@ -5015,6 +5846,9 @@ private slots:
         qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
         qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
@@ -5064,6 +5898,586 @@ private slots:
         QVERIFY(plan->fixtures().first().pipe.isEmpty());
     }
 
+    // A line array selected: the inspector shows its cabinets, angles and weight; the plan draws them.
+    void windowShowsALineArray() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(new FakePicker, library);
+        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->setProperty("mode", 0);
+        window->setProperty("plotView", "top");
+        Plan *plan = backend.plan();
+        plan->addPipe(-6000, 0, 6000, 0, 10200, "Front");
+        const QString left = plan->addLineArray("la-k2", 12, -4000, 0, 0, 10000);
+        plan->addLineArray("db-v8", 8, 4000, 0, 0, 10000);
+        auto *planView = item(window->contentItem(), "planView");
+        QVERIFY(planView);
+        planView->setProperty("pxPerMeter", 45.0);
+        planView->setProperty("centerX", 0.0);
+        planView->setProperty("centerY", 0.0);
+        plan->select(left);
+        QTRY_VERIFY(item(window->contentItem(), "lineArraySection") && item(window->contentItem(), "lineArraySection")->isVisible());
+        QVERIFY(item(window->contentItem(), "arraySplay0") && item(window->contentItem(), "arraySplay0")->isVisible());
+        QVERIFY(!item(window->contentItem(), "shapeWidth")->isVisible());
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+            QTest::qWait(300);
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/linearray-top.png");
+            window->setProperty("plotView", "side");
+            QTest::qWait(300);
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/linearray-side.png");
+            window->setProperty("plotView", "front");
+            QTest::qWait(300);
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/linearray-front.png");
+        }
+        for (const QString &w : std::as_const(warnings))
+            QVERIFY2(!w.contains("Inspector.qml") && !w.contains("Main.qml"), qPrintable(w));
+    }
+
+    // A line array: a maker's cabinets hung in a J from their frame, its weight on the truss it hangs from.
+    void subsStandAndWeigh() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        // Four KS28 side by side, two high, facing the audience.
+        const QString uuid = plan.addSubs("la-ks28", 4, 2, 1000, -2000, 0);
+        QVERIFY(!uuid.isEmpty());
+        const Tape &t = plan.tapes().first();
+        QVERIFY(t.isSubBlock() && t.isDetailed());
+        QCOMPARE(qRound(t.size().width()), 4 * 1340);
+        QCOMPARE(qRound(t.size().height()), 719);
+        QCOMPARE(qRound(t.tall), 2 * 550);
+        QVariantMap info = plan.subInfo(uuid, 0);
+        QCOMPARE(info.value("cabinets").toInt(), 8);
+        QCOMPARE(qRound(info.value("kg").toDouble()), 8 * 79);
+        // Facing -Y: every front toward the audience.
+        for (const SubShape::Cabinet &c : Subwoofer::shape(plan.tapes().first()).cabinets)
+            QVERIFY(c.box[0].y() < c.box[4].y());
+        // Cardioid: the second of each stack turned back, its front upstage.
+        plan.setSubs(uuid, "cardioid", true);
+        QCOMPARE(plan.subInfo(uuid, 0).value("turned").toInt(), 4);
+        for (const SubShape::Cabinet &c : Subwoofer::shape(plan.tapes().first()).cabinets)
+            QCOMPARE(c.box[0].y() > c.box[4].y(), c.turned);
+        // A d&b cardioid sub turns none back, its own driver does.
+        plan.setSubs(uuid, "model", "db-sl-sub");
+        QCOMPARE(plan.subInfo(uuid, 0).value("turned").toInt(), 0);
+        QVERIFY(plan.subInfo(uuid, 0).value("cardioidBuiltIn").toBool());
+        QCOMPARE(qRound(plan.tapes().first().size().width()), 4 * 1300);
+        // Saved and read back as it was; drawn in detail in 3D, not as a box.
+        Plan copy(&library);
+        QVERIFY(copy.fromJson(plan.toJson()));
+        const Tape &after = copy.tapes().first();
+        QCOMPARE(after.subModel, QString("db-sl-sub"));
+        QCOMPARE(after.subCount, 4);
+        QCOMPARE(after.subStack, 2);
+        QVERIFY(after.subCardioid);
+        QCOMPARE(copy.detailed(0).size(), 1);
+        QCOMPARE(copy.boxes(0).size(), 0);
+        // No longer a sub: a plain box.
+        plan.setSelected("role", "");
+        QVERIFY(plan.tapes().first().subModel.isEmpty());
+
+        // Over picks: those that touch are one block, filled with as many as fit; apart, a block each.
+        Plan picked(&library);
+        auto rect = [](double x0, double x1) {
+            return QVariant(QVariantList{QPointF(x0, 0), QPointF(x1, 0), QPointF(x1, 700), QPointF(x0, 700)});
+        };
+        const QStringList made = picked.addSubsOver({rect(0, 1340), rect(1340, 2680), rect(2680, 4020), rect(9000, 10340)}, "la-ks28", 1);
+        QCOMPARE(made.size(), 2);
+        QList<int> counts;
+        for (const Tape &s : picked.tapes())
+            counts << s.subCount;
+        std::sort(counts.begin(), counts.end());
+        QCOMPARE(counts, (QList<int>{1, 3}));
+        for (const Tape &s : picked.tapes())
+            QVERIFY(std::abs(std::remainder(s.rotation, 360.0)) < 0.01);
+    }
+
+    void doorJoinsAreFilledIn3d() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        // Straight and at a slant: a sliver across each side of the lintel, where the walls either side are.
+        for (const double turn : {0.0, 30.0}) {
+            Plan plan(&library);
+            const QTransform r = QTransform().rotate(turn);
+            const QPointF a = r.map(QPointF(-4000, 0)), b = r.map(QPointF(4000, 0));
+            const QVariantMap line{{"points", QVariantList{a, b}}, {"closed", false}};
+            QCOMPARE(plan.addWalls({line}, 200, 3000, "wall", 0).size(), 1);
+            const QPointF d1 = r.map(QPointF(-500, 0)), d2 = r.map(QPointF(500, 0));
+            QVERIFY(!plan.addDoor(d1.x(), d1.y(), d2.x(), d2.y(), 2100, false).isEmpty());
+            const QVariantList boxes = plan.boxes(0);
+            QCOMPARE(boxes.size(), 3 + 2);
+            QList<double> at;
+            for (const QVariant &v : boxes) {
+                const QVariantMap m = v.toMap();
+                if (qRound(m.value("width").toDouble()) != 40)
+                    continue;
+                QCOMPARE(qRound(m.value("height").toDouble()), 900 - 2);
+                at << QTransform().rotate(-turn).map(QPointF(m.value("x").toDouble(), m.value("y").toDouble())).x();
+            }
+            std::sort(at.begin(), at.end());
+            QCOMPARE(at.size(), 2);
+            QVERIFY(std::abs(at[0] + 500) < 2 && std::abs(at[1] - 500) < 2);
+        }
+    }
+
+    void barrierFacesItsAudience() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        auto line = [](double x1, double y1, double x2, double y2) {
+            return QVariantMap{{"points", QVariantList{QPointF(x1, y1), QPointF(x2, y2)}}, {"closed", false}};
+        };
+        // Drawn either way, its crowd is downstage (-Y), in sections of a metre.
+        for (const QVariantMap &l : {line(-4000, -3000, 4000, -3000), line(4000, -3000, -4000, -3000)}) {
+            Plan p(&library);
+            QCOMPARE(p.addWalls({l}, 1100, 1200, "barrier", 0).size(), 1);
+            const Tape &t = p.tapes().first();
+            QVERIFY(t.isBarrier() && t.isDetailed());
+            const Barrier::Layout b = Barrier::layout(t);
+            QVERIFY(b.audience.y() < -0.99);
+            QCOMPARE(b.sections, 8);
+            QCOMPARE(p.boxes(0).size(), 0);
+            QCOMPARE(p.detailed(0).size(), 1);
+        }
+        // Flipped, the other side; kept when saved.
+        plan.addWalls({line(-4000, -3000, 4000, -3000)}, 1100, 1200, "barrier", 0);
+        plan.setSelected("flip", true);
+        QVERIFY(Barrier::layout(plan.tapes().first()).audience.y() > 0.99);
+        Plan copy(&library);
+        QVERIFY(copy.fromJson(plan.toJson()));
+        QVERIFY(copy.tapes().first().flip);
+    }
+
+    void lineArrayHangsAndWeighs() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        // Twelve K2 facing the audience, the frame's top at 10 m.
+        const QString uuid = plan.addLineArray("la-k2", 12, 0, 0, 0, 10000);
+        QVERIFY(!uuid.isEmpty());
+        const Tape *t = &plan.tapes().first();
+        QVERIFY(t->isLineArray());
+        QCOMPARE(t->arraySplays.size(), 11);
+        // Every angle one its rigging has.
+        const ArrayModel *k2 = ArrayModel::find("la-k2");
+        for (double a : t->arraySplays)
+            QVERIFY(k2->angles.contains(a));
+        // All straight: as long as its cabinets and frame, all the weight there is.
+        for (int i = 0; i < 11; ++i)
+            plan.setArraySplay(uuid, i, 0);
+        QVariantMap info = plan.lineArrayInfo(uuid, 0);
+        QCOMPARE(qRound(info.value("length").toDouble()), qRound(12 * k2->height + k2->frameHeight));
+        QCOMPARE(qRound(info.value("kg").toDouble()), qRound(12 * 56 + 98.0));
+        QCOMPARE(qRound(plan.tapes().first().base), qRound(10000 - 12 * k2->height - k2->frameHeight));
+        // Straight down, it reaches no farther forward than its depth.
+        const ArrayShape straight = LineArray::shape(plan.tapes().first());
+        QCOMPARE(straight.cabinets.size(), 12);
+        QVERIFY(std::abs(straight.cabinets.last()[3].y() - straight.cabinets.first()[0].y()) < 1);
+        // Curved: its lower cabinets aim down, their fronts turning back under it (toward the stage, +Y), as a J;
+        // its bottom rises a little; it stays hung where it was.
+        const QVector3D pickup = straight.pickup;
+        for (int i = 0; i < 11; ++i)
+            plan.setArraySplay(uuid, i, 5);
+        const ArrayShape curved = LineArray::shape(plan.tapes().first());
+        QVERIFY(curved.cabinets.last()[3].y() > straight.cabinets.last()[3].y() + 500);
+        QVERIFY(curved.lowest > straight.lowest);
+        QVERIFY((curved.pickup - pickup).length() < 1);
+        // An angle its rigging has not is set to the nearest it has.
+        plan.setArraySplay(uuid, 0, 6.2);
+        QCOMPARE(plan.tapes().first().arraySplays.first(), 5.0);
+        // Fewer cabinets; another maker's; it keeps hanging where it was.
+        plan.setLineArray(uuid, "count", 8);
+        QCOMPARE(plan.tapes().first().arraySplays.size(), 7);
+        plan.setLineArray(uuid, "model", "db-v8");
+        QCOMPARE(plan.tapes().first().arrayModel, QString("db-v8"));
+        QVERIFY((LineArray::shape(plan.tapes().first()).pickup - pickup).length() < 1);
+        info = plan.lineArrayInfo(uuid, 0);
+        QCOMPARE(qRound(info.value("kg").toDouble() * 10), qRound((8 * 34 + 25.4) * 10));
+        QVERIFY(!info.value("hungOn").toBool());
+        // Saved and read back as it was.
+        const Tape before = plan.tapes().first();
+        Plan copy(&library);
+        QVERIFY(copy.fromJson(plan.toJson()));
+        const Tape &after = copy.tapes().first();
+        QCOMPARE(after.arrayModel, before.arrayModel);
+        QCOMPARE(after.arrayCount, 8);
+        QCOMPARE(after.arraySplays, before.arraySplays);
+        QCOMPARE(after.arrayTop, 10000.0);
+        // Its frame and cabinets in 3D, each turned as it hangs.
+        QCOMPARE(copy.arrayBoxes(0).size(), 9);
+        // Undone: K2 again.
+        plan.undo();
+        QCOMPARE(plan.tapes().first().arrayModel, QString("la-k2"));
+        plan.setLineArray(uuid, "model", "db-v8");
+
+        // Under a pipe at 10.2 m with two hoists: its weight on that structure.
+        const double y = LineArray::hangPoint(plan.tapes().first()).y();
+        const QString pipe = plan.addPipe(-4000, y, 4000, y, 10200, "LA left");
+        QVERIFY(!pipe.isEmpty());
+        QCOMPARE(plan.arrayPipe(plan.tapes().first()), pipe);
+        QVERIFY(plan.lineArrayInfo(uuid, 0).value("hungOn").toBool());
+        QVERIFY(!plan.addHoist(-3500, y).isEmpty());
+        QVERIFY(!plan.addHoist(3500, y).isEmpty());
+        const auto &loads = plan.structureLoads();
+        QCOMPARE(loads.size(), 1);
+        QCOMPARE(loads.first().arrays, 1);
+        QCOMPARE(qRound(loads.first().arrayKg * 10), qRound((8 * 34 + 25.4) * 10));
+        QVERIFY(loads.first().kg > loads.first().arrayKg);
+
+        // From a line drawn across the stage's left: across it, facing the audience.
+        const QString over = plan.addLineArrayOver({QPointF(-8000, 1000), QPointF(-6000, 1000)}, "la-kara2", 10, 9000);
+        const Tape &o = plan.tapes().last();
+        QCOMPARE(o.uuid, over);
+        QVERIFY(std::abs(o.rotation) < 0.01);
+        const ArrayShape os = LineArray::shape(o);
+        QVERIFY(os.cabinets.first()[0].y() < os.cabinets.first()[4].y()); // its front toward -Y
+        // A role other than a line array's: a plain volume again.
+        plan.select(over);
+        plan.setSelected("role", "sub");
+        QVERIFY(!plan.tapes().last().isLineArray());
+    }
+
+    // A plan's line drawn in pieces makes one wall, not pieces whose ends show in 3D; walls already there in pieces are joined.
+    void wallsInLineAreOne() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        auto line = [](double x1, double y1, double x2, double y2) {
+            return QVariantMap{{"points", QVariantList{QPointF(x1, y1), QPointF(x2, y2)}}, {"closed", false}};
+        };
+        auto walls = [&] {
+            return std::count_if(plan.tapes().cbegin(), plan.tapes().cend(), [](const Tape &t) { return t.isWall(); });
+        };
+        // Three pieces end to end, one a hair off the line and a few mm short: one wall 9 m long.
+        const QStringList made = plan.addWalls({line(0, 0, 3000, 0), line(3020, 2, 6000, 3), line(6000, 3, 9000, 0)}, 200, 4000, "wall", 0);
+        QCOMPARE(made.size(), 1);
+        QCOMPARE(walls(), 1);
+        QVERIFY(std::abs(plan.tapes().first().size().width() - 9000) < 5);
+        // A piece laid after it, in line: the wall grows, and is what is picked.
+        const QStringList more = plan.addWalls({line(9000, 0, 12000, 0)}, 200, 4000, "wall", 0);
+        QCOMPARE(walls(), 1);
+        QCOMPARE(more, QStringList{plan.tapes().first().uuid});
+        QVERIFY(std::abs(plan.tapes().first().size().width() - 12000) < 5);
+        // A gap (a door's) keeps them apart.
+        plan.addWalls({line(13000, 0, 16000, 0)}, 200, 4000, "wall", 0);
+        QCOMPARE(walls(), 2);
+        // A corner is still a corner: two walls, mitred.
+        plan.addWalls({line(16000, 0, 16000, 5000)}, 200, 4000, "wall", 0);
+        QCOMPARE(walls(), 3);
+        // Walls from before, laid apart in line (as a file of before has them): joined, in one undo.
+        Plan old(&library);
+        auto box = [](const QString &uuid, double x1, double x2) {
+            return QJsonObject{{"uuid", uuid}, {"kind", "box"}, {"role", "wall"}, {"x1", x1}, {"y1", -100}, {"x2", x2}, {"y2", 100},
+                               {"base", 0}, {"tall", 4000}};
+        };
+        QJsonObject json = old.toJson();
+        json.insert("tapes", QJsonArray{box("a", 0, 3000), box("b", 3000, 6000)});
+        QVERIFY(old.fromJson(json));
+        QCOMPARE(old.tapes().size(), 2);
+        QCOMPARE(old.joinWalls({"a", "b"}), 1);
+        QCOMPARE(old.tapes().size(), 1);
+        QVERIFY(std::abs(old.tapes().first().size().width() - 6000) < 5);
+        old.undo();
+        QCOMPARE(old.tapes().size(), 2);
+    }
+
+    // A line drawn on the plan (over a PDF, say) made a pipe, then a wall, from the inspector.
+    void windowTurnsALineIntoAPipeOrAWall() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(new FakePicker, library);
+        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->setProperty("mode", 0);
+        window->setProperty("plotView", "top");
+        Plan *plan = backend.plan();
+        const auto kinds = [&] {
+            QVariant out;
+            QMetaObject::invokeMethod(window, "selectionKinds", Q_RETURN_ARG(QVariant, out));
+            return out.toStringList();
+        };
+        const auto turn = [&](const QString &kind) {
+            QMetaObject::invokeMethod(window, "turnSelectionInto", Q_ARG(QVariant, kind));
+        };
+        const auto lines = [&] {
+            return std::count_if(plan->tapes().cbegin(), plan->tapes().cend(), [](const Tape &t) { return t.kind == "line"; });
+        };
+
+        const QString line = plan->addShape("line", -3000, 1000, 3000, 1000);
+        plan->select(line);
+        QTRY_VERIFY(item(window->contentItem(), "shapeBecomes") && item(window->contentItem(), "shapeBecomes")->isVisible());
+        QVERIFY(kinds().contains("pipe"));
+        QVERIFY(kinds().contains("wall"));
+        QVERIFY(!kinds().contains("volume")); // a line has no inside
+        const int pipes = plan->pipes().size();
+        turn("pipe");
+        QCOMPARE(plan->pipes().size(), pipes + 1);
+        QCOMPARE(lines(), 0);
+        QCOMPARE(plan->pipes().last().a, QPointF(-3000, 1000));
+        QCOMPARE(plan->pipes().last().b, QPointF(3000, 1000));
+        // The pipe made is what is selected, the select tool still in hand.
+        QCOMPARE(plan->selection(), QStringList{plan->pipes().last().uuid});
+        QCOMPARE(window->property("tool").toString(), QString("select"));
+        // In one undo: the line is back.
+        plan->undo();
+        QCOMPARE(plan->pipes().size(), pipes);
+        QCOMPARE(lines(), 1);
+
+        plan->select(line);
+        turn("wall");
+        QCOMPARE(lines(), 0);
+        // A speaker's symbol drawn in many lines (a box 1.3 m across, 0.6 m deep, lines inside), all picked:
+        // one line array over it, across it, facing the audience, the lines gone.
+        QStringList symbol;
+        symbol << plan->addShape("line", 2000, 5000, 3300, 5000) << plan->addShape("line", 3300, 5000, 3300, 5600)
+               << plan->addShape("line", 3300, 5600, 2000, 5600) << plan->addShape("line", 2000, 5600, 2000, 5000);
+        for (int i = 1; i < 6; ++i)
+            symbol << plan->addShape("line", 2000 + i * 200, 5100, 2000 + i * 200, 5500);
+        for (int i = 0; i < symbol.size(); ++i)
+            plan->select(symbol[i], i > 0);
+        QVERIFY(kinds().contains("array"));
+        const auto arrays = [&] {
+            return std::count_if(plan->tapes().cbegin(), plan->tapes().cend(), [](const Tape &t) { return t.isLineArray(); });
+        };
+        turn("array");
+        QCOMPARE(arrays(), 1);
+        QCOMPARE(lines(), 0);
+        const Tape &la = *std::find_if(plan->tapes().cbegin(), plan->tapes().cend(), [](const Tape &t) { return t.isLineArray(); });
+        QVERIFY(std::abs(la.rotation) < 0.5);
+        QVERIFY(QLineF(LineArray::hangPoint(la), QPointF(2650, 5300)).length() < 400);
+        QVERIFY(std::any_of(plan->tapes().cbegin(), plan->tapes().cend(), [](const Tape &t) { return t.role == "wall"; }));
+        QCOMPARE(window->property("tool").toString(), QString("select"));
+    }
+
+    void windowPicksOnTheDrawing() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(new FakePicker, library);
+        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        // A drawing in metres: a line 8 m long, a sub's rectangle.
+        CadDrawing d;
+        d.layers.append({"0", 0xffffffff, false, false});
+        CadDrawing::Block model;
+        CadDrawing::Path line, box;
+        line.points = QPolygonF({QPointF(-4, 0), QPointF(4, 0)});
+        box.points = QPolygonF({QPointF(-1, 3), QPointF(1, 3), QPointF(1, 4), QPointF(-1, 4)});
+        box.closed = true;
+        model.paths << line << box;
+        d.blocks.append(model);
+        d.unitMm = 1000;
+        d.flatten();
+        Plan *plan = backend.plan();
+        const QString uuid = plan->addUnderlay(d, "venue");
+        // The view fits the drawing a moment after it is laid: let it, before the view is set here.
+        QTest::qWait(600);
+        window->setProperty("mode", 0);
+        window->setProperty("plotView", "top");
+        auto *planView = item(window->contentItem(), "planView");
+        auto *planArea = item(window->contentItem(), "planArea");
+        QVERIFY(planView && planArea);
+        planView->setProperty("pxPerMeter", 40.0);
+        planView->setProperty("centerX", 0.0);
+        planView->setProperty("centerY", 2000.0);
+        auto at = [&](double x, double y) {
+            QPointF p;
+            QMetaObject::invokeMethod(planView, "toView", Q_RETURN_ARG(QPointF, p), Q_ARG(double, x), Q_ARG(double, y));
+            return planArea->mapToScene(p).toPoint();
+        };
+        // Clicks as a hand makes them: never two within a double click.
+        const int apart = QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50;
+        auto tap = [&](const QPoint &p) {
+            QTest::qWait(apart);
+            QTest::mouseClick(window, Qt::LeftButton, {}, p);
+        };
+        auto press = [&](const QString &name) {
+            QTest::qWait(apart); // and the panel laid out again for what is picked
+            auto *button = item(window->contentItem(), name);
+            QVERIFY2(button && button->isVisible(), qPrintable(name));
+            QTest::mouseClick(window, Qt::LeftButton, {}, button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        };
+        window->setProperty("drawingUuid", uuid);
+        window->setProperty("tool", "drawingPick");
+        QCoreApplication::processEvents();
+
+        // The line picked: a wall of it.
+        tap(at(1000, 40));
+        QVERIFY(window->property("picked").toMap().value("straight").toBool());
+        QVERIFY(item(window->contentItem(), "pickSub")->isVisible());
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+            QTest::qWait(100);
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/pick.png");
+        }
+        press("pickWall");
+        QCOMPARE(plan->tapes().size(), 1);
+        QVERIFY(plan->tapes().first().isWall());
+        QCOMPARE(qRound(plan->tapes().first().size().width()), 8000);
+        QVERIFY(window->property("picked").toMap().isEmpty());
+        // The rectangle: a sub.
+        tap(at(0, 3500));
+        QVERIFY(window->property("picked").toMap().value("closed").toBool());
+        press("pickSub");
+        // The panel's model, one high, as many side by side as fill it.
+        QVERIFY(plan->tapes().last().isSubBlock());
+        QCOMPARE(plan->tapes().last().subModel, QString("la-ks28"));
+        QCOMPARE(qRound(plan->tapes().last().tall), 550);
+        // The line again: a pipe.
+        tap(at(-2000, -40));
+        press("pickPipe");
+        QCOMPARE(plan->pipes().size(), 1);
+        QCOMPARE(qRound(QLineF(plan->pipes().first().a, plan->pipes().first().b).length()), 8000);
+        // Shift adds: the line and the rectangle, a pipe of the one that is straight.
+        // The view a little lower, the rectangle clear of the panel, which grows with what is picked.
+        planView->setProperty("centerY", -1000.0);
+        tap(at(-2000, 40));
+        QTest::qWait(apart);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, at(0, 3500));
+        QCOMPARE(window->property("picks").toList().size(), 2);
+        press("pickPipe");
+        QCOMPARE(plan->pipes().size(), 2);
+        // A band dragged round the line and the rectangle picks both; Shift and a band round nothing keeps them.
+        QTest::qWait(apart);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(apart);
+        window->setProperty("tool", "drawingPick");
+        QTest::mousePress(window, Qt::LeftButton, {}, at(-5000, -1500));
+        QTest::mouseMove(window, at(0, 1000));
+        QTest::mouseMove(window, at(5000, 5000));
+        QTest::mouseRelease(window, Qt::LeftButton, {}, at(5000, 5000));
+        QCOMPARE(window->property("picks").toList().size(), 2);
+        QVERIFY(item(window->contentItem(), "pickSub")->isVisible());
+        QTest::qWait(apart);
+        QTest::mousePress(window, Qt::LeftButton, Qt::ShiftModifier, at(-5000, 6000));
+        QTest::mouseMove(window, at(-4800, 6500));
+        QTest::mouseMove(window, at(-4500, 7000));
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::ShiftModifier, at(-4500, 7000));
+        QCOMPARE(window->property("picks").toList().size(), 2);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(apart);
+        window->setProperty("tool", "drawingPick");
+        planView->setProperty("centerY", 2000.0);
+        // Two lines drawn end to end, made one: one wall round the corner, both lines gone.
+        const QString l1 = plan->addShape("line", -3000, 9000, 0, 9000), l2 = plan->addShape("line", 0, 9000, 0, 12000);
+        tap(at(-1500, 9030));
+        QTest::qWait(apart);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, at(30, 10500));
+        QCOMPARE(window->property("picks").toList().size(), 2);
+        press("pickJoin");
+        QCOMPARE(window->property("picks").toList().size(), 1);
+        auto wallsLaid = [&] { int n = 0; for (const Tape &t : plan->tapes()) n += t.isWall(); return n; };
+        const int before = wallsLaid();
+        press("pickWall");
+        QCOMPARE(wallsLaid(), before + 2);
+        for (const Tape &t : plan->tapes())
+            QVERIFY(t.uuid != l1 && t.uuid != l2);
+        // From the plan's menu, on a line drawn: picked.
+        window->setProperty("tool", "select");
+        const QString menuLine = plan->addShape("line", -3000, 15000, 3000, 15000);
+        plan->select(QString(), false);
+        QMetaObject::invokeMethod(window, "pickFromMenu", Q_ARG(QVariant, QVariant(QPointF(0, 15030))));
+        QCOMPARE(window->property("tool").toString(), QString("drawingPick"));
+        QCOMPARE(window->property("picked").toMap().value("source").toString(), menuLine);
+        // A line drawn on the plan: a crash barrier in its place.
+        const QString drawn = plan->addShape("line", -3000, 6000, 3000, 6000);
+        // Clear of the panel, which a line picked makes taller.
+        planView->setProperty("centerY", 1000.0);
+        tap(at(0, 6030));
+        QCOMPARE(window->property("picked").toMap().value("source").toString(), drawn);
+        press("pickBarrier");
+        QCOMPARE(plan->tapes().last().role, QString("barrier"));
+        for (const Tape &t : plan->tapes())
+            QVERIFY(t.uuid != drawn);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(window->property("tool").toString(), QString("select"));
+
+        // Scaled from a length: the line is really 10 m. (Its panel names the drawing, as the drawing's dialog does.)
+        window->setProperty("drawingUuid", uuid);
+        window->setProperty("tool", "measureDrawing");
+        tap(at(-4000, 0));
+        tap(at(4000, 0));
+        QCOMPARE(window->property("measureStep").toInt(), 2);
+        auto *length = item(window->contentItem(), "measureLength");
+        QVERIFY(length && length->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_1);
+        QTest::keyClick(window, Qt::Key_0);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(qRound(plan->underlays().first().unitMm), 1250);
+        QCOMPARE(window->property("tool").toString(), QString("select"));
+
+        QStringList ours;
+        for (const QString &w : std::as_const(warnings))
+            if (w.contains("Main.qml") || w.contains("DrawingPanel.qml") || w.contains("Inspector.qml"))
+                ours << w;
+        QVERIFY2(ours.isEmpty(), qPrintable(ours.join('\n')));
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -5077,6 +6491,9 @@ private slots:
         qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
         qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
 
         QQmlApplicationEngine engine;
@@ -5845,6 +7262,60 @@ private slots:
             pane->setProperty("external", false);
             backend.setExternalFolder(QString());
             QTRY_VERIFY(!source->isVisible());
+        }
+
+        // A section stood up in three clicks on the plan, then a volume's heights taken off it in the side view.
+        {
+            CadDrawing section;
+            QString error;
+            QVERIFY(Cad::readDxf(sectionDxf(), &section, &error));
+            const QString uuid = backend.plan()->addUnderlay(section, "Section");
+            window->setProperty("mode", 0);
+            window->setProperty("plotView", "top");
+            auto *planView = item(window->contentItem(), "planView");
+            auto *planArea = item(window->contentItem(), "planArea");
+            QVERIFY(planView && planArea);
+            planView->setProperty("pxPerMeter", 20.0);
+            planView->setProperty("centerX", 0.0);
+            planView->setProperty("centerY", 0.0);
+            auto at = [&](QQuickItem *view, QQuickItem *area, double x, double y) {
+                QPointF p;
+                QMetaObject::invokeMethod(view, "toView", Q_RETURN_ARG(QPointF, p), Q_ARG(double, x), Q_ARG(double, y));
+                return area->mapToScene(p).toPoint();
+            };
+            window->setProperty("drawingUuid", uuid);
+            window->setProperty("tool", "standDrawing");
+            // Its floor's left end (held by the magnet), where it goes, and which way it runs.
+            QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, 60, 2050));
+            QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, 1000, -3000));
+            QTest::mouseClick(window, Qt::LeftButton, {}, at(planView, planArea, 1000, 5000));
+            const Underlay u = backend.plan()->underlays().last();
+            QVERIFY(u.standing);
+            QVERIFY(QLineF(u.base, QPointF(0, 2)).length() < 1e-6);
+            QVERIFY(std::abs(u.rotation - 90) < 1);
+            QCOMPARE(window->property("mode").toInt(), 4);
+            QCOMPARE(window->property("tool").toString(), QString("select"));
+
+            // The gallery's underside and top, clicked near its corners in the side view.
+            window->setProperty("tool", "heights");
+            auto *sideView = item(window->contentItem(), "sideView");
+            auto *sideArea = item(window->contentItem(), "sideArea");
+            QVERIFY(sideView && sideArea);
+            // Once the four views are laid out and fitted on their own.
+            QTest::qWait(300);
+            sideView->setProperty("pxPerMeter", 40.0);
+            sideView->setProperty("centerX", 0.0);
+            sideView->setProperty("centerY", 4000.0);
+            const QPointF bottom = Plan::project("side", u.roomPoint(QPointF(3, 6)));
+            const QPointF top = Plan::project("side", u.roomPoint(QPointF(3, 6.5)));
+            QTest::mouseClick(window, Qt::LeftButton, {}, at(sideView, sideArea, bottom.x() + 60, bottom.y() - 60));
+            QTest::mouseClick(window, Qt::LeftButton, {}, at(sideView, sideArea, top.x() + 60, top.y() + 60));
+            QCOMPARE(window->property("extrudeBase").toDouble(), 4000.0);
+            QCOMPARE(window->property("extrudeTall").toDouble(), 500.0);
+            QCOMPARE(window->property("tool").toString(), QString("drawingPick"));
+            QTest::keyClick(window, Qt::Key_Escape);
+            window->setProperty("mode", 0);
+            backend.plan()->removeUnderlay(uuid);
         }
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));

@@ -131,6 +131,124 @@ ApplicationWindow {
     property bool sheetMoving: false
     // "select", "place" (the library's fixture type goes where you click), "pipe", "tape" or "shape".
     property string tool: "select"
+    // The drawing under the plan the "drawingZero" and "drawingPick" tools work on.
+    property string drawingUuid: ""
+    // Volumes made from the drawing's outlines: how tall, and whether they are stages.
+    property real extrudeTall: 1000
+    property real extrudeBase: 0
+    property bool extrudeStage: false
+    // What is picked on the drawing ("drawingPick"): Plan.underlayElementAt's, or empty;
+    // and how the things made of it are, each kind's own.
+    property var picked: ({})
+    // All that is picked, Shift adding to it; `picked` is the last of them.
+    property var picks: []
+    // A wall is laid outside the line (1), on it (0) or inside it (-1).
+    property int wallSide: 1
+    property real wallThick: 200
+    property real wallTall: 4000
+    property real barrierDeep: 1000
+    property real barrierTall: 1200
+    property string subModel: "la-ks28"
+    property int subStack: 1
+    // A line array made from a line or an outline: whose cabinets, how many, its frame's top.
+    property string arrayModel: "la-k2"
+    property int arrayCount: 12
+    property real arrayTop: 10000
+    property real doorTall: 2100
+    function clearPick() {
+        win.picked = ({}); win.picks = []
+        planView.outline = []; planView.outlineOpen = false; planView.outlines = []; planView.footprints = []
+    }
+    // Picks this element, or adds it to what is picked; lights them all.
+    function pick(e, adding) {
+        if (e.points === undefined) { if (!adding) win.clearPick(); return }
+        const same = (a, b) => a.source !== undefined ? a.source === b.source : JSON.stringify(a.points) === JSON.stringify(b.points)
+        let list = adding ? win.picks.filter(p => !same(p, e)) : []
+        if (!adding || list.length === win.picks.length) list.push(e)
+        win.picks = list
+        win.picked = list.length > 0 ? list[list.length - 1] : ({})
+        win.showPicks()
+    }
+    // Picks all these (a band's), or adds them to what is picked.
+    function pickAll(list, adding) {
+        const same = (a, b) => a.source !== undefined ? a.source === b.source : JSON.stringify(a.points) === JSON.stringify(b.points)
+        let all = adding ? win.picks.slice() : []
+        for (const e of list)
+            if (e.points !== undefined && !all.some(p => same(p, e))) all.push(e)
+        win.picks = all
+        win.picked = all.length > 0 ? all[all.length - 1] : ({})
+        win.showPicks()
+    }
+    // Lights what is picked: the last strongest, a joined one by each of its parts.
+    function showPicks() {
+        const partsOf = p => p.parts !== undefined ? p.parts.map(q => ({ points: q.points, open: q.closed !== true }))
+                                                    : [{ points: p.points, open: p.closed !== true }]
+        planView.outline = win.picked.points || []
+        planView.outlineOpen = win.picked.closed !== true
+        let lit = []
+        for (const p of win.picks) lit = lit.concat(p === win.picked && p.parts === undefined ? [] : partsOf(p))
+        planView.outlines = lit
+        planView.footprints = []
+    }
+    // All picked made one element.
+    function joinPicks() {
+        if (win.picks.length < 2) return
+        const e = plan.joinElements(win.picks)
+        if (e.points === undefined) return
+        win.picks = [e]
+        win.picked = e
+        win.showPicks()
+    }
+    // The selected lines and shapes, picked to become something else.
+    function pickSelection() {
+        const shapes = plan.selection.map(u => plan.shapeElement(u)).filter(e => e.points !== undefined)
+        if (shapes.length === 0) return
+        win.drawingUuid = ""
+        win.mode = win.mode === 4 ? 4 : 0
+        win.plotView = "top"
+        win.tool = "drawingPick"
+        for (let i = 0; i < shapes.length; ++i) win.pick(shapes[i], i > 0)
+    }
+    // What the selected lines and shapes can become (the inspector's choice), as the pick panel's kinds.
+    function selectionKinds() {
+        const shapes = plan.selection.map(u => plan.shapeElement(u)).filter(e => e.points !== undefined)
+        if (shapes.length === 0) return []
+        const closed = shapes.some(p => p.closed === true), straight = shapes.some(p => p.straight === true)
+        return ["pipe", "wall", "barrier", "drape", "door", "volume", "sub", "array"].filter(k =>
+            k === "wall" || k === "barrier" || k === "array" || k === "sub" || ((k === "pipe" || k === "drape" || k === "door") ? straight : closed))
+    }
+    // The selected lines and shapes made into `kind` with the pick panel's settings, in their place; what is made selected.
+    function turnSelectionInto(kind) {
+        const tool = win.tool
+        win.pickSelection()
+        if (win.picks.length === 0) return
+        const made = extrudePanel.make(kind) || []
+        win.tool = tool === "drawingPick" ? tool : "select"
+        for (let i = 0; i < made.length; ++i) plan.select(made[i], i > 0)
+    }
+    // The pick tool, from the plan's menu: the lines and shapes selected, else what is under `at`.
+    function pickFromMenu(at) {
+        const shapes = plan.selection.map(u => plan.shapeElement(u)).filter(e => e.points !== undefined)
+        if (shapes.length > 0) { win.pickSelection(); return }
+        win.drawingUuid = ""
+        win.mode = win.mode === 4 ? 4 : 0
+        win.plotView = "top"
+        win.tool = "drawingPick"
+        const tolerance = 8 * 1000 / planView.pxPerMeter
+        let e = plan.shapeElementAt(at.x, at.y, tolerance)
+        if (e.points === undefined) e = plan.underlayElementAt(at.x, at.y, tolerance)
+        win.pick(e, false)
+    }
+    // Standing a section up ("standDrawing"): 0 its floor point on the drawing,
+    // 1 where that point is on the plan, 2 which way it runs.
+    property int standStep: 0
+    property point standFrom
+    property point standAt
+    // Scaling a drawing from a length ("measureDrawing"): 0 its first point, 1 its second, 2 how long it really is.
+    property int measureStep: 0
+    property point measureFrom
+    property point measureTo
+    function openDrawing(uuid) { drawingDialog.openFor(uuid) }
     // The shape the Draw tool puts down: "rect", "ellipse", "line", "arrow", "box", "drape", "stand", "note" or "dimension".
     property string drawShape: "rect"
     property string placeType: libraryPane.currentFileName
@@ -150,7 +268,7 @@ ApplicationWindow {
         if (activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")) contentItem.forceActiveFocus()
     }
     // The magnet's mark goes with the tool.
-    onToolChanged: planView.snapShown = false
+    onToolChanged: { planView.snapShown = false; planView.outline = []; win.standStep = 0; win.measureStep = 0; win.picked = ({}); win.picks = []; planView.outlineOpen = false; planView.outlines = []; planView.footprints = []; if (planView.pipePreview && !planArea.pipeStarted) planView.pipePreview = false }
     onDrawShapeChanged: planView.snapShown = false
     Connections { target: backend; function onMagnetChanged() { planView.snapShown = false } }
     // Alt+G or AltGr+G: into a group of groups, then on; with Shift, back up.
@@ -218,6 +336,8 @@ ApplicationWindow {
                 planArea.pipeStarted = false; planView.pipePreview = false
                 for (const pane of [soloPane, frontPane, sidePane]) pane.cancelDraw()
             }
+            else if (win.tool === "drawingPick" && win.picked.points !== undefined) win.clearPick()
+            else if (win.tool === "heights") { win.tool = "drawingPick"; for (const pane of [soloPane, frontPane, sidePane]) pane.cancelDraw() }
             else if (win.tool === "spread") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; frontPane.cancelSpread(); sidePane.cancelSpread() }
             else if (win.tool !== "select") { win.tool = "select"; planArea.pipeStarted = false; planView.pipePreview = false; planView.pipeTruss = "" }
             else plan.clearSelection()
@@ -631,6 +751,8 @@ ApplicationWindow {
                                 objectName: "planView"
                                 anchors.fill: parent
                                 plan: backend.plan
+                                // Standing a section up: first that drawing alone, then the others without it.
+                                underlayFocus: win.tool === "standDrawing" ? (win.standStep === 0 ? "+" : "-") + win.drawingUuid : ""
                                 background: win.viewBackground
                                 foreground: win.viewInk
                                 muted: win.viewMuted
@@ -648,6 +770,7 @@ ApplicationWindow {
                             Connections {
                                 target: plan
                                 function onFilePathChanged() { fitLater.restart() }
+                                function onDrawingLaid(uuid) { fitLater.restart() }
                             }
 
                             MouseArea {
@@ -700,7 +823,19 @@ ApplicationWindow {
 
                                 // The point of something what is drawn holds on, under the pointer, or null.
                                 function magnetPoint(x, y, free) {
-                                    if (free || !backend.magnet || ["pipe", "tape", "shape", "spread"].indexOf(win.tool) < 0) return null
+                                    if (free || !backend.magnet) return null
+                                    if (win.tool === "standDrawing") {
+                                        const q = planView.toPlan(x, y)
+                                        const h = plan.underlayPoint((win.standStep === 0 ? "" : "-") + win.drawingUuid, q.x, q.y,
+                                                                     12 * 1000 / planView.pxPerMeter)
+                                        return h.x === undefined ? null : Qt.point(h.x, h.y)
+                                    }
+                                    if (win.tool === "measureDrawing") {
+                                        const q = planView.toPlan(x, y)
+                                        const h = plan.underlayPoint(win.drawingUuid, q.x, q.y, 12 * 1000 / planView.pxPerMeter)
+                                        return h.x === undefined ? null : Qt.point(h.x, h.y)
+                                    }
+                                    if (["pipe", "tape", "shape", "spread", "drawingZero"].indexOf(win.tool) < 0) return null
                                     const p = planView.toPlan(x, y)
                                     const s = plan.objectSnap(p.x, p.y, 12 * 1000 / planView.pxPerMeter, win.tool === "spread")
                                     return s.x === undefined ? null : Qt.point(s.x, s.y)
@@ -767,6 +902,73 @@ ApplicationWindow {
                                             win.drawAngle = s.angle
                                         }
                                         showSection(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        return
+                                    }
+                                    // The plan's 0 on a point of the drawing: the drawing moves under it.
+                                    if (win.tool === "drawingZero") {
+                                        const held = magnetPoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        const at = held !== null ? held : pressPlan
+                                        plan.setUnderlayZero(win.drawingUuid, at.x, at.y)
+                                        win.tool = "select"
+                                        planView.snapShown = false
+                                        // The view stays on the same part of the drawing.
+                                        planView.centerX = planView.centerX - at.x
+                                        planView.centerY = planView.centerY - at.y
+                                        return
+                                    }
+                                    // A section stood up in three clicks: its floor point, where it goes, which way it runs.
+                                    if (win.tool === "standDrawing") {
+                                        const held = magnetPoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        const at = held !== null ? held : pressPlan
+                                        if (win.standStep === 0) {
+                                            win.standFrom = at
+                                            win.standStep = 1
+                                        } else if (win.standStep === 1) {
+                                            win.standAt = at
+                                            win.standStep = 2
+                                            planView.pipeFrom = at
+                                            planView.pipeTo = at
+                                            planView.pipePreview = true
+                                        } else if (Math.hypot(at.x - win.standAt.x, at.y - win.standAt.y) > 50) {
+                                            plan.standUnderlay(win.drawingUuid, win.standFrom.x, win.standFrom.y, win.standAt.x, win.standAt.y, at.x, at.y)
+                                            planView.pipePreview = false
+                                            win.tool = "select"
+                                            // Seen from the front and the side, and in 3D.
+                                            win.mode = 4
+                                        }
+                                        planView.snapShown = false
+                                        return
+                                    }
+                                    // A length of the drawing measured in two clicks, then given (measurePanel).
+                                    if (win.tool === "measureDrawing") {
+                                        if (win.measureStep === 2) return
+                                        const held = magnetPoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        const at = held !== null ? held : pressPlan
+                                        if (win.measureStep === 0) {
+                                            win.measureFrom = at
+                                            win.measureStep = 1
+                                            planView.pipeFrom = at
+                                            planView.pipeTo = at
+                                            planView.pipePreview = true
+                                        } else if (Math.hypot(at.x - win.measureFrom.x, at.y - win.measureFrom.y) > 1) {
+                                            win.measureTo = at
+                                            planView.pipeTo = at
+                                            win.measureStep = 2
+                                            measureLength.text = ""
+                                            measureLength.forceActiveFocus()
+                                        }
+                                        planView.snapShown = false
+                                        return
+                                    }
+                                    // A line or an outline of the drawing picked: the panel says what it can become.
+                                    // Shift adds to what is picked (or takes it out again).
+                                    // Pressed where there is nothing: a drag picks all inside its band.
+                                    if (win.tool === "drawingPick") {
+                                        const tolerance = 8 * 1000 / planView.pxPerMeter
+                                        let e = plan.shapeElementAt(pressPlan.x, pressPlan.y, tolerance)
+                                        if (e.points === undefined) e = plan.underlayElementAt(pressPlan.x, pressPlan.y, tolerance)
+                                        if (e.points === undefined) { banding = true; return }
+                                        win.pick(e, mouse.modifiers & Qt.ShiftModifier)
                                         return
                                     }
                                     // A stand goes down with one click, where its tube stands.
@@ -845,6 +1047,33 @@ ApplicationWindow {
                                         return
                                     }
                                     showSnap(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                    if (win.tool === "standDrawing" && win.standStep === 2) {
+                                        const held = magnetPoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        planView.pipeTo = held !== null ? held : planView.toPlan(mouse.x, mouse.y)
+                                        return
+                                    }
+                                    if (win.tool === "measureDrawing" && win.measureStep === 1) {
+                                        const held = magnetPoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        planView.pipeTo = held !== null ? held : planView.toPlan(mouse.x, mouse.y)
+                                        return
+                                    }
+                                    // What a click would pick, lit until one is picked; or the band being drawn.
+                                    if (win.tool === "drawingPick" && banding) {
+                                        if (!(mouse.buttons & Qt.LeftButton)) return
+                                        if (!moved && Math.hypot(mouse.x - pressAt.x, mouse.y - pressAt.y) < 4) return
+                                        moved = true
+                                        planView.band = Qt.rect(pressAt.x, pressAt.y, mouse.x - pressAt.x, mouse.y - pressAt.y)
+                                        return
+                                    }
+                                    if (win.tool === "drawingPick") {
+                                        if (win.picked.points !== undefined) return
+                                        const at = planView.toPlan(mouse.x, mouse.y)
+                                        let e = plan.shapeElementAt(at.x, at.y, 8 * 1000 / planView.pxPerMeter)
+                                        if (e.points === undefined) e = plan.underlayElementAt(at.x, at.y, 8 * 1000 / planView.pxPerMeter)
+                                        planView.outline = e.points || []
+                                        planView.outlineOpen = e.closed !== true
+                                        return
+                                    }
                                     if ((win.tool === "pipe" || win.tool === "tape" || win.tool === "shape" || win.tool === "spread") && pipeStarted) {
                                         planView.pipeTo = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
                                         return
@@ -898,7 +1127,19 @@ ApplicationWindow {
                                     if (dragging) planView.snapShown = false
                                     if (labelDragging) plan.endLabelMove()
                                     labelDragging = false
-                                    if (banding && moved) {
+                                    if (banding && win.tool === "drawingPick") {
+                                        const adding = (mouse.modifiers & Qt.ShiftModifier) !== 0
+                                        if (moved) {
+                                            const p = planView.toPlan(mouse.x, mouse.y)
+                                            const found = plan.shapeElementsIn(pressPlan.x, pressPlan.y, p.x, p.y)
+                                                .concat(plan.underlayElementsIn(pressPlan.x, pressPlan.y, p.x, p.y))
+                                            win.pickAll(found, adding)
+                                            if (found.length === 0) backend.say(qsTr("Nothing of the drawing wholly inside"))
+                                        } else {
+                                            if (!adding) win.clearPick()
+                                            backend.say(qsTr("Nothing of the drawing there"))
+                                        }
+                                    } else if (banding && moved) {
                                         const p = planView.toPlan(mouse.x, mouse.y)
                                         if (flat) plan.selectInFlat(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
                                         else plan.selectIn(pressPlan.x, pressPlan.y, p.x, p.y, mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
@@ -961,6 +1202,12 @@ ApplicationWindow {
                                 MenuItem { text: qsTr("Paste here"); onTriggered: plan.paste(planMenu.at) }
                                 MenuItem { text: qsTr("Duplicate"); enabled: planMenu.any; onTriggered: plan.duplicateSelection() }
                                 MenuSeparator {}
+                                // What is under the click (or the lines selected) made into a wall, a door, a pipe…
+                                MenuItem {
+                                    objectName: "pickItem"
+                                    text: qsTr("Pick on the drawing…")
+                                    onTriggered: win.pickFromMenu(planMenu.at)
+                                }
                                 MenuItem { text: qsTr("Spread between two points…"); enabled: (plan.selectionInfo.fixtures || 0) >= 2; onTriggered: win.startSpread() }
                             Menu {
                                 title: qsTr("Align")
@@ -1003,7 +1250,8 @@ ApplicationWindow {
                             Column {
                                 anchors.centerIn: parent
                                 spacing: 8
-                                visible: plan.fixtureCount === 0 && plan.pipeCount === 0 && plan.tapeCount === 0 && win.tool === "select"
+                                visible: plan.fixtureCount === 0 && plan.pipeCount === 0 && plan.tapeCount === 0 && plan.drawings.length === 0
+                                         && win.tool === "select"
                                 Label {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: qsTr("An empty stage")
@@ -1057,6 +1305,19 @@ ApplicationWindow {
                                                                   : qsTr("Click where the shape starts · Esc to stop"))
                                           : win.tool === "hoist"
                                           ? qsTr("Click on a truss where a hoist picks it up · Esc to stop")
+                                          : win.tool === "drawingZero"
+                                          ? qsTr("Click the point of the drawing that is the plan's 0 · it holds on the drawing's corners · Shift off them · Esc to cancel")
+                                          : win.tool === "drawingPick"
+                                          ? (win.picked.points === undefined ? qsTr("Click a line or an outline, of the drawing or drawn on the plan · drag round several · Shift adds · Esc to stop")
+                                                                             : qsTr("Choose what it becomes in the panel · Shift+click or Shift+drag to add more · Esc to let go"))
+                                          : win.tool === "measureDrawing"
+                                          ? (win.measureStep === 0 ? qsTr("Click where a length you know starts on the drawing · it holds on its points · Shift off them · Esc to cancel")
+                                             : win.measureStep === 1 ? qsTr("Click where that length ends · Esc to cancel")
+                                             : qsTr("Type how long it really is · Esc to cancel"))
+                                          : win.tool === "standDrawing"
+                                          ? (win.standStep === 0 ? qsTr("Click a point of the section on its floor, at something the plan shows too (a wall, the stage's edge) · Esc to cancel")
+                                             : win.standStep === 1 ? qsTr("Click where that point is on the plan · Esc to cancel")
+                                             : qsTr("Click which way the section's right-hand side runs · Esc to cancel"))
                                           : win.tool === "spread"
                                           ? (planArea.pipeStarted ? qsTr("Click where the last fixture goes · Shift for any angle · Esc to stop")
                                                                   : qsTr("Click where the first fixture goes, on the plan or in the front or side view · Esc to stop"))
@@ -1170,6 +1431,420 @@ ApplicationWindow {
                                             onClicked: { win.drawShape = modelData.kind; planArea.pipeStarted = false; planView.pipePreview = false }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // Scaling the drawing: how long the length just measured really is.
+                        Rectangle {
+                            id: measurePanel
+                            objectName: "measurePanel"
+                            visible: win.tool === "measureDrawing" && win.measureStep === 2
+                            z: 10
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            width: measureColumn.implicitWidth + 20
+                            height: measureColumn.implicitHeight + 20
+                            radius: Math.min(6, theme.radius)
+                            color: win.panel
+                            border.color: win.line
+                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                            function apply() {
+                                let n = Number.fromLocaleString(Qt.locale(), measureLength.text.trim())
+                                if (isNaN(n)) n = parseFloat(measureLength.text.replace(",", "."))
+                                if (!(n > 0)) { backend.say(qsTr("Not a length")); return }
+                                plan.scaleUnderlay(win.drawingUuid, win.measureFrom.x, win.measureFrom.y, win.measureTo.x, win.measureTo.y, n * 1000)
+                                planView.pipePreview = false
+                                win.tool = "select"
+                            }
+                            ColumnLayout {
+                                id: measureColumn
+                                x: 10
+                                y: 10
+                                spacing: 6
+                                Label {
+                                    text: qsTr("Measured on the drawing: %1 m").arg((Math.hypot(win.measureTo.x - win.measureFrom.x, win.measureTo.y - win.measureFrom.y) / 1000)
+                                                                                 .toLocaleString(Qt.locale(), 'f', 2))
+                                    font.pixelSize: 11
+                                    color: win.muted
+                                }
+                                RowLayout {
+                                    spacing: 8
+                                    Label { text: qsTr("Really") }
+                                    TextField {
+                                        id: measureLength
+                                        objectName: "measureLength"
+                                        Layout.preferredWidth: 90
+                                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                        onAccepted: measurePanel.apply()
+                                        Keys.onEscapePressed: { planView.pipePreview = false; win.tool = "select" }
+                                    }
+                                    Label { text: "m"; color: win.muted }
+                                    Button { text: qsTr("Scale"); Material.roundedScale: theme.radius; onClicked: measurePanel.apply() }
+                                }
+                            }
+                        }
+                        // What a line or an outline of the drawing becomes: one row a kind, its settings and its button.
+                        Rectangle {
+                            id: extrudePanel
+                            objectName: "pickPanel"
+                            visible: win.tool === "drawingPick" || win.tool === "heights"
+                            z: 10
+                            // With the four views, over the 3D one: the side view stays free to click in.
+                            anchors.left: planPage.quad ? undefined : parent.left
+                            anchors.right: planPage.quad ? parent.right : undefined
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            width: extrudeColumn.implicitWidth + 20
+                            height: extrudeColumn.implicitHeight + 20
+                            radius: Math.min(6, theme.radius)
+                            color: win.panel
+                            border.color: win.line
+                            MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: (w) => w.accepted = true }
+                            readonly property var e: win.picked
+                            readonly property var all: win.picks
+                            readonly property bool any: all.length > 0
+                            readonly property bool closed: all.some(p => p.closed === true)
+                            readonly property bool straight: all.some(p => p.straight === true)
+                            readonly property bool doors: all.some(p => p.door !== undefined)
+                            readonly property bool drapes: all.some(p => p.drape !== undefined || p.straight === true)
+                            // Walls run along each: its straight line, or its outline or line as drawn.
+                            function wallElements() {
+                                let out = []
+                                for (const p of all) {
+                                    // A door's swing is no wall: one picked with the wall lines would turn the wall's end toward it.
+                                    if (p.straight !== true && p.parts === undefined && p.door !== undefined) continue
+                                    out = out.concat(p.straight === true ? [{ points: [Qt.point(p.x1, p.y1), Qt.point(p.x2, p.y2)], closed: false }]
+                                                     : p.wallParts !== undefined ? p.wallParts
+                                                     : p.parts !== undefined ? p.parts : [{ points: p.points, closed: p.closed === true }])
+                                }
+                                return out
+                            }
+                            // The shapes drawn on the plan a pick is made of.
+                            function sourcesOf(p) { return p.sources !== undefined ? p.sources : p.source !== undefined ? [p.source] : [] }
+                            // Each pick that `can` makes something with `make`; those drawn on the plan go, in one undo.
+                            function each(can, make, what, alsoUsed) {
+                                plan.beginBatch()
+                                const used = alsoUsed || []
+                                const made = []
+                                for (const p of all) {
+                                    if (!can(p)) continue
+                                    const r = make(p)
+                                    if (r !== "" && r !== undefined) { made.push(r); used.push(...sourcesOf(p)) }
+                                }
+                                if (used.length > 0) plan.removeShapes(used)
+                                plan.endBatch()
+                                done(made.length > 0 ? "made" : "", what)
+                                return made
+                            }
+                            // Subs over the picks: a block for each group of them that touch, as many side by side as fill it.
+                            function subs(what) {
+                                plan.beginBatch()
+                                const picks = all.map(p => p.points !== undefined ? p.points
+                                                    : p.straight === true ? [Qt.point(p.x1, p.y1), Qt.point(p.x2, p.y2)] : [])
+                                                 .filter(p => p.length >= 2)
+                                const made = plan.addSubsOver(picks, win.subModel, win.subStack)
+                                let used = []
+                                for (const p of all) used = used.concat(sourcesOf(p))
+                                if (made.length > 0 && used.length > 0) plan.removeShapes(used)
+                                plan.endBatch()
+                                done(made.length > 0 ? "made" : "", what)
+                                return made
+                            }
+                            function walls(role, thick, tall, what) {
+                                plan.beginBatch()
+                                const made = plan.addWalls(wallElements(), thick, tall, role, win.wallSide)
+                                let used = []
+                                for (const p of all) used = used.concat(sourcesOf(p))
+                                if (made.length > 0 && used.length > 0) plan.removeShapes(used)
+                                plan.endBatch()
+                                done(made.length > 0 ? "made" : "", what)
+                                return made
+                            }
+                            // What the picks can become, and making it: the buttons here and the inspector's choice.
+                            readonly property var kinds: ({
+                                volume: qsTr("Volume"), wall: qsTr("Wall"), barrier: qsTr("Crash barrier"), sub: qsTr("Sub"),
+                                array: qsTr("Line array"), door: qsTr("Door"), drape: qsTr("Drape"), pipe: qsTr("Pipe") })
+                            function canMake(kind) {
+                                switch (kind) {
+                                case "volume": return closed
+                                case "array": case "sub": return any
+                                case "wall": case "barrier": return any
+                                case "door": return doors
+                                case "drape": return drapes
+                                case "pipe": return straight
+                                }
+                                return false
+                            }
+                            function make(kind) {
+                                const what = kinds[kind]
+                                switch (kind) {
+                                case "volume": return each(p => p.closed === true, p => plan.extrudeOutline(p.points, win.extrudeTall, win.extrudeStage, win.extrudeBase), what)
+                                case "wall": return walls("wall", win.wallThick, win.wallTall, what)
+                                case "barrier": return walls("barrier", win.barrierDeep, win.barrierTall, what)
+                                case "sub": return subs(what)
+                                // One line array over all that is picked (a symbol drawn in many lines), not one each.
+                                case "array": {
+                                    let points = []
+                                    for (const p of all) points = points.concat(p.points || [])
+                                    let made = 0
+                                    const used = []
+                                    return each(p => made === 0 && points.length >= 2, p => {
+                                        const r = plan.addLineArrayOver(points, win.arrayModel, win.arrayCount, win.arrayTop)
+                                        if (r !== "") { ++made; for (const q of all) used.push(...sourcesOf(q)) }
+                                        return r
+                                    }, what, used)
+                                }
+                                case "door": return each(p => p.door !== undefined, p => plan.addDoor(p.door.x1, p.door.y1, p.door.x2, p.door.y2, win.doorTall, p.door.flip), what)
+                                case "drape": return each(p => p.drape !== undefined || p.straight === true, p => {
+                                    const d = p.drape !== undefined ? p.drape : p
+                                    return plan.addShape("drape", d.x1, d.y1, d.x2, d.y2)
+                                }, what)
+                                case "pipe": return each(p => p.straight === true, p => plan.addPipe(p.x1, p.y1, p.x2, p.y2), what)
+                                }
+                                return []
+                            }
+                            function showFootprints(role, thick, on) {
+                                planView.footprints = on && any ? plan.wallFootprints(wallElements(), thick, role, win.wallSide) : []
+                            }
+                            property string hoveredWalls: ""
+                            onHoveredWallsChanged: showFootprints(hoveredWalls, hoveredWalls === "barrier" ? win.barrierDeep : win.wallThick, hoveredWalls !== "")
+                            Connections {
+                                target: win
+                                function onWallSideChanged() { extrudePanel.showFootprints(extrudePanel.hoveredWalls, extrudePanel.hoveredWalls === "barrier" ? win.barrierDeep : win.wallThick, extrudePanel.hoveredWalls !== "") }
+                            }
+                            function done(uuid, what) {
+                                if (uuid === "" || uuid === undefined) { backend.say(qsTr("Could not make a %1 of it").arg(what)); return }
+                                win.clearPick()
+                            }
+                            // A setting in metres, kept in the window's property `prop`.
+                            component Metres: InspectorField {
+                                property string prop
+                                property bool positive: true
+                                Layout.preferredWidth: 96
+                                suffix: "m"
+                                numeric: true
+                                value: (win[prop] / 1000).toLocaleString(Qt.locale(), 'f', 2)
+                                onCommitted: (t) => {
+                                    let n = Number.fromLocaleString(Qt.locale(), t.trim())
+                                    if (isNaN(n)) n = parseFloat(t.replace(",", "."))
+                                    if (!isNaN(n) && (n > 0 || (!positive && n >= 0))) win[prop] = Math.round(n * 1000)
+                                }
+                            }
+                            component Make: Button {
+                                Layout.preferredWidth: 128
+                                Material.roundedScale: theme.radius
+                                font.pixelSize: 12
+                            }
+                            ColumnLayout {
+                                id: extrudeColumn
+                                x: 10
+                                y: 10
+                                spacing: 6
+                                Label {
+                                    font.pixelSize: 11
+                                    color: win.muted
+                                    readonly property var r: extrudePanel.e.points ? extrudePanel.e.points : []
+                                    text: !extrudePanel.any ? qsTr("Click a line or an outline, or drag round several · Shift adds")
+                                          : extrudePanel.all.length > 1 ? qsTr("%1 picked · Shift+click for more").arg(extrudePanel.all.length)
+                                          : extrudePanel.e.parts !== undefined ? qsTr("Lines made one element")
+                                          : extrudePanel.e.straight === true ? qsTr("A straight line, %1 m").arg((Math.hypot(extrudePanel.e.x2 - extrudePanel.e.x1, extrudePanel.e.y2 - extrudePanel.e.y1) / 1000).toLocaleString(Qt.locale(), 'f', 2))
+                                          : extrudePanel.e.closed === true ? qsTr("An outline") : qsTr("A line")
+                                }
+                                // Several picked: one element of them? A door's swing and its leaf, a wave in pieces.
+                                RowLayout {
+                                    visible: extrudePanel.all.length > 1
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickJoin"
+                                        text: qsTr("Make them one")
+                                        onClicked: win.joinPicks()
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: qsTr("The lines picked as one element: a door's swing and its leaf become one door, cut out of the wall; a wave drawn in pieces one drape")
+                                    }
+                                    Label {
+                                        Layout.preferredWidth: 220
+                                        wrapMode: Text.WordWrap
+                                        font.pixelSize: 11
+                                        color: win.muted
+                                        text: qsTr("One element of them, or each its own?")
+                                    }
+                                }
+                                // A volume of its outline: a stage, a riser, a set piece.
+                                RowLayout {
+                                    visible: !extrudePanel.any || extrudePanel.closed
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickVolume"
+                                        text: qsTr("Volume")
+                                        enabled: extrudePanel.closed
+                                        onClicked: extrudePanel.make("volume")
+                                    }
+                                    Metres { objectName: "extrudeBase"; label: qsTr("Underside"); prop: "extrudeBase"; positive: false }
+                                    Metres { objectName: "extrudeTall"; label: qsTr("Height"); prop: "extrudeTall" }
+                                    CheckBox {
+                                        objectName: "extrudeStage"
+                                        text: qsTr("Stage")
+                                        checked: win.extrudeStage
+                                        onToggled: win.extrudeStage = checked
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: qsTr("A stage: what is put on it stands on its top")
+                                    }
+                                }
+                                // Its underside and its top clicked on a section standing, in the front or side view.
+                                Button {
+                                    objectName: "extrudeFromSection"
+                                    visible: plan.hasStandingDrawing(plan.revision) && win.tool !== "heights" && (!extrudePanel.any || extrudePanel.closed)
+                                    flat: true
+                                    text: qsTr("Pick the volume's underside and top on the section…")
+                                    onClicked: { win.mode = 4; win.tool = "heights" }
+                                }
+                                Label {
+                                    visible: win.tool === "heights"
+                                    Layout.preferredWidth: 300
+                                    wrapMode: Text.WordWrap
+                                    font.pixelSize: 11
+                                    color: theme.accent
+                                    text: qsTr("Click its underside, then its top, in the front or side view")
+                                }
+                                // Which side of the line walls and barriers go, shown dashed while their button is pointed at.
+                                RowLayout {
+                                    visible: extrudePanel.any
+                                    spacing: 8
+                                    Label { text: qsTr("Walls go"); font.pixelSize: 11; color: win.muted; Layout.preferredWidth: 128 }
+                                    ComboBox {
+                                        objectName: "wallSide"
+                                        Layout.preferredWidth: 200
+                                        model: [qsTr("Outside the line"), qsTr("On the line, centred"), qsTr("Inside the line")]
+                                        currentIndex: 1 - win.wallSide
+                                        Material.roundedScale: theme.radius
+                                        onActivated: (i) => win.wallSide = 1 - i
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: qsTr("For an outline, or lines that close round a room: outside or inside it. For an open line, one side or the other: point at Wall to see where it goes")
+                                    }
+                                }
+                                RowLayout {
+                                    visible: extrudePanel.any
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickWall"
+                                        text: qsTr("Wall")
+                                        onHoveredChanged: extrudePanel.hoveredWalls = hovered ? "wall" : ""
+                                        onClicked: { extrudePanel.hoveredWalls = ""; extrudePanel.make("wall") }
+                                    }
+                                    Metres { label: qsTr("Thickness"); prop: "wallThick" }
+                                    Metres { label: qsTr("Height"); prop: "wallTall" }
+                                }
+                                RowLayout {
+                                    visible: extrudePanel.any
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickBarrier"
+                                        text: qsTr("Crash barrier")
+                                        onHoveredChanged: extrudePanel.hoveredWalls = hovered ? "barrier" : ""
+                                        onClicked: { extrudePanel.hoveredWalls = ""; extrudePanel.make("barrier") }
+                                    }
+                                    Metres { label: qsTr("Depth"); prop: "barrierDeep" }
+                                    Metres { label: qsTr("Height"); prop: "barrierTall" }
+                                }
+                                RowLayout {
+                                    visible: extrudePanel.any
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickSub"
+                                        text: qsTr("Subs")
+                                        onClicked: extrudePanel.make("sub")
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: qsTr("A block for each group of picks that touch: as many side by side as fill it, facing the audience; cardioid and the rest in the inspector")
+                                    }
+                                    ComboBox {
+                                        objectName: "pickSubModel"
+                                        Layout.preferredWidth: 150
+                                        readonly property var models: plan.subModels()
+                                        model: models.map(m => m.name)
+                                        currentIndex: Math.max(0, models.findIndex(m => m.id === win.subModel))
+                                        Material.roundedScale: theme.radius
+                                        font.pixelSize: 12
+                                        onActivated: (i) => win.subModel = models[i].id
+                                    }
+                                    Label { text: qsTr("high"); color: win.muted }
+                                    SpinBox {
+                                        objectName: "pickSubStack"
+                                        from: 1
+                                        to: 4
+                                        value: win.subStack
+                                        editable: true
+                                        onValueModified: win.subStack = value
+                                    }
+                                }
+                                RowLayout {
+                                    visible: extrudePanel.any
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickArray"
+                                        text: qsTr("Line array")
+                                        onClicked: extrudePanel.make("array")
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: qsTr("One for all that is picked (a speaker drawn in many lines): over it, across its longer side, facing the audience; its angles and the rest in the inspector")
+                                    }
+                                    ComboBox {
+                                        objectName: "pickArrayModel"
+                                        Layout.preferredWidth: 150
+                                        readonly property var models: plan.arrayModels()
+                                        model: models.map(m => m.name)
+                                        currentIndex: Math.max(0, models.findIndex(m => m.id === win.arrayModel))
+                                        Material.roundedScale: theme.radius
+                                        font.pixelSize: 12
+                                        onActivated: (i) => win.arrayModel = models[i].id
+                                    }
+                                    SpinBox {
+                                        objectName: "pickArrayCount"
+                                        from: 1
+                                        to: 24
+                                        value: win.arrayCount
+                                        editable: true
+                                        onValueModified: win.arrayCount = value
+                                    }
+                                    Metres { label: qsTr("Frame's top"); prop: "arrayTop" }
+                                }
+                                RowLayout {
+                                    visible: extrudePanel.doors
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickDoor"
+                                        text: qsTr("Door")
+                                        onClicked: extrudePanel.make("door")
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: qsTr("An opening in the wall it lies in, a lintel left over it; the door's swing on the plan")
+                                    }
+                                    Metres { label: qsTr("Height"); prop: "doorTall" }
+                                }
+                                RowLayout {
+                                    visible: extrudePanel.drapes
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickDrape"
+                                        text: qsTr("Drape")
+                                        onClicked: extrudePanel.make("drape")
+                                    }
+                                    Label { text: qsTr("hangs from the pipe over it, else 6 m"); font.pixelSize: 11; color: win.muted }
+                                }
+                                RowLayout {
+                                    visible: extrudePanel.straight
+                                    spacing: 8
+                                    Make {
+                                        objectName: "pickPipe"
+                                        text: qsTr("Pipe")
+                                        onClicked: extrudePanel.make("pipe")
+                                    }
+                                    Label { text: qsTr("6 m up, as a pipe drawn"); font.pixelSize: 11; color: win.muted }
                                 }
                             }
                         }
@@ -2650,6 +3325,13 @@ ApplicationWindow {
     }
 
     ShareDialog { id: shareDialog }
+    DrawingPanel {
+        id: drawingDialog
+        onPickZero: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "drawingZero" }
+        onPick: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "drawingPick" }
+        onStand: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "standDrawing" }
+        onMeasure: (uuid) => { win.drawingUuid = uuid; win.mode = win.mode === 4 ? 4 : 0; win.plotView = "top"; win.tool = "measureDrawing" }
+    }
 
     // "Number from…": Fixture IDs for the selection, or for everything.
     Dialog {
@@ -2727,6 +3409,7 @@ ApplicationWindow {
     // At the start, with no plan given and nothing to recover: the last plan, offered again.
     Timer {
         id: offerLast
+        objectName: "offerLast"
         running: true
         interval: 700
         onTriggered: {

@@ -84,6 +84,8 @@ public:
     Q_INVOKABLE bool openPath(const QString &path);
     Q_INVOKABLE void chooseOpen();
     Q_INVOKABLE void chooseGdtf();
+    // A DWG or DXF to lay under the plan.
+    Q_INVOKABLE void chooseDrawing();
     // Picks another folder for the library, kept for the next start.
     Q_INVOKABLE void chooseLibraryFolder();
     // Back to the folder LXCAD uses when none is chosen.

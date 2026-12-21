@@ -1113,11 +1113,17 @@ Rectangle {
                 readonly property bool volume: shape === "box" || shape === "drape"
                 readonly property bool note: shape === "note"
                 readonly property bool dimension: shape === "dimension"
+                // A line array of a maker's cabinets: its size and height follow from them.
+                readonly property bool lineArray: inspector.info.lineArray === true
+                // A block of a maker's subs: its size and height follow from them.
+                readonly property bool subBlock: inspector.info.subBlock === true
                 Label {
                     text: inspector.info.tapes > 1 ? qsTr("%Ln shapes", "", inspector.info.tapes)
+                          : parent.shape === "box" && inspector.info.role
+                          ? ({ wall: qsTr("Wall"), barrier: qsTr("Crash barrier"), sub: qsTr("Sub"), array: qsTr("Line array") })[inspector.info.role]
                           : ({ rect: qsTr("Rectangle"), ellipse: qsTr("Ellipse"), line: qsTr("Line"), arrow: qsTr("Arrow"),
                                box: qsTr("Box"), drape: qsTr("Drape"), note: qsTr("Note"),
-                               dimension: qsTr("Dimension") })[parent.shape] || qsTr("Shape")
+                               dimension: qsTr("Dimension"), door: qsTr("Door") })[parent.shape] || qsTr("Shape")
                     font.bold: true
                     font.pixelSize: 14
                 }
@@ -1192,6 +1198,7 @@ Rectangle {
                     spacing: 8
                     InspectorField {
                         objectName: "shapeWidth"
+                        visible: !parent.parent.lineArray && !parent.parent.subBlock
                         Layout.fillWidth: true
                         label: qsTr("Width")
                         suffix: "m"
@@ -1201,6 +1208,7 @@ Rectangle {
                     }
                     InspectorField {
                         objectName: "shapeDepth"
+                        visible: !parent.parent.lineArray && !parent.parent.subBlock
                         Layout.fillWidth: true
                         label: qsTr("Depth")
                         suffix: "m"
@@ -1247,7 +1255,7 @@ Rectangle {
                 Position {
                     objectName: "shapePosition"
                     visible: inspector.info.tapes === 1
-                    zKey: parent.volume ? "base" : ""
+                    zKey: parent.volume && !parent.lineArray ? "base" : ""
                     zLabel: parent.shape === "drape" ? qsTr("Z hem") : qsTr("Z base")
                     // Drawn in an elevation: across it and up.
                     xLabel: inspector.info.view ? qsTr("Across") : qsTr("X across")
@@ -1256,10 +1264,11 @@ Rectangle {
                 // A box stands on its base; a drape hangs from its top to its hem.
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: inspector.info.tapes === 1 && parent.volume
+                    visible: inspector.info.tapes === 1 && (parent.volume || parent.shape === "door") && !parent.lineArray
                     spacing: 8
                     InspectorField {
                         objectName: "shapeTall"
+                        visible: !parent.parent.subBlock
                         Layout.fillWidth: true
                         label: parent.parent.shape === "drape" ? qsTr("Drop") : qsTr("Height")
                         suffix: "m"
@@ -1282,6 +1291,318 @@ Rectangle {
                     ToolTip.text: qsTr("Moves the whole plan so the middle of this box is X 0, Y 0")
                     ToolTip.delay: 600
                     onClicked: plan.setOrigin(inspector.info.x, inspector.info.y)
+                }
+                // What a box is: a plain one, a wall, a crash barrier, a sub, a line array.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.shape === "box"
+                    spacing: 2
+                    Label { text: qsTr("It is"); font.pixelSize: 11; color: win.muted }
+                    ComboBox {
+                        objectName: "boxRole"
+                        Layout.fillWidth: true
+                        readonly property var roles: ["", "wall", "barrier", "sub", "array"]
+                        model: [qsTr("A box"), qsTr("Wall"), qsTr("Crash barrier"), qsTr("Sub"), qsTr("Line array")]
+                        currentIndex: Math.max(0, roles.indexOf(inspector.info.role || ""))
+                        Material.roundedScale: theme.radius
+                        onActivated: (i) => plan.setSelected("role", roles[i])
+                    }
+                }
+                // A crash barrier: which side its crowd stands, on its foot plate.
+                CheckBox {
+                    objectName: "barrierFlip"
+                    visible: inspector.info.tapes === 1 && parent.shape === "box" && inspector.info.role === "barrier"
+                    text: qsTr("Audience on the other side")
+                    checked: inspector.info.flip === true
+                    onToggled: plan.setSelected("flip", checked)
+                }
+                // Subs: the maker's cabinets, how many side by side and high, some turned back.
+                ColumnLayout {
+                    id: subBlock
+                    objectName: "subSection"
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.shape === "box" && inspector.info.role === "sub"
+                    spacing: 6
+                    readonly property string uuid: plan.selection.length === 1 ? plan.selection[0] : ""
+                    readonly property var info: visible ? plan.subInfo(uuid, plan.revision) : ({})
+                    readonly property var models: plan.subModels()
+                    readonly property bool real: (info.model || "") !== ""
+                    Label { text: qsTr("Cabinets"); font.pixelSize: 11; color: win.muted }
+                    ComboBox {
+                        objectName: "subModel"
+                        Layout.fillWidth: true
+                        model: [qsTr("A plain volume")].concat(subBlock.models.map(m => m.maker + " " + m.name))
+                        currentIndex: subBlock.real ? subBlock.models.findIndex(m => m.id === subBlock.info.model) + 1 : 0
+                        Material.roundedScale: theme.radius
+                        onActivated: (i) => plan.setSubs(subBlock.uuid, "model", i === 0 ? "" : subBlock.models[i - 1].id)
+                    }
+                    RowLayout {
+                        visible: subBlock.real
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label { text: qsTr("Side by side") }
+                        SpinBox {
+                            objectName: "subCount"
+                            from: 1
+                            to: 64
+                            value: subBlock.info.count || 1
+                            editable: true
+                            onValueModified: plan.setSubs(subBlock.uuid, "count", value)
+                        }
+                    }
+                    RowLayout {
+                        visible: subBlock.real
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label { text: qsTr("High") }
+                        SpinBox {
+                            objectName: "subStack"
+                            from: 1
+                            to: 4
+                            value: subBlock.info.stack || 1
+                            editable: true
+                            onValueModified: plan.setSubs(subBlock.uuid, "stack", value)
+                        }
+                    }
+                    CheckBox {
+                        objectName: "subCardioid"
+                        visible: subBlock.real && subBlock.info.cardioidBuiltIn !== true
+                        text: qsTr("Cardioid: some turned back")
+                        checked: subBlock.info.cardioid === true
+                        onToggled: plan.setSubs(subBlock.uuid, "cardioid", checked)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Stacked, the second from the floor of each stack faces back; one high, every third along the row")
+                    }
+                    Label {
+                        visible: subBlock.real && subBlock.info.cardioidBuiltIn === true
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 11
+                        color: win.muted
+                        text: qsTr("Cardioid of itself: a driver fires back")
+                    }
+                    Label {
+                        visible: subBlock.real
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        text: qsTr("%1 × %2 m, %3 m high").arg(inspector.meters(subBlock.info.width)).arg(inspector.meters(subBlock.info.depth)).arg(inspector.meters(subBlock.info.height))
+                    }
+                    Label {
+                        visible: subBlock.real
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        font.bold: true
+                        text: qsTr("%1 in all: %2 × %3").arg(qsTr("%1 kg").arg(Math.round(subBlock.info.kg || 0).toLocaleString(Qt.locale(), 'f', 0)))
+                              .arg(subBlock.info.cabinets || 0).arg(qsTr("%1 kg").arg(Math.round(subBlock.info.cabinetKg || 0).toLocaleString(Qt.locale(), 'f', 0)))
+                    }
+                }
+                // A line array: the maker's cabinets, how many, their angles, where its frame is hung.
+                ColumnLayout {
+                    id: lineArray
+                    objectName: "lineArraySection"
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.shape === "box" && inspector.info.role === "array"
+                    spacing: 6
+                    readonly property string uuid: plan.selection.length === 1 ? plan.selection[0] : ""
+                    readonly property var info: visible ? plan.lineArrayInfo(uuid, plan.revision) : ({})
+                    readonly property var models: plan.arrayModels()
+                    readonly property bool real: (info.model || "") !== ""
+                    function kg(n) { return qsTr("%1 kg").arg(Math.round(n).toLocaleString(Qt.locale(), 'f', 0)) }
+                    function degrees(a) { return Number(a).toLocaleString(Qt.locale(), 'f', a % 1 === 0 ? 0 : (a * 10) % 1 === 0 ? 1 : 2) + "°" }
+                    Label { text: qsTr("Cabinets"); font.pixelSize: 11; color: win.muted }
+                    ComboBox {
+                        objectName: "arrayModel"
+                        Layout.fillWidth: true
+                        model: [qsTr("A plain volume")].concat(lineArray.models.map(m => m.maker + " " + m.name))
+                        currentIndex: lineArray.real ? lineArray.models.findIndex(m => m.id === lineArray.info.model) + 1 : 0
+                        Material.roundedScale: theme.radius
+                        onActivated: (i) => plan.setLineArray(lineArray.uuid, "model", i === 0 ? "" : lineArray.models[i - 1].id)
+                    }
+                    RowLayout {
+                        visible: lineArray.real
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label { text: qsTr("How many") }
+                        SpinBox {
+                            objectName: "arrayCount"
+                            from: 1
+                            to: lineArray.info.most || 24
+                            value: lineArray.info.count || 1
+                            editable: true
+                            onValueModified: plan.setLineArray(lineArray.uuid, "count", value)
+                        }
+                    }
+                    RowLayout {
+                        visible: lineArray.real
+                        Layout.fillWidth: true
+                        spacing: 8
+                        InspectorField {
+                            objectName: "arrayTop"
+                            Layout.fillWidth: true
+                            label: qsTr("Frame's top")
+                            suffix: "m"
+                            numeric: true
+                            value: inspector.meters(lineArray.info.top)
+                            onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n > 0) plan.setLineArray(lineArray.uuid, "top", n * 1000) }
+                        }
+                        InspectorField {
+                            objectName: "arraySite"
+                            Layout.fillWidth: true
+                            label: qsTr("Site, down")
+                            suffix: "°"
+                            numeric: true
+                            value: lineArray.info.site === undefined ? "" : Number(lineArray.info.site).toLocaleString(Qt.locale(), 'f', 1)
+                            onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setLineArray(lineArray.uuid, "site", n) }
+                        }
+                    }
+                    // The angle under each cabinet, from the top one: as its rigging sets them.
+                    Label {
+                        visible: lineArray.real && (lineArray.info.splays || []).length > 0
+                        text: qsTr("Angles between cabinets")
+                        font.pixelSize: 11
+                        color: win.muted
+                    }
+                    GridLayout {
+                        visible: lineArray.real
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 8
+                        rowSpacing: 2
+                        Repeater {
+                            model: lineArray.real ? (lineArray.info.splays || []).length : 0
+                            RowLayout {
+                                required property int index
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: (index + 1) + "–" + (index + 2); font.pixelSize: 12; color: win.muted; Layout.preferredWidth: 38 }
+                                ComboBox {
+                                    objectName: "arraySplay" + index
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    font.pixelSize: 12
+                                    model: (lineArray.info.angles || []).map(a => lineArray.degrees(a))
+                                    currentIndex: (lineArray.info.angles || []).indexOf((lineArray.info.splays || [])[index])
+                                    Material.roundedScale: theme.radius
+                                    onActivated: (i) => plan.setArraySplay(lineArray.uuid, index, lineArray.info.angles[i])
+                                }
+                            }
+                        }
+                    }
+                    Label {
+                        visible: lineArray.real
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        text: qsTr("%1 m long, its bottom at %2 m").arg(inspector.meters(lineArray.info.length)).arg(inspector.meters(lineArray.info.bottom))
+                    }
+                    InspectorField {
+                        objectName: "arrayFrameKg"
+                        visible: lineArray.real
+                        Layout.fillWidth: true
+                        label: qsTr("%1, weight").arg(lineArray.info.frame || qsTr("Frame"))
+                        suffix: "kg"
+                        numeric: true
+                        value: lineArray.info.frameKg === undefined ? "" : Number(lineArray.info.frameKg).toLocaleString(Qt.locale(), 'f', 1)
+                        onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n) && n >= 0) plan.setLineArray(lineArray.uuid, "frameKg", n) }
+                    }
+                    Label {
+                        visible: lineArray.real
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        font.bold: true
+                        text: qsTr("%1 in all: %2 × %3 and the frame").arg(lineArray.kg(lineArray.info.kg || 0)).arg(lineArray.info.count || 0).arg(lineArray.kg(lineArray.info.cabinetKg || 0))
+                    }
+                    Label {
+                        visible: lineArray.real && lineArray.info.frameEstimated === true
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 11
+                        color: win.danger
+                        text: qsTr("The frame's weight is an estimate: give the maker's, from its rigging manual")
+                    }
+                    Label {
+                        visible: lineArray.real
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 11
+                        color: win.muted
+                        text: lineArray.info.hungOn === true ? qsTr("Hangs on %1: counted in its loads").arg(lineArray.info.hung)
+                                                             : qsTr("Under no truss: hung from motors of its own, not counted in a structure's loads")
+                    }
+                }
+                // Walls drawn in pieces (a plan's line in bits): one wall of those in line, joined at their corners.
+                Button {
+                    objectName: "joinWalls"
+                    visible: inspector.info.tapes > 1 && (inspector.info.role === "wall" || inspector.info.role === "barrier")
+                    Layout.fillWidth: true
+                    text: qsTr("Make walls in line one")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    Material.roundedScale: theme.radius
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("The pieces end to end in a straight line become one wall, so no seam shows in 3D; corners are mitred again")
+                    onClicked: {
+                        const n = plan.joinWalls(plan.selection)
+                        backend.say(n > 0 ? qsTr("%Ln pieces joined into the walls in line with them", "", n) : qsTr("No walls in line end to end there"))
+                    }
+                }
+                // A line or a shape drawn on the plan made into a pipe, a wall…, in its place.
+                ColumnLayout {
+                    id: becomes
+                    objectName: "shapeBecomes"
+                    visible: kinds.length > 0
+                    Layout.fillWidth: true
+                    spacing: 4
+                    // Read again as the selection changes.
+                    readonly property var kinds: (plan.revision, plan.selection, inspector.info.kind === "shape" ? win.selectionKinds() : [])
+                    readonly property var names: ({
+                        pipe: qsTr("Pipe"), wall: qsTr("Wall"), barrier: qsTr("Crash barrier"), drape: qsTr("Drape"),
+                        door: qsTr("Door"), volume: qsTr("Volume"), sub: qsTr("Sub"), array: qsTr("Line array") })
+                    Label { text: qsTr("Becomes"); font.pixelSize: 11; color: win.muted }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Repeater {
+                            model: becomes.kinds
+                            Button {
+                                required property string modelData
+                                objectName: "becomes_" + modelData
+                                text: becomes.names[modelData]
+                                font.pixelSize: 12
+                                implicitHeight: 32
+                                topInset: 0
+                                bottomInset: 0
+                                focusPolicy: Qt.NoFocus
+                                Material.roundedScale: theme.radius
+                                onClicked: win.turnSelectionInto(modelData)
+                            }
+                        }
+                    }
+                    Button {
+                        objectName: "shapeTurnInto"
+                        Layout.fillWidth: true
+                        text: qsTr("With its settings…")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        font.pixelSize: 12
+                        Material.roundedScale: theme.radius
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Its thickness, height, side of the line… set before it is made, in the pick panel")
+                        onClicked: win.pickSelection()
+                    }
+                }
+                CheckBox {
+                    objectName: "doorFlip"
+                    visible: inspector.info.tapes === 1 && parent.shape === "door"
+                    text: qsTr("Swings the other way")
+                    checked: inspector.info.flip === true
+                    onToggled: plan.setSelected("flip", checked)
                 }
                 // A stage or deck: what is put on the floor over it stands on its top.
                 CheckBox {

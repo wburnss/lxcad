@@ -24,6 +24,7 @@
 
 class Library;
 class QPainter;
+struct CadDrawing;
 
 // A pipe, a bar or a truss that fixtures hang on, seen from above.
 // Plan coordinates are millimetres, as in MVR: X towards stage right as the
@@ -132,6 +133,43 @@ struct Tape {
     double tall = 1000;    // how high it stands from there, mm
     bool heightHidden = false; // a box: its height left off the plan
     bool stage = false;        // a box: a stage or deck, what is put on the floor over it stands on its top
+    // What a box is, when more than a box: "wall" (a door put in it cuts it,
+    // Plan::addDoor), "barrier" (a crash barrier), "sub" (a subwoofer or a
+    // stack of them), "array" (a hung line array). Walls and barriers are
+    // laid along their length (their width), as thick as their depth.
+    QString role;
+    bool isWall() const { return isBox() && role == QLatin1String("wall"); }
+    // A line array of a maker's cabinets (linearray.h): `arrayCount` of
+    // `arrayModel` hung from their frame, its top `arrayTop` mm up, turned
+    // down `arraySite` degrees, each opened from the one over it by its
+    // `arraySplays` angle; facing the way its rotation turns -Y. Its outline
+    // on the plan, base and tall follow from them. No model: a plain volume.
+    QString arrayModel;
+    int arrayCount = 0;
+    QList<double> arraySplays;
+    double arraySite = 0;
+    double arrayTop = 0;
+    double arrayFrameKg = -1; // its frame's weight, kg, when given; -1: the maker's
+    bool isLineArray() const { return isBox() && role == QLatin1String("array") && !arrayModel.isEmpty(); }
+    // A block of a maker's subwoofers (subwoofer.h): `subCount` of `subModel`
+    // side by side, `subStack` high, from its base; some turned back when
+    // `subCardioid`. Facing the way its rotation turns -Y; its outline on the
+    // plan and tall follow from them. No model: a plain volume.
+    QString subModel;
+    int subCount = 1;
+    int subStack = 1;
+    bool subCardioid = false;
+    bool isSubBlock() const { return isBox() && role == QLatin1String("sub") && !subModel.isEmpty(); }
+    bool isSpeaker() const { return isLineArray() || isSubBlock(); }
+    bool isBarrier() const { return isBox() && role == QLatin1String("barrier"); }
+    // Drawn in detail in 3D, not as a plain box.
+    bool isDetailed() const { return isSpeaker() || isBarrier(); }
+    static bool knownRole(const QString &r) {
+        return r == QLatin1String("wall") || r == QLatin1String("barrier") || r == QLatin1String("sub") || r == QLatin1String("array");
+    }
+    // A door: the opening from a (its hinge) to b, `tall` high; its leaf
+    // swings to the left of a→b, or to the right when flipped.
+    bool flip = false;
     QString text;              // a note's text; a dimension's words before its distance
     // Drawn in an elevation ("front", "back", "side", "sideLeft"): it belongs
     // to that view, `a` and `b` across it and up (u, v), mm. Empty: on the plan.
@@ -139,8 +177,19 @@ struct Tape {
     bool onPlan() const { return view.isEmpty(); }
     double textSize = 1;       // a note's or a dimension's text, times the labels' size
     double offset = 0;         // a dimension: its line, this far to the left of a→b, mm
+    // A box of any outline (a volume made from a drawing's outline): its
+    // corners in its own axes, as shares of its size about its middle (-0.5
+    // to 0.5), so it moves, turns and is sized as a rectangle is. Empty: a
+    // rectangle.
+    QPolygonF points;
+    // Sets `points`, a, b and rotation from an outline on the plan (mm), unturned.
+    void setOutline(const QPolygonF &outline);
+    // The same, in its own axes turned `degrees`: a rectangle in them stays a
+    // plain one (no points).
+    void setOutlineTurned(const QPolygonF &outline, double degrees);
 
     bool isDrape() const { return kind == QLatin1String("drape"); }
+    bool isDoor() const { return kind == QLatin1String("door"); }
     bool hasVolume() const { return isBox() || isDrape(); }
 
     bool isTape() const { return kind.isEmpty(); }
@@ -155,7 +204,7 @@ struct Tape {
     static bool knownKind(const QString &k) {
         return k == QLatin1String("line") || k == QLatin1String("arrow") || k == QLatin1String("rect")
                || k == QLatin1String("ellipse") || k == QLatin1String("box") || k == QLatin1String("drape")
-               || k == QLatin1String("note") || k == QLatin1String("dimension");
+               || k == QLatin1String("note") || k == QLatin1String("dimension") || k == QLatin1String("door");
     }
     // A rect's or an ellipse's width and height, before it is turned.
     QSizeF size() const;
@@ -195,6 +244,32 @@ struct Hoist {
     // some 30 kg and 0.55 kg/m for 500 kg, 53 kg and 1.1 kg/m for 1 t.
     static double estimatedWeight(double capacity) { return std::clamp(8 + 0.045 * capacity, 12.0, 150.0); }
     static double chainKgPerMeter(double capacity) { return std::clamp(0.0011 * capacity, 0.3, 4.0); }
+};
+
+// A CAD drawing under the plan: a venue's DWG or DXF, drawn from above
+// under everything else, never picked or moved on the plan itself.
+struct Underlay {
+    QString uuid;
+    QString name;        // its file's name
+    QString data;        // its drawing, by id (Plan::underlayDrawing)
+    QPointF offset;      // where the drawing's 0 is on the plan, mm
+    double rotation = 0; // degrees, anticlockwise
+    double unitMm = 1;   // plan mm a drawing unit
+    bool visible = true;
+    bool ownColors = false;   // in its layers' colors; else all in grey
+    QStringList hiddenLayers; // its layers left off, by name
+    // A section stood up in the room: its point `base` (drawing units, on the
+    // floor) at `offset`, its +x running the way `rotation` points on the plan, +y up.
+    bool standing = false;
+    QPointF base;
+    // Drawing units to plan mm, laid flat.
+    QTransform transform() const;
+    // Standing: a point of the drawing in the room, mm (x, y on the plan, z up).
+    QVector3D roomPoint(const QPointF &q) const;
+    // Standing: drawing units to an elevation's (u, v) mm; false when it is seen edge on there.
+    bool viewTransform(const QString &view, QTransform *t) const;
+    // What it is drawn from: changes when anything that moves or shows it does.
+    QByteArray key() const;
 };
 
 struct Layer {
@@ -311,6 +386,8 @@ class Plan : public QObject {
     Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY selectionInfoChanged)
     Q_PROPERTY(QVariantList layers READ layers NOTIFY changed)
     Q_PROPERTY(QString currentLayer READ currentLayer WRITE setCurrentLayer NOTIFY changed)
+    // The CAD drawings under the plan: [{ uuid, name, visible }].
+    Q_PROPERTY(QVariantList drawings READ drawings NOTIFY changed)
 
 public:
     explicit Plan(Library *library, QObject *parent = nullptr);
@@ -423,6 +500,159 @@ public:
     Q_INVOKABLE void moveLayer(const QString &uuid, int by);
     Q_INVOKABLE void selectLayer(const QString &uuid);
 
+    // CAD drawings under the plan (a venue's DWG or DXF).
+    const QList<Underlay> &underlays() const { return m_underlays; }
+    const Underlay *underlay(const QString &uuid) const;
+    // The drawing an underlay shows, read once from what the file keeps; null when missing.
+    std::shared_ptr<const CadDrawing> underlayDrawing(const QString &data) const;
+    QVariantList drawings() const;
+    // Reads a DXF or a DWG and lays it under the plan, its 0 on the plan's,
+    // in the units it says (or seems to be drawn in). Its uuid, or empty.
+    // A drawing far from its own 0 (a venue drawn 300 m out) has its middle put on the plan's.
+    Q_INVOKABLE QString importDrawing(const QString &path);
+    // The second half of importDrawing, once the file is read (on another thread, say):
+    // lays it, or says why not when `read` failed with `error`.
+    QString layDrawing(const QString &path, const CadDrawing &drawing, bool read, const QString &error);
+    // The same with a drawing already read (tests, the command line).
+    // With centreIfFar, a drawing far from its own 0 has its middle put on the plan's.
+    QString addUnderlay(const CadDrawing &drawing, const QString &name, bool centreIfFar = false);
+    // An underlay's "name", "visible", "ownColors", "unitMm", "x", "y" or "rotation".
+    Q_INVOKABLE void setUnderlay(const QString &uuid, const QString &key, const QVariant &value);
+    // What a drawing says about itself: { name, unitMm, fileUnitMm, x, y, rotation, visible, ownColors, paths, texts,
+    // width, height (plan mm), skipped }.
+    Q_INVOKABLE QVariantMap underlayInfo(const QString &uuid, int revision = 0) const;
+    // Its layers: [{ name, color, visible, count }], as the file lists them.
+    Q_INVOKABLE QVariantList underlayLayers(const QString &uuid, int revision = 0) const;
+    Q_INVOKABLE void setUnderlayLayer(const QString &uuid, const QString &layer, bool visible);
+    // Every layer of it shown, or none.
+    Q_INVOKABLE void setUnderlayLayers(const QString &uuid, bool visible);
+    Q_INVOKABLE void removeUnderlay(const QString &uuid);
+    // Moves the drawing so its point now at (x, y) on the plan is the plan's 0.
+    Q_INVOKABLE void setUnderlayZero(const QString &uuid, double x, double y);
+    // Stands a section up: its point now at (px, py) on the plan, on its floor,
+    // goes to (ax, ay), its right-hand side running toward (bx, by).
+    Q_INVOKABLE void standUnderlay(const QString &uuid, double px, double py, double ax, double ay, double bx, double by);
+    // Lays a standing section flat again, where it stood.
+    Q_INVOKABLE void layUnderlayFlat(const QString &uuid);
+    // Scales a drawing so the two plan points a and b (on it) are `realMm`
+    // apart; a stays where it is. For a PDF, or a CAD file in odd units.
+    Q_INVOKABLE void scaleUnderlay(const QString &uuid, double ax, double ay, double bx, double by, double realMm);
+    // Pipes from a drawing's straight lines: every one on `layer` at least
+    // `minLength` mm long (pieces in line joined), not where a pipe is already.
+    // How many were made.
+    Q_INVOKABLE int pipesFromUnderlay(const QString &uuid, const QString &layer, double minLength = 1000);
+    // A pipe from the straight line of a drawing under (x, y), with the pieces
+    // in line with it on its layer; its uuid, or empty when there is none.
+    Q_INVOKABLE QString pipeFromUnderlayAt(double x, double y, double tolerance);
+    // The straight line pipeFromUnderlayAt would make, { x1, y1, x2, y2 } on the plan, or empty.
+    Q_INVOKABLE QVariantMap underlayLineAt(double x, double y, double tolerance) const;
+    // What of the drawings is under (x, y) to make something of: its nearest
+    // line, else the smallest closed outline it is in. { points (plan mm),
+    // closed, straight; x1, y1, x2, y2 its straight run, pieces in line joined;
+    // door: { x1, y1, x2, y2, flip } when it can be a door: a straight line or
+    // a door's swing arc }, or empty.
+    Q_INVOKABLE QVariantMap underlayElementAt(double x, double y, double tolerance) const;
+    // Those wholly inside a box, as a lasso takes them.
+    Q_INVOKABLE QVariantList underlayElementsIn(double x1, double y1, double x2, double y2) const;
+    // A box of that outline (plan mm), as extrudeOutlineAt makes; `role` as Tape::role.
+    Q_INVOKABLE QString extrudeOutline(const QVariantList &points, double tall, bool stage = false, double base = 0,
+                                       const QString &role = QString());
+    // Boxes along a line through `points` (plan mm), round it when closed:
+    // one a side, `thick` thick, from `base` up `tall`, grouped; a wall or a
+    // crash barrier by `role`. The first one's uuid.
+    Q_INVOKABLE QString addWall(const QVariantList &points, bool closed, double thick = 200, double tall = 4000,
+                                const QString &role = QStringLiteral("wall"), double base = 0);
+    // Walls along several lines and outlines at once ({ points, closed }
+    // each, plan mm): lines meeting end to end are one run first, a run that
+    // comes back on itself an outline. `side`: 1 the wall outside the line
+    // (an outline's) or to one side of it (an open run's), 0 on its middle,
+    // -1 inside or on the other side. Joined to each other and to the walls
+    // they meet. The new walls' uuids.
+    Q_INVOKABLE QStringList addWalls(const QVariantList &elements, double thick, double tall, const QString &role = QStringLiteral("wall"),
+                                     int side = 1, double base = 0);
+    // What addWalls would lay, as outlines (plan mm), without laying it.
+    Q_INVOKABLE QVariantList wallFootprints(const QVariantList &elements, double thick, const QString &role = QStringLiteral("wall"),
+                                            int side = 1) const;
+    // A door from (x1, y1), its hinge, to (x2, y2): the walls it lies in are
+    // cut there, a lintel left over it.
+    Q_INVOKABLE QString addDoor(double x1, double y1, double x2, double y2, double tall = 2100, bool flip = false);
+    // Line arrays (linearray.h). The cabinets there are, by maker:
+    // { id, maker, name, weight, most, angles, frame, frameWeight, frameEstimated }.
+    Q_INVOKABLE QVariantList arrayModels() const;
+    // `count` cabinets of `model` hung at (x, y), their frame's top `top` mm up, facing
+    // the way `rotation` turns -Y (degrees, anticlockwise).
+    Q_INVOKABLE QString addLineArray(const QString &model, int count, double x, double y, double rotation, double top);
+    // One over a line or an outline: across its longest side, facing the audience (-Y) side of it.
+    Q_INVOKABLE QString addLineArrayOver(const QVariantList &points, const QString &model, int count, double top);
+    // "model", "count", "site", "top", "frameKg" (-1: the maker's); it stays hung where it is.
+    Q_INVOKABLE void setLineArray(const QString &uuid, const QString &key, const QVariant &value);
+    // The angle under cabinet `index` (from 0, the top one's), to the nearest its rigging allows.
+    Q_INVOKABLE void setArraySplay(const QString &uuid, int index, double degrees);
+    // { model, maker, name, count, most, splays, angles, site, top, bottom, length, kg, cabinetKg, frame,
+    //   frameKg, frameEstimated, hung (the structure it hangs on, or "") }.
+    Q_INVOKABLE QVariantMap lineArrayInfo(const QString &uuid, int revision) const;
+    // Their frames and cabinets for the 3D view: { uuid, x, y, z (middle, scene axes as
+    // fixtureAt's), width, height, depth, orientation, selected, frame, color }.
+    Q_INVOKABLE QVariantList arrayBoxes(int revision) const;
+    // What the 3D view draws in detail (DetailGeometry): line arrays, subs,
+    // crash barriers, as { uuid, kind: "array", "sub" or "barrier", selected, ownColor }.
+    Q_INVOKABLE QVariantList detailed(int revision) const;
+    // Subwoofers (subwoofer.h): the makers' models.
+    Q_INVOKABLE QVariantList subModels() const;
+    // A block of `count` subs of `model` side by side, `stack` high, about (x, y), its front -Y turned `rotation`.
+    Q_INVOKABLE QString addSubs(const QString &model, int count, int stack, double x, double y, double rotation);
+    // Subs over what was picked on a drawing (each pick a list of points): a
+    // block for each group of picks that touch, as many side by side as fill it.
+    Q_INVOKABLE QStringList addSubsOver(const QVariantList &picks, const QString &model, int stack);
+    // Sets a sub block's "model" (empty: a plain volume), "count", "stack" or "cardioid".
+    Q_INVOKABLE void setSubs(const QString &uuid, const QString &key, const QVariant &value);
+    // A sub block: its model, how many, its weight; { model: "" } for a plain volume.
+    Q_INVOKABLE QVariantMap subInfo(const QString &uuid, int revision) const;
+    // The structure a line array hangs on: the pipe under its pickup, or empty.
+    QString arrayPipe(const Tape &t) const;
+    // Walls (or barriers) whose ends meet another's: mitred where two ends
+    // meet, stopped on its face where one ends on another's side; those in
+    // line end to end made one. Those given, and what they meet. How many
+    // were made part of another.
+    Q_INVOKABLE int joinWalls(const QStringList &uuids);
+    // A line, an arrow, a rectangle or an ellipse drawn on the plan, as
+    // underlayElementAt gives what is drawn on a drawing, with its "source"
+    // uuid: so it can become a wall, a pipe… Empty for anything else.
+    Q_INVOKABLE QVariantMap shapeElement(const QString &uuid) const;
+    // The one of those under (x, y), or empty.
+    Q_INVOKABLE QVariantMap shapeElementAt(double x, double y, double tolerance) const;
+    // Those wholly inside a box.
+    Q_INVOKABLE QVariantList shapeElementsIn(double x1, double y1, double x2, double y2) const;
+    // Several picked as one element: lines meeting end to end run on, a
+    // door's swing and its leaf drawn apart are one door, a wave drawn in
+    // pieces one drape. Its "parts" are its runs, its "sources" the shapes
+    // drawn on the plan it is made of.
+    Q_INVOKABLE QVariantMap joinElements(const QVariantList &elements) const;
+    // Changes made one after the other that one undo takes back together.
+    Q_INVOKABLE void beginBatch() { ++m_batch; }
+    Q_INVOKABLE void endBatch() { if (m_batch > 0 && --m_batch == 0) m_batchSaved = false; }
+    // Takes these shapes away (what was made of them stays).
+    Q_INVOKABLE void removeShapes(const QStringList &uuids);
+    // The nearest end or corner of a line of one drawing laid flat ("uuid"), or of
+    // any but it ("-uuid"), within `tolerance` mm: { x, y }, or empty.
+    Q_INVOKABLE QVariantMap underlayPoint(const QString &which, double x, double y, double tolerance) const;
+    // In an elevation: the nearest end or corner of a line of the sections standing, within `tolerance`.
+    bool sectionSnap(const QString &view, const QPointF &p, double tolerance, QPointF *to, double *distance = nullptr) const;
+    // Whether a section stands in the room.
+    Q_INVOKABLE bool hasStandingDrawing(int revision = 0) const;
+    // The nearest end or corner of a line of the drawings shown, within `tolerance` mm.
+    bool underlaySnap(const QPointF &p, double tolerance, QPointF *to, double *distance = nullptr) const;
+    // The closed outline of a drawing shown under (x, y), plan mm: the smallest
+    // one round the point, else one whose line is within `tolerance`. Empty when none.
+    QPolygonF underlayOutlineAt(const QPointF &p, double tolerance) const;
+    Q_INVOKABLE QVariantList outlineAt(double x, double y, double tolerance) const;
+    // A box standing on the outline under (x, y), `tall` high, in the current
+    // layer (a stage when `stage`): a volume made from the drawing. Its uuid, or empty.
+    // Its underside `base` over the floor.
+    Q_INVOKABLE QString extrudeOutlineAt(double x, double y, double tolerance, double tall, bool stage = false, double base = 0);
+    // Every line of the drawings shown, in the room (mm, z up): flat ones on the floor, sections standing.
+    QList<QPair<QVector3D, QVector3D>> underlayLines() const;
+
     const QList<Pipe> &pipes() const { return m_pipes; }
     const QList<Hoist> &hoists() const { return m_hoists; }
     const Hoist *hoist(const QString &uuid) const;
@@ -501,6 +731,8 @@ public:
         // What makes up its weight, kg.
         double trussKg = 0, cornerKg = 0, couplingKg = 0, fixtureKg = 0;
         double hoistKg = 0; // climbing hoists' own weight, on the truss
+        double arrayKg = 0; // line arrays hung from it, frames and cabinets
+        int arrays = 0;
         int climbing = 0;
         int fixtures = 0, unweighed = 0; // fixtures with a weight; without one
         double allowMoment = 0, allowShear = 0; // the governing series', kN·m, kN
@@ -1050,6 +1282,8 @@ signals:
     void selectionInfoChanged();
     void failed(const QString &message);
     void notice(const QString &message);
+    // A drawing was just laid under the plan: the view fits it in.
+    void drawingLaid(const QString &uuid);
 
 private:
     void checkpoint();
@@ -1124,6 +1358,19 @@ private:
     int m_content = 0;
     QList<Fixture> m_fixtures;
     QList<Tape> m_tapes;
+    int m_batch = 0;
+    bool m_batchSaved = false;
+    QList<Underlay> m_underlays;
+    // The drawings' contents by id, packed (CadDrawing::pack), kept through
+    // undo and redo as the shots' pictures are; and read.
+    QHash<QString, QByteArray> m_underlayData;
+    mutable QHash<QString, std::shared_ptr<const CadDrawing>> m_underlayDrawings;
+    // Their points on the plan for the magnet, sorted across, made again when they move.
+    mutable QList<QPointF> m_underlayPoints;
+    mutable QByteArray m_underlayPointsFor;
+    // The standing sections' points in each elevation, (u, v) sorted by u, and what they were made from.
+    mutable QHash<QString, QList<QPointF>> m_sectionPoints;
+    mutable QHash<QString, QByteArray> m_sectionPointsFor;
     QList<Layer> m_layers;
     QString m_currentLayer;
     QStringList m_selection;

@@ -128,10 +128,12 @@ Item {
 
         Node {
             id: orbit
+            objectName: "orbit"
             // Turned by hand: no longer one of the viewpoints.
             onEulerRotationChanged: if (!stage.looking) stage.viewpoint = ""
             PerspectiveCamera {
                 id: camera
+                objectName: "camera3d"
                 clipNear: 10
                 clipFar: 50000
                 fieldOfView: 45
@@ -176,6 +178,21 @@ Item {
             materials: PrincipledMaterial { baseColor: theme.accent; lighting: PrincipledMaterial.NoLighting }
         }
 
+        // The venue's drawing under the plan, its lines on the floor.
+        Model {
+            visible: !floorLines.empty
+            geometry: UnderlayGeometry {
+                id: floorLines
+                plan: backend.plan
+                revision: backend.plan.revision
+            }
+            pickable: false
+            materials: PrincipledMaterial {
+                baseColor: stage.sketch || (shooter.active && shooter.style === "sketch") ? "#55585e" : theme.light ? "#7a7a80" : "#8a8a92"
+                lighting: PrincipledMaterial.NoLighting
+            }
+        }
+
         // Boxes (risers, set pieces) and drapes, as the plan draws them.
         Repeater3D {
             model: plan.boxes(plan.revision)
@@ -183,17 +200,24 @@ Item {
                 id: boxModel
                 required property var modelData
                 readonly property bool drape: modelData.kind === "drape"
+                // Of an outline of its own (made from a drawing): a prism.
+                readonly property bool prism: !drape && (modelData.points || []).length >= 3
                 // A drape is cloth in folds; a box, a block.
-                source: drape ? "" : "#Cube"
-                geometry: drape ? drapeCloth : null
+                source: drape || prism ? "" : "#Cube"
+                geometry: drape ? drapeCloth : prism ? prismBlock : null
                 DrapeGeometry {
                     id: drapeCloth
                     width: Math.max(10, boxModel.modelData.width)
                     height: Math.max(10, boxModel.modelData.height)
                 }
+                PrismGeometry {
+                    id: prismBlock
+                    points: boxModel.prism ? boxModel.modelData.points : []
+                    height: Math.max(10, boxModel.modelData.height)
+                }
                 position: stage.toScene(modelData.x, modelData.y, modelData.z)
                 eulerRotation.y: modelData.rotation
-                scale: drape ? Qt.vector3d(1, 1, 1)
+                scale: drape || prism ? Qt.vector3d(1, 1, 1)
                              : Qt.vector3d(Math.max(10, modelData.width) / 1000, Math.max(10, modelData.height) / 1000,
                                            Math.max(10, modelData.depth) / 1000)
                 pickable: true
@@ -206,6 +230,54 @@ Item {
                              : boxModel.drape ? "#18181c" : "#5a5a60"
                     roughness: boxModel.drape ? 1 : 0.7
                     cullMode: boxModel.drape ? Material.NoCulling : Material.BackFaceCulling
+                }
+            }
+        }
+
+        // Line arrays, subs and crash barriers as they look: black cabinets, their
+        // grilles and rigging; galvanised barrier sections, their panels and feet.
+        Repeater3D {
+            model: plan.detailed(plan.revision)
+            delegate: Node {
+                id: detailed
+                required property var modelData
+                readonly property bool lit: modelData.selected && stage.marking
+                readonly property bool steel: modelData.kind === "barrier"
+                readonly property bool sketched: stage.sketch || (shooter.active && shooter.style === "sketch")
+                Repeater3D {
+                    model: detailed.steel ? [
+                        { part: "body", color: "#8d9399", roughness: 0.4, metalness: 0.75 },
+                        { part: "grille", color: "#6f757c", roughness: 0.6, metalness: 0.6 },
+                        { part: "metal", color: "#a7adb3", roughness: 0.6, metalness: 0.5 }
+                    ] : [
+                        // Black; light in a sketch, against the drapes' dark: told apart.
+                        { part: "body", color: detailed.sketched ? "#a4a7ad" : "#1d1d20", roughness: 0.75, metalness: 0 },
+                        { part: "grille", color: detailed.sketched ? "#83868c" : "#43464c", roughness: 0.7, metalness: 0.4 },
+                        { part: "driver", color: detailed.sketched ? "#5d6066" : "#0e0e10", roughness: 0.95, metalness: 0 },
+                        { part: "plate", color: "#83868c", roughness: 0.8, metalness: 0 },
+                        { part: "metal", color: "#4a4c52", roughness: 0.45, metalness: 0.8 }
+                    ]
+                    delegate: Model {
+                        required property var modelData
+                        geometry: DetailGeometry {
+                            plan: backend.plan
+                            uuid: detailed.modelData.uuid
+                            part: modelData.part
+                            revision: backend.plan.revision
+                        }
+                        pickable: true
+                        // A sketch would ink every slat of a grille: there it is one plate, what is behind it unseen.
+                        visible: detailed.steel || (detailed.sketched ? modelData.part !== "grille" && modelData.part !== "driver"
+                                                                      : modelData.part !== "plate")
+                        property string uuid: detailed.modelData.uuid
+                        materials: PrincipledMaterial {
+                            baseColor: detailed.lit ? theme.accent
+                                     : !detailed.steel && (detailed.modelData.ownColor || "") !== "" && modelData.part === "body" ? detailed.modelData.ownColor
+                                     : modelData.color
+                            roughness: modelData.roughness
+                            metalness: detailed.lit ? 0 : modelData.metalness
+                        }
+                    }
                 }
             }
         }
@@ -592,7 +664,27 @@ Item {
         }
         onCanceled: { if (moved) plan.endMove(); uuid = ""; moved = false; aimingDrag = false }
         cursorShape: stage.aiming ? Qt.CrossCursor : uuid !== "" && moved ? Qt.ClosedHandCursor : Qt.ArrowCursor
-        onWheel: (wheel) => wheel.accepted = false
+        // The wheel or the trackpad zooms toward what is under the pointer, not the view's middle.
+        onWheel: (wheel) => stage.zoomAt(wheel.x, wheel.y, wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.pixelDelta.y * 4)
+    }
+    // Nearer (`delta` > 0) or farther, about the point under (x, y): what hits
+    // there, else the floor, else the view's middle. The camera and the point
+    // it turns about are both drawn toward it, so it stays under the pointer.
+    function zoomAt(x, y, delta) {
+        if (delta === 0) return
+        const hit = pickAt(x, y)
+        let p = hit.objectHit ? hit.scenePosition : null
+        if (p === null) {
+            const a = view.mapTo3DScene(Qt.vector3d(x, y, 0))
+            const b = view.mapTo3DScene(Qt.vector3d(x, y, 1000))
+            const dir = b.minus(a)
+            if (dir.y < -1e-6) p = a.plus(dir.times(-a.y / dir.y))
+        }
+        const z = camera.position.z
+        const next = Math.max(20, Math.min(40000, z * Math.pow(0.998, delta)))
+        const f = next / z
+        if (p !== null) orbit.position = p.plus(orbit.position.minus(p).times(f))
+        camera.position = Qt.vector3d(camera.position.x, camera.position.y, next)
     }
 
     // A page for the PDF: the scene seen from this camera at print size, off

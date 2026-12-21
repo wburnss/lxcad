@@ -27,11 +27,22 @@ void MAIN()
     float dr = sketchDistance(uv + vec2(px.x, 0.0));
     float du = sketchDistance(uv - vec2(0.0, px.y));
     float dd = sketchDistance(uv + vec2(0.0, px.y));
-    // Second difference: a flat face at a slant is not an edge, a fold is.
-    float fold = max(abs(dl + dr - 2.0 * d), abs(du + dd - 2.0 * d)) / d;
+    // Second difference of the inverse distance, which is even (linear) across
+    // the screen on any flat face, however slanted: a flat face is not an
+    // edge, a fold is. (The distance itself curves on a slanted face, and its
+    // curve, with the depth's steps, inked dotted lines over a wall.)
+    float w = 1.0 / d;
+    float fold = max(abs(1.0 / dl + 1.0 / dr - 2.0 * w), abs(1.0 / du + 1.0 / dd - 2.0 * w)) / w;
     // Only the nearer side of a jump is inked, so an outline is one line, not two.
     float jump = max(max(dl - d, dr - d), max(du - d, dd - d)) / d;
-    float depthEdge = max(smoothstep(0.02, 0.05, jump), smoothstep(0.004 * max(crease, 0.6), 0.012 * max(crease, 0.6), fold));
+    // The depth is stored to a step that grows with the distance squared (as
+    // little as 16 bits): a big flat face far off, a wall seen at a slant,
+    // shows those steps as folds, in dotted lines where the depth is the same.
+    // Folds smaller than a few steps are not folds.
+    float step = d / (CAMERA_PROPERTIES.x * 65536.0);
+    float grain = 4.0 * step;
+    float depthEdge = max(smoothstep(0.02 + grain, 0.05 + grain, jump),
+                          smoothstep(0.004 * max(crease, 0.6) + grain, 0.012 * max(crease, 0.6) + grain, fold));
 
     // Creases: the shade changes between two faces of one solid.
     float s = sketchShade(uv);

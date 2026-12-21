@@ -30,7 +30,8 @@ const char *kUsage =
     "  lxcad [file]                         open the window, with a .lxcad, .mvr or .gdtf\n"
     "  lxcad info <file.gdtf>... [--json]   what a fixture type holds: modes, footprints, size\n"
     "  lxcad convert <in> <out> [--lighting | --structure]\n"
-    "                                       .lxcad or .mvr in; .lxcad, .mvr, .pdf or .csv out;\n"
+    "                                       .lxcad, .mvr, .dwg, .dxf or .pdf in (a drawing laid under an\n"
+    "                                       empty plan); .lxcad, .mvr, .pdf or .csv out;\n"
     "                                       a PDF of the lighting or the structure pages alone\n"
     "  lxcad update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
     "  lxcad share-download <folder> [--check]\n"
@@ -84,7 +85,10 @@ int convert(const QString &in, const QString &target, const QString &part = QStr
     Plan plan(&library);
     QString failure;
     QObject::connect(&plan, &Plan::failed, [&failure](const QString &m) { failure = m; });
-    const bool read = in.endsWith(QLatin1String(".mvr"), Qt::CaseInsensitive) ? plan.importMvr(in) : plan.load(in);
+    const QString inSuffix = QFileInfo(in).suffix().toLower();
+    const bool read = inSuffix == QLatin1String("mvr") ? plan.importMvr(in)
+                      : inSuffix == QLatin1String("dwg") || inSuffix == QLatin1String("dxf") || inSuffix == QLatin1String("pdf") ? !plan.importDrawing(in).isEmpty()
+                                                                                             : plan.load(in);
     if (!read) {
         err() << failure << "\n";
         return 1;

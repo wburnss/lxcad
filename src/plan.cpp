@@ -1,4 +1,6 @@
 #include "plan.h"
+#include "linearray.h"
+#include "subwoofer.h"
 #include "structure.h"
 
 #include <QBuffer>
@@ -31,6 +33,7 @@
 #include <cmath>
 
 #include "library.h"
+#include "cad.h"
 #include "mvr.h"
 #include "truss.h"
 
@@ -198,6 +201,12 @@ QJsonObject tapeToJson(const Tape &t) {
             o.insert(QStringLiteral("heightHidden"), true);
         if (t.stage)
             o.insert(QStringLiteral("stage"), true);
+        if (!t.role.isEmpty())
+            o.insert(QStringLiteral("role"), t.role);
+        if (t.flip)
+            o.insert(QStringLiteral("flip"), true);
+        if (t.isDoor())
+            o.insert(QStringLiteral("tall"), t.tall);
         if (t.hasVolume()) {
             o.insert(QStringLiteral("base"), t.base);
             o.insert(QStringLiteral("tall"), t.tall);
@@ -210,6 +219,26 @@ QJsonObject tapeToJson(const Tape &t) {
             o.insert(QStringLiteral("textSize"), t.textSize);
         if (t.isDimension() && t.offset != 0)
             o.insert(QStringLiteral("offset"), t.offset);
+        if (t.isBox() && t.points.size() >= 3) {
+            QJsonArray points;
+            for (const QPointF &p : t.points)
+                points << p.x() << p.y();
+            o.insert(QStringLiteral("points"), points);
+        }
+        if (t.isLineArray()) {
+            QJsonArray splays;
+            for (double a : t.arraySplays)
+                splays << a;
+            QJsonObject array{{QStringLiteral("model"), t.arrayModel}, {QStringLiteral("count"), t.arrayCount},
+                              {QStringLiteral("splays"), splays}, {QStringLiteral("site"), t.arraySite},
+                              {QStringLiteral("top"), t.arrayTop}};
+            if (t.arrayFrameKg >= 0)
+                array.insert(QStringLiteral("frameKg"), t.arrayFrameKg);
+            o.insert(QStringLiteral("array"), array);
+        }
+        if (t.isSubBlock())
+            o.insert(QStringLiteral("subs"), QJsonObject{{QStringLiteral("model"), t.subModel}, {QStringLiteral("count"), t.subCount},
+                                                         {QStringLiteral("stack"), t.subStack}, {QStringLiteral("cardioid"), t.subCardioid}});
     }
     return o;
 }
@@ -231,6 +260,11 @@ Tape tapeFromJson(const QJsonObject &o) {
     if (const QColor c(o.value(QStringLiteral("color")).toString()); c.isValid())
         t.color = c.name();
     t.stage = t.isBox() && o.value(QStringLiteral("stage")).toBool();
+    if (const QString role = o.value(QStringLiteral("role")).toString(); t.isBox() && Tape::knownRole(role))
+        t.role = role;
+    t.flip = (t.isDoor() || t.isBarrier()) && o.value(QStringLiteral("flip")).toBool();
+    if (t.isDoor())
+        t.tall = o.value(QStringLiteral("tall")).toDouble(2100);
     t.heightHidden = o.value(QStringLiteral("heightHidden")).toBool();
     t.group = o.value(QStringLiteral("group")).toString();
     t.text = o.value(QStringLiteral("text")).toString();
@@ -238,6 +272,35 @@ Tape tapeFromJson(const QJsonObject &o) {
         t.view = view;
     t.textSize = std::clamp(o.value(QStringLiteral("textSize")).toDouble(1), 0.4, 5.0);
     t.offset = o.value(QStringLiteral("offset")).toDouble();
+    if (t.isBox()) {
+        const QJsonArray points = o.value(QStringLiteral("points")).toArray();
+        for (qsizetype i = 0; i + 1 < points.size(); i += 2)
+            t.points.append(QPointF(std::clamp(points[i].toDouble(), -0.5, 0.5), std::clamp(points[i + 1].toDouble(), -0.5, 0.5)));
+        if (t.points.size() < 3)
+            t.points.clear();
+    }
+    if (const QJsonObject array = o.value(QStringLiteral("array")).toObject(); t.isBox() && t.role == QLatin1String("array")) {
+        if (const ArrayModel *m = ArrayModel::find(array.value(QStringLiteral("model")).toString())) {
+            t.arrayModel = m->id;
+            t.arrayCount = std::clamp(array.value(QStringLiteral("count")).toInt(1), 1, m->most);
+            for (const QJsonValue &v : array.value(QStringLiteral("splays")).toArray())
+                if (t.arraySplays.size() + 1 < t.arrayCount)
+                    t.arraySplays << v.toDouble();
+            while (t.arraySplays.size() + 1 < t.arrayCount)
+                t.arraySplays << 0;
+            t.arraySite = std::clamp(array.value(QStringLiteral("site")).toDouble(), -30.0, 30.0);
+            t.arrayTop = array.value(QStringLiteral("top")).toDouble(t.base + t.tall);
+            t.arrayFrameKg = array.value(QStringLiteral("frameKg")).toDouble(-1);
+        }
+    }
+    if (const QJsonObject subs = o.value(QStringLiteral("subs")).toObject(); t.isBox() && t.role == QLatin1String("sub")) {
+        if (const SubModel *m = SubModel::find(subs.value(QStringLiteral("model")).toString())) {
+            t.subModel = m->id;
+            t.subCount = std::clamp(subs.value(QStringLiteral("count")).toInt(1), 1, 64);
+            t.subStack = std::clamp(subs.value(QStringLiteral("stack")).toInt(1), 1, 4);
+            t.subCardioid = subs.value(QStringLiteral("cardioid")).toBool();
+        }
+    }
     return t;
 }
 
@@ -483,7 +546,10 @@ QPolygonF Tape::outline() const {
     const QPointF c = (a + b) / 2;
     const QSizeF s = size();
     QPolygonF out;
-    if (kind != QLatin1String("ellipse")) {
+    if (isBox() && points.size() >= 3) {
+        for (const QPointF &k : points)
+            out.append(c + rotated(QPointF(k.x() * s.width(), k.y() * s.height()), QPointF(), rotation));
+    } else if (kind != QLatin1String("ellipse")) {
         for (const QPointF &k : {QPointF(-1, -1), QPointF(1, -1), QPointF(1, 1), QPointF(-1, 1)})
             out.append(c + rotated(QPointF(k.x() * s.width() / 2, k.y() * s.height() / 2), QPointF(), rotation));
     } else {
@@ -493,6 +559,42 @@ QPolygonF Tape::outline() const {
         }
     }
     return out;
+}
+
+void Tape::setOutline(const QPolygonF &outline) {
+    QPolygonF corners = outline;
+    if (corners.size() > 1 && corners.first() == corners.last())
+        corners.removeLast();
+    const QRectF r = corners.boundingRect();
+    a = r.topLeft();
+    b = r.bottomRight();
+    rotation = 0;
+    points.clear();
+    const double w = std::max(r.width(), 1e-6), h = std::max(r.height(), 1e-6);
+    for (const QPointF &p : std::as_const(corners))
+        points.append(QPointF((p.x() - r.center().x()) / w, (p.y() - r.center().y()) / h));
+}
+
+void Tape::setOutlineTurned(const QPolygonF &outline, double degrees) {
+    QPolygonF local;
+    for (const QPointF &p : outline)
+        local.append(rotated(p, QPointF(), -degrees));
+    if (local.size() > 1 && local.first() == local.last())
+        local.removeLast();
+    const QRectF r = local.boundingRect();
+    rotation = degrees;
+    a = rotated(r.topLeft(), QPointF(), degrees);
+    b = rotated(r.bottomRight(), QPointF(), degrees);
+    points.clear();
+    const double w = std::max(r.width(), 1e-6), h = std::max(r.height(), 1e-6);
+    bool square = local.size() == 4;
+    for (const QPointF &p : std::as_const(local)) {
+        const QPointF k((p.x() - r.center().x()) / w, (p.y() - r.center().y()) / h);
+        square = square && std::abs(std::abs(k.x()) - 0.5) < 1e-6 && std::abs(std::abs(k.y()) - 0.5) < 1e-6;
+        points.append(k);
+    }
+    if (square)
+        points.clear();
 }
 
 QLineF Tape::dimensionLine() const {
@@ -1134,6 +1236,12 @@ QJsonObject Plan::toFile() const {
             pictures.insert(s.id, QString::fromLatin1(m_shotData.value(s.id).toBase64()));
     if (!pictures.isEmpty())
         json.insert(QStringLiteral("shotImages"), pictures);
+    QJsonObject drawings;
+    for (const Underlay &u : m_underlays)
+        if (m_underlayData.contains(u.data))
+            drawings.insert(u.data, QString::fromLatin1(m_underlayData.value(u.data).toBase64()));
+    if (!drawings.isEmpty())
+        json.insert(QStringLiteral("underlayData"), drawings);
     return json;
 }
 
@@ -1211,6 +1319,8 @@ void Plan::setOrigin(double x, double y) {
         t.a += by;
         t.b += by;
     }
+    for (Underlay &u : m_underlays)
+        u.offset += d;
     // The areas printed move with it: across on an elevation, up never.
     for (auto it = m_sheetAreas.begin(); it != m_sheetAreas.end(); ++it)
         it.value().translate(it.key() == QLatin1String("top") ? d
@@ -1360,7 +1470,8 @@ QList<Fixture *> Plan::fixturesInScope() {
 QVariantList Plan::boxes(int) const {
     QVariantList out;
     for (const Tape &t : m_tapes) {
-        if (!t.hasVolume() || !isVisible(t))
+        // Line arrays, subs and barriers are drawn in detail (DetailGeometry).
+        if (!t.hasVolume() || !isVisible(t) || t.isDetailed())
             continue;
         const QPointF c = (t.a + t.b) / 2;
         const QSizeF s = t.isDrape() ? QSizeF(t.length(), 0) : t.size();
@@ -1371,7 +1482,45 @@ QVariantList Plan::boxes(int) const {
                                {QStringLiteral("rotation"), t.isDrape() ? t.angle() : t.rotation},
                                {QStringLiteral("color"), colorOf(t)},
                                {QStringLiteral("ownColor"), t.color},
+                               {QStringLiteral("points"), [&t, &s] {
+                                    // An outline's corners about its middle, mm, unturned.
+                                    QVariantList points;
+                                    if (t.isBox() && t.points.size() >= 3)
+                                        for (const QPointF &k : t.points)
+                                            points.append(QPointF(k.x() * s.width(), k.y() * s.height()));
+                                    return points;
+                                }()},
                                {QStringLiteral("selected"), isSelected(t.uuid)}});
+        // A wall that ends against one standing higher or lower in line with
+        // it (a lintel between the walls either side of a door): its end and
+        // the side of the other meet on a line whose corners are not theirs,
+        // and the screen leaves pixels open along it, the other's end showing
+        // through, dotted. A sliver of it, a millimetre in from its faces,
+        // across the join, fills them with the same face.
+        if (!t.isWall() || !t.onPlan())
+            continue;
+        const QPolygonF local = QTransform().rotate(-t.rotation).map(t.outline());
+        const QRectF r = local.boundingRect();
+        if (r.width() < 100 || r.height() < 20)
+            continue;
+        for (const double end : {r.left(), r.right()}) {
+            const QPointF beyond = QTransform().rotate(t.rotation).map(QPointF(end + (end == r.left() ? -15 : 15), r.center().y()));
+            const bool against = std::any_of(m_tapes.cbegin(), m_tapes.cend(), [&](const Tape &o) {
+                return &o != &t && o.isWall() && o.onPlan() && isVisible(o) && o.base <= t.base + 1 && o.base + o.tall >= t.base + t.tall - 1
+                       && (std::abs(o.base - t.base) > 1 || std::abs(o.tall - t.tall) > 1)
+                       && o.outline().containsPoint(beyond, Qt::OddEvenFill);
+            });
+            if (!against)
+                continue;
+            const QPointF at = QTransform().rotate(t.rotation).map(QPointF(end, r.center().y()));
+            out.append(QVariantMap{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.kind},
+                                   {QStringLiteral("x"), at.x()}, {QStringLiteral("y"), at.y()},
+                                   {QStringLiteral("z"), t.base + t.tall / 2}, {QStringLiteral("width"), 40.0},
+                                   {QStringLiteral("depth"), r.height() - 2}, {QStringLiteral("height"), t.tall - 2},
+                                   {QStringLiteral("rotation"), t.rotation}, {QStringLiteral("color"), colorOf(t)},
+                                   {QStringLiteral("ownColor"), t.color}, {QStringLiteral("points"), QVariantList()},
+                                   {QStringLiteral("selected"), isSelected(t.uuid)}});
+        }
     }
     return out;
 }
@@ -1386,6 +1535,11 @@ QRectF Plan::extent() const {
             add(t.outline().boundingRect().normalized().adjusted(-400, -400, 400, 400));
     for (const Fixture &f : m_fixtures)
         add(QRectF(f.pos - QPointF(400, 400), QSizeF(800, 800)));
+    // Nothing on it yet but a drawing: the drawing.
+    if (r.isNull())
+        for (const Underlay &u : m_underlays)
+            if (const auto drawing = u.visible && !u.standing ? underlayDrawing(u.data) : nullptr)
+                add(u.transform().mapRect(drawing->bounds));
     if (r.isNull())
         r = QRectF(-6000, -2000, 12000, 10000);
     return r;
@@ -2155,6 +2309,12 @@ void Plan::settle() {
 
 void Plan::checkpoint() {
     ground();
+    // In a batch, the state before its first change is the one undo goes back to.
+    if (m_batch > 0) {
+        if (m_batchSaved)
+            return;
+        m_batchSaved = true;
+    }
     m_undo.append(QJsonDocument(toJson()).toJson(QJsonDocument::Compact));
     if (m_undo.size() > kUndoLimit)
         m_undo.removeFirst();
@@ -3235,8 +3395,20 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             t.heightHidden = value.toBool();
         } else if (key == QLatin1String("base") && t.hasVolume()) {
             t.base = std::max(0.0, value.toDouble());
-        } else if (key == QLatin1String("tall") && t.hasVolume() && value.toDouble() > 0) {
+        } else if (key == QLatin1String("tall") && (t.hasVolume() || t.isDoor()) && value.toDouble() > 0) {
             t.tall = value.toDouble();
+        } else if (key == QLatin1String("role") && t.isBox() && (value.toString().isEmpty() || Tape::knownRole(value.toString()))) {
+            t.role = value.toString();
+            // No longer a line array: a plain volume where it was.
+            if (t.role != QLatin1String("array")) {
+                t.arrayModel.clear();
+                t.arraySplays.clear();
+                t.arrayCount = 0;
+            }
+            if (t.role != QLatin1String("sub"))
+                t.subModel.clear();
+        } else if (key == QLatin1String("flip") && (t.isDoor() || t.isBarrier())) {
+            t.flip = value.toBool();
         } else if ((key == QLatin1String("x") || key == QLatin1String("y")) && m_selection.size() == 1) {
             // Its middle put there; it keeps its size and turn.
             const QPointF c = t.middle();
@@ -3863,6 +4035,9 @@ bool snapAmong(const Plan &plan, const QPointF &p, double tolerance, const QSet<
         if (plan.isVisible(t) && t.onPlan() && !moving.contains(t.uuid))
             for (const QPointF &q : keyPoints(t))
                 consider(q);
+    // The drawing under the plan: the ends and corners of its lines.
+    if (!found)
+        found = plan.underlaySnap(p, bestDistance, to, &bestDistance);
     if (!found) {
         for (const Pipe &pipe : plan.pipes()) {
             if (!plan.isVisible(pipe) || moving.contains(pipe.uuid))
@@ -4988,6 +5163,11 @@ void Plan::updateSelectionInfo() {
             count += f.pipe == p->uuid;
         info.insert(QStringLiteral("hung"), count);
     }
+    // Several walls (or barriers) together: what they are, to join them.
+    if (tapes.size() > 1 && fixtures.isEmpty() && pipes.isEmpty()
+        && std::all_of(tapes.cbegin(), tapes.cend(), [&](const Tape *t) { return t->isBox() && t->role == tapes.first()->role; })
+        && (tapes.first()->role == QLatin1String("wall") || tapes.first()->role == QLatin1String("barrier")))
+        info.insert(QStringLiteral("role"), tapes.first()->role);
     if (tapes.size() == 1 && fixtures.isEmpty() && pipes.isEmpty()) {
         const Tape *t = tapes.first();
         info.insert(QStringLiteral("shape"), t->kind);
@@ -5003,12 +5183,21 @@ void Plan::updateSelectionInfo() {
             if (t->hasVolume()) {
                 info.insert(QStringLiteral("heightHidden"), t->heightHidden);
                 info.insert(QStringLiteral("stage"), t->stage);
+                info.insert(QStringLiteral("role"), t->role);
+                info.insert(QStringLiteral("lineArray"), t->isLineArray());
+                info.insert(QStringLiteral("subBlock"), t->isSubBlock());
+                if (t->isBarrier())
+                    info.insert(QStringLiteral("flip"), t->flip);
                 info.insert(QStringLiteral("base"), qRound(t->base));
                 info.insert(QStringLiteral("tall"), qRound(t->tall));
             }
         } else {
             info.insert(QStringLiteral("length"), qRound(t->length()));
             info.insert(QStringLiteral("angle"), qRound(t->angle() * 10) / 10.0);
+            if (t->isDoor()) {
+                info.insert(QStringLiteral("tall"), qRound(t->tall));
+                info.insert(QStringLiteral("flip"), t->flip);
+            }
             if (t->isAnnotation()) {
                 info.insert(QStringLiteral("text"), t->text);
                 info.insert(QStringLiteral("textSize"), t->textSize);
@@ -5262,6 +5451,26 @@ QJsonObject Plan::toJson() const {
              return QJsonValue(o);
          }()},
         {QStringLiteral("layers"), layers},
+        {QStringLiteral("underlays"), m_underlays.isEmpty() ? QJsonValue() : [this] {
+             QJsonArray list;
+             for (const Underlay &u : m_underlays) {
+                 QJsonObject o{{QStringLiteral("uuid"), u.uuid}, {QStringLiteral("name"), u.name}, {QStringLiteral("data"), u.data},
+                               {QStringLiteral("x"), u.offset.x()}, {QStringLiteral("y"), u.offset.y()},
+                               {QStringLiteral("unitMm"), u.unitMm}};
+                 if (u.rotation != 0)
+                     o.insert(QStringLiteral("rotation"), u.rotation);
+                 if (!u.visible)
+                     o.insert(QStringLiteral("visible"), false);
+                 if (u.ownColors)
+                     o.insert(QStringLiteral("ownColors"), true);
+                 if (!u.hiddenLayers.isEmpty())
+                     o.insert(QStringLiteral("hiddenLayers"), QJsonArray::fromStringList(u.hiddenLayers));
+                 if (u.standing)
+                     o.insert(QStringLiteral("standing"), QJsonArray{u.base.x(), u.base.y()});
+                 list.append(o);
+             }
+             return QJsonValue(list);
+         }()},
         {QStringLiteral("currentLayer"), m_currentLayer},
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
@@ -5507,6 +5716,33 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_tapes.clear();
     for (const QJsonValue &v : json.value(QStringLiteral("tapes")).toArray())
         m_tapes.append(tapeFromJson(v.toObject()));
+    // The drawings under the plan, their contents from the file (or kept from before, undoing).
+    const QJsonObject drawingData = json.value(QStringLiteral("underlayData")).toObject();
+    for (auto it = drawingData.begin(); it != drawingData.end(); ++it)
+        m_underlayData.insert(it.key(), QByteArray::fromBase64(it.value().toString().toLatin1()));
+    m_underlays.clear();
+    for (const QJsonValue &v : json.value(QStringLiteral("underlays")).toArray()) {
+        const QJsonObject o = v.toObject();
+        Underlay u;
+        u.uuid = o.value(QStringLiteral("uuid")).toString(newUuid());
+        u.name = o.value(QStringLiteral("name")).toString();
+        u.data = o.value(QStringLiteral("data")).toString();
+        u.offset = QPointF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble());
+        u.rotation = o.value(QStringLiteral("rotation")).toDouble();
+        u.unitMm = o.value(QStringLiteral("unitMm")).toDouble(1);
+        if (!(u.unitMm > 0))
+            u.unitMm = 1;
+        u.visible = o.value(QStringLiteral("visible")).toBool(true);
+        u.ownColors = o.value(QStringLiteral("ownColors")).toBool();
+        for (const QJsonValue &l : o.value(QStringLiteral("hiddenLayers")).toArray())
+            u.hiddenLayers.append(l.toString());
+        if (const QJsonArray stand = o.value(QStringLiteral("standing")).toArray(); stand.size() == 2) {
+            u.standing = true;
+            u.base = QPointF(stand[0].toDouble(), stand[1].toDouble());
+        }
+        if (m_underlayData.contains(u.data))
+            m_underlays.append(u);
+    }
     m_hoists.clear();
     for (const QJsonValue &v : json.value(QStringLiteral("hoists")).toArray()) {
         const QJsonObject o = v.toObject();
@@ -5567,6 +5803,7 @@ void Plan::clear() {
     m_pipes.clear();
     m_fixtures.clear();
     m_tapes.clear();
+    m_underlays.clear();
     m_hoists.clear();
     ++m_content;
     m_layers.clear();
@@ -5804,6 +6041,31 @@ QList<ElevationItem> Plan::elevation(const QString &view) const {
         item.kind = t.isDrape() ? QStringLiteral("drape") : QStringLiteral("box");
         item.color = colorOf(t);
         item.selected = m_selection.contains(t.uuid);
+        // A line array: its frame and each cabinet, as they hang; subs: each cabinet.
+        if (t.isSpeaker()) {
+            QList<ArrayShape::Box> boxes;
+            if (t.isLineArray()) {
+                const ArrayShape s = LineArray::shape(t);
+                boxes = QList<ArrayShape::Box>{s.frame} + s.cabinets;
+            } else {
+                for (const SubShape::Cabinet &c : Subwoofer::shape(t).cabinets)
+                    boxes << c.box;
+            }
+            double depth = 0;
+            int n = 0;
+            for (const ArrayShape::Box &b : boxes) {
+                QList<QPointF> points;
+                for (const QVector3D &c : b) {
+                    points.append(project(c));
+                    depth += depthOf(QVector3D(c.x(), c.y(), 0));
+                    ++n;
+                }
+                item.shapes.append(convexHull(points));
+            }
+            item.depth = depth / std::max(1, n);
+            out.append(item);
+            continue;
+        }
         const QPolygonF outline = t.outline();
         const QList<QPointF> corners = t.isDrape() ? QList<QPointF>{t.a, t.b} : QList<QPointF>(outline.cbegin(), outline.cend());
         QList<QPointF> points;
@@ -6027,6 +6289,9 @@ QVariantMap Plan::objectSnapInView(const QString &view, double u, double v, doub
         if (t.view == view && isVisible(t))
             for (const QPointF &q : keyPoints(t))
                 consider(q);
+    // Else a corner or a line's end of a section standing in the room.
+    if (!found)
+        found = sectionSnap(view, p, bestDistance, &best, &bestDistance);
     // Else on an outline, then the floor.
     if (!found)
         for (const ElevationItem &item : items)
@@ -6057,6 +6322,13 @@ QRectF Plan::extentInView(const QString &view) const {
         if (t.view == view) {
             const QRectF b = t.outline().boundingRect().normalized().adjusted(-200, -200, 200, 200);
             r = r.isNull() ? b : r.united(b);
+        }
+    // Nothing yet but a section standing: the section.
+    if (r.isNull())
+        for (const Underlay &u : m_underlays) {
+            QTransform m;
+            if (const auto drawing = u.visible && u.standing ? underlayDrawing(u.data) : nullptr; drawing && u.viewTransform(view, &m))
+                r = r.isNull() ? m.mapRect(drawing->bounds) : r.united(m.mapRect(drawing->bounds));
         }
     // The floor, and a stage's worth when there is nothing yet.
     if (r.isNull())

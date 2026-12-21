@@ -19,6 +19,9 @@
 #include "sheetview.h"
 #include "trussgeometry.h"
 #include "drapegeometry.h"
+#include "prismgeometry.h"
+#include "detailgeometry.h"
+#include "underlaygeometry.h"
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
 #include <QApplication>
 #include "dialogfilepicker.h"
@@ -119,6 +122,9 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
     qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
     qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+    qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+    qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+    qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
     qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
 
     QQmlApplicationEngine engine;
@@ -131,8 +137,12 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
-    if (const QString file = app.arguments().value(1); !file.isEmpty())
+    if (const QString file = app.arguments().value(1); !file.isEmpty()) {
+        // A file given: the last plan is not offered, even while a drawing is still being read.
+        if (QObject *offer = engine.rootObjects().constFirst()->findChild<QObject *>(QStringLiteral("offerLast")))
+            offer->setProperty("running", false);
         backend.openPath(file);
+    }
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,

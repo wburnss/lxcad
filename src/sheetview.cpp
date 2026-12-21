@@ -170,6 +170,7 @@ QVariantMap SheetView::labelAt(double x, double y) const {
     style.showHeights = m_plan->sheetLabelShown(view, QStringLiteral("heights"));
     // Hidden by choice: kept as such, so plans from before show them.
     style.showHoistLabels = !m_plan->sheetLabelShown(view, QStringLiteral("hoistsHidden"));
+    style.showUnderlay = false; // it has no labels, and takes long to draw
     if (view == QLatin1String("top"))
         PlanRenderer::paint(painter, *m_plan, t, drawing, style, &labels);
     else

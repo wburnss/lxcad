@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QPointer>
 #include <QQuickPaintedItem>
+#include <QTimer>
 
 #include "plan.h"
 #include "planrenderer.h"
@@ -44,6 +45,16 @@ class PlanView : public QQuickPaintedItem {
     // A corner rather than a section: its turn and legs (pipeFrom its node, pipeTo its first leg's end).
     Q_PROPERTY(double pipeCorner MEMBER m_pipeCorner NOTIFY overlayChanged)
     Q_PROPERTY(int pipeWays MEMBER m_pipeWays NOTIFY overlayChanged)
+    // An outline of the drawing under the plan, picked out (plan mm): what a click makes a volume of.
+    Q_PROPERTY(QVariantList outline MEMBER m_outline NOTIFY overlayChanged)
+    // It is an open line, not an outline: drawn along, not filled.
+    Q_PROPERTY(bool outlineOpen MEMBER m_outlineOpen NOTIFY overlayChanged)
+    // More picked out the same way: { points, open } each.
+    Q_PROPERTY(QVariantList outlines MEMBER m_outlines NOTIFY overlayChanged)
+    // What would be laid, shown dashed before it is: outlines (lists of points, plan mm).
+    Q_PROPERTY(QVariantList footprints MEMBER m_footprints NOTIFY overlayChanged)
+    // Which drawings show: "+uuid" that one alone, "-uuid" all but it, empty all.
+    Q_PROPERTY(QString underlayFocus MEMBER m_underlayFocus NOTIFY styleChanged)
     // A selection rectangle, in window pixels.
     Q_PROPERTY(QRectF band MEMBER m_band NOTIFY overlayChanged)
     // What it shows: "top" the plan; "front" or "side" an elevation, whose
@@ -107,5 +118,18 @@ private:
     double m_pipeCorner = 0;
     int m_pipeWays = 0;
     QRectF m_band;
+    QVariantList m_outline;
+    bool m_outlineOpen = false;
+    QVariantList m_outlines, m_footprints;
+    QString m_underlayFocus;
+    // The drawings under the plan, drawn once into a picture: for what view
+    // (`m_underlayKey`), and with which transform; drawn again a moment after
+    // the view stops moving, the old one moved with it meanwhile.
+    QImage m_underlayImage;
+    QByteArray m_underlayKey, m_underlayContent;
+    QTransform m_underlayTransform;
+    QTimer *m_underlayTimer = nullptr;
+    QByteArray underlayContentKey() const;
+    void renderUnderlay();
     QString m_view = QStringLiteral("top");
 };

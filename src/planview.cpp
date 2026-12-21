@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QPainter>
+#include <QQuickWindow>
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,13 @@
 
 PlanView::PlanView(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
+    m_underlayTimer = new QTimer(this);
+    m_underlayTimer->setSingleShot(true);
+    m_underlayTimer->setInterval(140);
+    connect(m_underlayTimer, &QTimer::timeout, this, [this] {
+        renderUnderlay();
+        update();
+    });
     setAcceptedMouseButtons(Qt::NoButton);
     for (auto signal : {&PlanView::viewChanged, &PlanView::styleChanged, &PlanView::overlayChanged})
         connect(this, signal, this, [this] { update(); });
@@ -116,6 +124,7 @@ PlanStyle PlanView::style() const {
     style.symbolFill = fill;
     style.labelPx = std::clamp(m_pxPerMeter * 0.22, 10.0, 15.0);
     style.showPatch = m_showPatch;
+    style.underlayFocus = m_underlayFocus;
     // Laid flat, it is not where it hangs.
     style.showHanging = m_showHanging && !shownFlat();
     style.showDirections = m_plan && m_plan->sheetLabelShown(m_view, QStringLiteral("directions"));
@@ -134,8 +143,10 @@ QVariantMap PlanView::labelAt(double x, double y) const {
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     QList<PlanRenderer::LabelBox> labels;
+    PlanStyle quick = style();
+    quick.showUnderlay = false; // it has no labels, and takes long to draw
     if (m_view == QLatin1String("top"))
-        PlanRenderer::paint(painter, shown(), transform(), QRectF(0, 0, width(), height()), style(), &labels);
+        PlanRenderer::paint(painter, shown(), transform(), QRectF(0, 0, width(), height()), quick, &labels);
     else
         PlanRenderer::paintElevation(painter, *m_plan, transform(), QRectF(0, 0, width(), height()), style(), m_view, [] {}, &labels);
     // The last drawn is on top.
@@ -145,12 +156,78 @@ QVariantMap PlanView::labelAt(double x, double y) const {
     return {};
 }
 
+QByteArray PlanView::underlayContentKey() const {
+    QByteArray key;
+    if (!m_plan)
+        return key;
+    // In an elevation, only the sections standing show.
+    const bool top = m_view == QLatin1String("top");
+    for (const Underlay &u : m_plan->underlays())
+        if (u.visible && (top || u.standing) && !(m_underlayFocus == QLatin1Char('-') + u.uuid)
+            && !(m_underlayFocus.startsWith(QLatin1Char('+')) && m_underlayFocus.mid(1) != u.uuid))
+            key += u.key();
+    if (!key.isEmpty())
+        key += m_view.toLatin1() + m_background.name().toLatin1() + m_foreground.name().toLatin1();
+    return key;
+}
+
+void PlanView::renderUnderlay() {
+    const QByteArray content = underlayContentKey();
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    const QSize size(int(std::ceil(width() * dpr)), int(std::ceil(height() * dpr)));
+    const QTransform t = transform();
+    m_underlayContent = content;
+    m_underlayKey = content + QByteArray::number(size.width()) + 'x' + QByteArray::number(size.height()) + '@'
+                    + QByteArray::number(t.m11()) + ',' + QByteArray::number(t.dx()) + ',' + QByteArray::number(t.dy());
+    m_underlayTransform = t;
+    if (content.isEmpty() || size.isEmpty()) {
+        m_underlayImage = QImage();
+        return;
+    }
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.scale(dpr, dpr);
+    if (m_view == QLatin1String("top"))
+        PlanRenderer::paintUnderlays(p, *m_plan, t, QRectF(0, 0, width(), height()), style());
+    else
+        PlanRenderer::paintStandingUnderlays(p, *m_plan, t, QRectF(0, 0, width(), height()), style(), m_view);
+    p.end();
+    image.setDevicePixelRatio(dpr);
+    m_underlayImage = image;
+}
+
 void PlanView::paint(QPainter *painter) {
     if (!m_plan)
         return;
-    const PlanStyle style = this->style();
+    PlanStyle style = this->style();
     const QRectF viewport(0, 0, width(), height());
     const QTransform t = transform();
+    {
+        // The drawings from their picture: made again at once when they
+        // changed, else (the view moved) the old one moved along until it stops.
+        const QByteArray content = underlayContentKey();
+        if (content.isEmpty()) {
+            m_underlayImage = QImage();
+            m_underlayContent.clear();
+        } else {
+            const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+            const QByteArray key = content + QByteArray::number(int(std::ceil(width() * dpr))) + 'x'
+                                   + QByteArray::number(int(std::ceil(height() * dpr))) + '@' + QByteArray::number(t.m11()) + ','
+                                   + QByteArray::number(t.dx()) + ',' + QByteArray::number(t.dy());
+            if (content != m_underlayContent || m_underlayImage.isNull()) {
+                renderUnderlay();
+            } else if (key != m_underlayKey) {
+                // paint() runs on the render thread: the timer, the window's, is started from there.
+                QMetaObject::invokeMethod(m_underlayTimer, qOverload<>(&QTimer::start), Qt::QueuedConnection);
+            }
+            if (!m_underlayImage.isNull()) {
+                style.underlayImage = &m_underlayImage;
+                // The old view's pixels to the new one's.
+                style.underlayImageTransform = m_underlayTransform.inverted() * t;
+            }
+        }
+    }
     // An elevation, or the plan; then what is being drawn, the band and the magnet over either.
     const bool top = m_view == QLatin1String("top");
     if (top)
@@ -228,6 +305,41 @@ void PlanView::paint(QPainter *painter) {
         const double meters = QLineF(m_pipeFrom, m_pipeTo).length() / 1000.0;
         painter->drawText(QRectF(b.x() + 10, b.y() - 24, 120, 20), Qt::AlignLeft | Qt::AlignVCenter,
                           QLocale().toString(meters, 'f', 2) + QStringLiteral(" m"));
+    }
+    QList<QPair<QVariantList, bool>> lit{{m_outline, m_outlineOpen}};
+    for (const QVariant &v : std::as_const(m_outlines))
+        lit.append({v.toMap().value(QStringLiteral("points")).toList(), v.toMap().value(QStringLiteral("open")).toBool()});
+    if (m_view == QLatin1String("top"))
+        for (const QVariant &f : std::as_const(m_footprints)) {
+            QPolygonF footprint;
+            for (const QVariant &v : f.toList())
+                footprint.append(transform().map(v.toPointF()));
+            QColor fill = m_accent;
+            fill.setAlphaF(0.15);
+            painter->setPen(QPen(m_accent, 1.5, Qt::DashLine));
+            painter->setBrush(fill);
+            painter->drawPolygon(footprint);
+            painter->setBrush(Qt::NoBrush);
+        }
+    for (const auto &[points, open] : std::as_const(lit)) {
+    if (points.size() < (open ? 2 : 3) || m_view != QLatin1String("top"))
+        continue;
+    {
+        QPolygonF outline;
+        for (const QVariant &v : std::as_const(points))
+            outline.append(transform().map(v.toPointF()));
+        if (open) {
+            painter->setPen(QPen(m_accent, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter->drawPolyline(outline);
+        } else {
+            QColor fill = m_accent;
+            fill.setAlphaF(0.22);
+            painter->setPen(QPen(m_accent, 2));
+            painter->setBrush(fill);
+            painter->drawPolygon(outline);
+            painter->setBrush(Qt::NoBrush);
+        }
+    }
     }
     if (!m_band.isNull()) {
         QColor fillBand = m_accent;
