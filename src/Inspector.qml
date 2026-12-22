@@ -315,7 +315,7 @@ Rectangle {
                         required property var modelData
                         required property int index
                         objectName: "groupMember" + index
-                        readonly property bool here: modelData.id === inspector.info.groupNode
+                        readonly property bool here: modelData.id === inspector.info.groupNode || modelData.picked === true
                         Layout.fillWidth: true
                         text: modelData.group ? qsTr("%1 · group of %Ln", "", modelData.count).arg(modelData.label) : modelData.label
                         flat: !here
@@ -336,7 +336,11 @@ Rectangle {
                             color: parent.here ? theme.accentForeground : theme.foreground
                         }
                         Material.roundedScale: theme.radius
-                        onClicked: plan.selectGroupNode(modelData.id)
+                        // Ctrl or Shift: added to the selection, or taken out of it.
+                        onClicked: plan.selectGroupNode(modelData.id, backend.adding())
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Ctrl+click to pick several")
+                        ToolTip.delay: 800
                     }
                 }
                 RowLayout {

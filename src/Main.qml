@@ -402,6 +402,18 @@ ApplicationWindow {
         sequence: "F"; enabled: !win.typing
         onActivated: win.fitViews()
     }
+    // The plan's 0 moved to a point of the plan (snapped to what is near it):
+    // everything moves by as much, and the view with it, so nothing seems to move.
+    function originAt(p) {
+        const s = plan.objectSnap(p.x, p.y, 12 * 1000 / planView.pxPerMeter)
+        const x = s.x !== undefined ? s.x : Math.round(p.x)
+        const y = s.y !== undefined ? s.y : Math.round(p.y)
+        if (Math.abs(x) + Math.abs(y) < 0.5) return
+        plan.setOrigin(x, y)
+        planView.centerX -= x
+        planView.centerY -= y
+        backend.say(qsTr("The 0 is there now: X and Y are measured from it"))
+    }
     Shortcut { sequence: "3"; enabled: !win.typing; onActivated: win.mode = win.mode === 2 ? 0 : 2 }
     Shortcut { sequence: "Shift+P"; enabled: !win.typing; onActivated: backend.paperView = !backend.paperView }
     Shortcut { sequence: "Shift+H"; enabled: !win.typing; onActivated: backend.showHanging = !backend.showHanging }
@@ -1119,6 +1131,7 @@ ApplicationWindow {
                                             && Math.hypot(mouse.x - pressOrigin.x, mouse.y - pressOrigin.y) < 4) {
                                         const hit = hitAt(pressPlan, 8 * 1000 / planView.pxPerMeter)
                                         if (hit !== "" && plan.selection.indexOf(hit) < 0) plan.select(hit, false)
+                                        planMenu.hit = hit
                                         planMenu.at = pressPlan
                                         planMenu.popup()
                                     }
@@ -1196,12 +1209,18 @@ ApplicationWindow {
                                 id: planMenu
                                 objectName: "planMenu"
                                 property point at
+                                property string hit // what was under the click
                                 readonly property bool any: plan.selection.length > 0
                                 MenuItem { text: qsTr("Copy"); enabled: planMenu.any; onTriggered: plan.copySelection() }
                                 MenuItem { text: qsTr("Cut"); enabled: planMenu.any; onTriggered: plan.cutSelection() }
                                 MenuItem { text: qsTr("Paste here"); onTriggered: plan.paste(planMenu.at) }
                                 MenuItem { text: qsTr("Duplicate"); enabled: planMenu.any; onTriggered: plan.duplicateSelection() }
                                 MenuSeparator {}
+                                // The fixture clicked, its sub-group or group, or the selection, unpatched.
+                                UnpatchMenu {
+                                    objectName: "planUnpatchMenu"
+                                    uuid: planMenu.hit
+                                }
                                 // What is under the click (or the lines selected) made into a wall, a door, a pipe…
                                 MenuItem {
                                     objectName: "pickItem"
@@ -1209,6 +1228,12 @@ ApplicationWindow {
                                     onTriggered: win.pickFromMenu(planMenu.at)
                                 }
                                 MenuItem { text: qsTr("Spread between two points…"); enabled: (plan.selectionInfo.fixtures || 0) >= 2; onTriggered: win.startSpread() }
+                                // The plan's 0 here (on the point of something near it), everything moved with it.
+                                MenuItem {
+                                    objectName: "originItem"
+                                    text: qsTr("Put the 0 here")
+                                    onTriggered: win.originAt(planMenu.at)
+                                }
                             Menu {
                                 title: qsTr("Align")
                                 enabled: plan.selection.length >= 2
@@ -3096,6 +3121,32 @@ ApplicationWindow {
                                     onClicked: plan.paper = modelData
                                 }
                             }
+                            // A drawing's page lying across or standing up, each its own.
+                            Repeater {
+                                model: [{ portrait: false, text: qsTr("Landscape") }, { portrait: true, text: qsTr("Portrait") }]
+                                Button {
+                                    required property var modelData
+                                    readonly property bool can: ["top", "flat", "front", "side", "3d"].indexOf(sheetView.kind) >= 0
+                                    readonly property bool on: plan.revision >= 0 && can
+                                                               && plan.pagePortrait(sheetView.kind, sheetView.reportIndex) === modelData.portrait
+                                    objectName: modelData.portrait ? "pagePortrait" : "pageLandscape"
+                                    visible: can
+                                    text: modelData.text
+                                    highlighted: on
+                                    flat: !on
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 12
+                                    implicitHeight: 36
+                                    topInset: 0
+                                    bottomInset: 0
+                                    Material.roundedScale: theme.radius
+                                    Material.foreground: on ? theme.accentForeground : theme.foreground
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: qsTr("This page lying across or standing up; each drawing has its own")
+                                    ToolTip.delay: 600
+                                    onClicked: plan.setPagePortrait(sheetView.kind, sheetView.reportIndex, modelData.portrait)
+                                }
+                            }
                             Button {
                                 objectName: "blockOnPlan"
                                 visible: sheetView.drawing
@@ -3385,7 +3436,17 @@ ApplicationWindow {
         Material.roundedScale: theme.radius
         background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
         standardButtons: Dialog.Ok | Dialog.Cancel
-        onOpened: { patchFrom.text = "1.001"; patchFrom.selectAll(); patchFrom.forceActiveFocus() }
+        // The first free address of universe `u` for what is patched, as "u.aaa"; "" when it is full.
+        function firstFree(u) {
+            const a = plan.nextFreeAddress(u)
+            return a > 0 ? u + "." + String(a).padStart(3, "0") : ""
+        }
+        onOpened: {
+            patchFrom.text = firstFree(1) || "1.001"
+            patchFrom.was = patchFrom.text.length
+            patchFrom.selectAll()
+            patchFrom.forceActiveFocus()
+        }
         onAccepted: {
             const parts = patchFrom.text.split(/[.:\/ ]/)
             const universe = parts.length > 1 ? parseInt(parts[0]) : 1
@@ -3398,9 +3459,39 @@ ApplicationWindow {
             spacing: 8
             TextField {
                 id: patchFrom
+                objectName: "patchDialogFrom"
                 implicitWidth: 320
                 placeholderText: qsTr("From universe.address")
                 onAccepted: patchDialog.accept()
+                property int was: 0
+                // A universe typed and its dot: its first free address put after it,
+                // selected, so typing an address of one's own replaces it.
+                onTextEdited: {
+                    const grew = text.length > was
+                    was = text.length
+                    const m = /^(\d+)[.:\/ ]$/.exec(text)
+                    if (!grew || !m) return
+                    const free = patchDialog.firstFree(parseInt(m[1]))
+                    if (free === "") return
+                    const start = text.length
+                    text = free
+                    was = text.length
+                    select(start, text.length)
+                }
+            }
+            // The first free address of the universe typed, said under it.
+            Label {
+                objectName: "patchDialogFree"
+                readonly property int universe: {
+                    const m = /^(\d+)[.:\/ ]/.exec(patchFrom.text)
+                    return m ? parseInt(m[1]) : 0
+                }
+                readonly property string free: universe > 0 && plan.revision >= 0 ? patchDialog.firstFree(universe) : ""
+                visible: universe > 0
+                Layout.preferredWidth: 320
+                font.pixelSize: 12
+                color: free === "" ? win.danger : theme.accent
+                text: free === "" ? qsTr("Universe %1 is full").arg(universe) : qsTr("First free in universe %1: %2").arg(universe).arg(free)
             }
             Label {
                 Layout.preferredWidth: 320
@@ -3643,6 +3734,7 @@ ApplicationWindow {
                     { keys: "4", action: qsTr("All four views: the top, front, side and 3D; in an elevation, drag to move across and up") },
                     { keys: "R", action: qsTr("Turns in the view under the pointer: about the vertical on the plan, about the other axes in the front and side views. A group or a truss with its fixtures turns as one about its middle") },
                     { keys: "Alt+click", action: qsTr("Pick one thing out of its group") },
+                    { keys: "Ctrl+click", action: qsTr("In a group looked through (Alt+click, Alt+G): adds what is in it, one by one") },
                     { keys: "Alt / AltGr", action: qsTr("Hanging or dropping a fixture: on the chord under the pointer, a square truss's top one") },
                     { keys: qsTr("Drag a label"), action: qsTr("Move a pipe's name, a fixture's ID or its patch off its place") },
                     { keys: "Esc", action: qsTr("Back to selecting") },

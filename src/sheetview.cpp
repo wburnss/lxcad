@@ -139,7 +139,7 @@ void SheetView::reset() {
 QRectF SheetView::content(double *dpmmOut) const {
     if (!m_plan)
         return {};
-    const QSizeF paper = m_plan->paperSize();
+    const QSizeF paper = m_plan->pageSize(kind(), reportIndex());
     const double gap = m_thumbnail ? 2 : kGap;
     if (width() <= 2 * gap || height() <= 2 * gap)
         return {};

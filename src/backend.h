@@ -126,6 +126,8 @@ protected:
 
 public:
     // A note in the window's status line.
+    // Whether Ctrl (or Shift) is held now: a click that adds to the selection.
+    Q_INVOKABLE bool adding() const;
     Q_INVOKABLE void say(const QString &message, bool error = false);
 
 private:

@@ -9,6 +9,8 @@ import QtQuick.Layouts
 // Enter goes on to the next row's, Esc leaves it as it was.
 Item {
     id: table
+    // A row's right click: the fixture, its sub-group or group, or the selection, unpatched.
+    UnpatchMenu { id: unpatchMenu; objectName: "patchUnpatchMenu" }
     // The plan beside it, or the list alone.
     property bool planShown: true
     // The cell being typed in: "uuid:key", or nothing.
@@ -37,8 +39,13 @@ Item {
     }
     // The text a cell starts from when typed in.
     function raw(row, key) {
-        if (key === "patch")
-            return row.address > 0 ? row.universe + "." + String(row.address).padStart(3, "0") : ""
+        // Not patched: the next free address of the universe chosen, proposed.
+        if (key === "patch") {
+            if (row.address > 0)
+                return row.universe + "." + String(row.address).padStart(3, "0")
+            const a = plan.nextFreeAddress(universeBox.value)
+            return a > 0 ? universeBox.value + "." + String(a).padStart(3, "0") : ""
+        }
         if (key === "fixtureId" || key === "unit")
             return row[key] > 0 ? String(row[key]) : ""
         return String(row[key] || "")
@@ -104,7 +111,7 @@ Item {
             objectName: "patchSeveral"
             readonly property int count: plan.selectionInfo.fixtures || 0
             readonly property var modes: (plan.selectionInfo.typeInfo || {}).modes || []
-            visible: count > 1
+            visible: count > 0
             // Gone, its fields let go of the keys (the shortcuts work again).
             onVisibleChanged: if (!visible && (firstId.activeFocus || patchFrom.activeFocus)) win.leaveFields()
             Layout.fillWidth: true
@@ -160,6 +167,58 @@ Item {
                         plan.autoPatch(p.universe, p.address)
                         text = ""
                     }
+                }
+                // A universe chosen: its next free address proposed, patched there with a click.
+                Label {
+                    height: 34
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Universe")
+                    color: win.muted
+                    font.pixelSize: 12
+                }
+                SpinBox {
+                    id: universeBox
+                    objectName: "patchUniverse"
+                    from: 1
+                    to: 63999
+                    editable: true
+                    width: 120
+                    height: 34
+                    font.pixelSize: 13
+                    focusPolicy: Qt.ClickFocus
+                    Material.roundedScale: theme.radius
+                    // The selection's own universe when it has one.
+                    Connections {
+                        target: plan
+                        function onSelectionChanged() {
+                            const all = plan.rows
+                            for (let i = 0; i < all.length; ++i)
+                                if (all[i].address > 0 && plan.selection.indexOf(all[i].uuid) >= 0) {
+                                    universeBox.value = all[i].universe
+                                    return
+                                }
+                        }
+                    }
+                }
+                Button {
+                    id: nextFree
+                    objectName: "patchNextFree"
+                    readonly property int address: plan.revision >= 0 && several.count > 0 ? plan.nextFreeAddress(universeBox.value) : 0
+                    enabled: address > 0
+                    text: address > 0 ? qsTr("Next free: %1").arg(universeBox.value + "." + String(address).padStart(3, "0"))
+                                      : qsTr("Universe %1 is full").arg(universeBox.value)
+                    highlighted: true
+                    focusPolicy: Qt.NoFocus
+                    font.pixelSize: 12
+                    implicitHeight: 34
+                    topInset: 0
+                    bottomInset: 0
+                    Material.roundedScale: theme.radius
+                    Material.foreground: theme.accentForeground
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Patch the selection from the first free address of this universe where it fits")
+                    ToolTip.delay: 500
+                    onClicked: plan.autoPatch(universeBox.value, address)
                 }
                 ComboBox {
                     objectName: "severalMode"
@@ -255,8 +314,18 @@ Item {
                 // A click on the row (under the cells typed in): picked, Ctrl or Shift for several.
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: (mouse) => table.pick(rowItem.index, mouse.modifiers)
-                    onDoubleClicked: win.mode = 0
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (mouse) => {
+                        // Right: what to unpatch, the row picked first when it was not.
+                        if (mouse.button === Qt.RightButton) {
+                            if (!rowItem.picked) table.pick(rowItem.index, 0)
+                            unpatchMenu.uuid = rowItem.modelData.uuid
+                            unpatchMenu.popup()
+                            return
+                        }
+                        table.pick(rowItem.index, mouse.modifiers)
+                    }
+                    onDoubleClicked: (mouse) => { if (mouse.button === Qt.LeftButton) win.mode = 0 }
                 }
                 Row {
                     anchors.fill: parent

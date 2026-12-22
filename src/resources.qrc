@@ -7,6 +7,7 @@
         <file alias="Inspector.qml">Inspector.qml</file>
         <file alias="InspectorField.qml">InspectorField.qml</file>
         <file alias="PatchTable.qml">PatchTable.qml</file>
+        <file alias="UnpatchMenu.qml">UnpatchMenu.qml</file>
         <file alias="ShareDialog.qml">ShareDialog.qml</file>
         <file alias="Stage3D.qml">Stage3D.qml</file>
         <file alias="SimulatorPanel.qml">SimulatorPanel.qml</file>

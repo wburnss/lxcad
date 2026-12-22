@@ -1056,5 +1056,28 @@
   "cardioid": "cardioid",
   "Make…": "Make…",
   "Pick every line of this layer, then choose what they become: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes": "Pick every line of this layer, then choose what they become: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes",
-  "Nothing to pick on %1": "Nothing to pick on %1"
+  "Nothing to pick on %1": "Nothing to pick on %1",
+  "Landscape": "Landscape",
+  "Portrait": "Portrait",
+  "Put the 0 here": "Put the 0 here",
+  "The 0 is there now: X and Y are measured from it": "The 0 is there now: X and Y are measured from it",
+  "This page lying across or standing up; each drawing has its own": "This page lying across or standing up; each drawing has its own",
+  "Ctrl+click to pick several": "Ctrl+click to pick several",
+  "In a group looked through (Alt+click, Alt+G): adds what is in it, one by one": "In a group looked through (Alt+click, Alt+G): adds what is in it, one by one",
+  "This fixture (%1)": "This fixture (%1)",
+  "Sub-group “%1”": "Sub-group “%1”",
+  "Group “%1”": "Group “%1”",
+  "%1: %2 of %3 patched": "%1: %2 of %3 patched",
+  "%Ln fixtures unpatched": {
+    "one": "%Ln fixture unpatched",
+    "other": "%Ln fixtures unpatched"
+  },
+  "The selection (%Ln fixtures)": {
+    "one": "The selection (%Ln fixture)",
+    "other": "The selection (%Ln fixtures)"
+  },
+  "Next free: %1": "Next free: %1",
+  "Universe %1 is full": "Universe %1 is full",
+  "Patch the selection from the first free address of this universe where it fits": "Patch the selection from the first free address of this universe where it fits",
+  "First free in universe %1: %2": "First free in universe %1: %2"
 }

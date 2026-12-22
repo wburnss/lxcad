@@ -1100,5 +1100,30 @@
   "cardioid": "cardio",
   "Make…": "Créer…",
   "Pick every line of this layer, then choose what they become: walls, crash barriers, drapes, volumes, doors, subs, a line array or pipes": "Prend tous les traits de ce calque, puis choisissez ce qu’ils deviennent : murs, crash barrières, pendrillons, volumes, portes, subs, line array ou perches",
-  "Nothing to pick on %1": "Rien à prendre sur %1"
+  "Nothing to pick on %1": "Rien à prendre sur %1",
+  "Landscape": "Paysage",
+  "Portrait": "Portrait",
+  "Put the 0 here": "Mettre le 0 ici",
+  "The 0 is there now: X and Y are measured from it": "Le 0 est maintenant là : X et Y se mesurent depuis ce point",
+  "This page lying across or standing up; each drawing has its own": "Cette page en paysage ou en portrait ; chaque dessin a la sienne",
+  "Ctrl+click to pick several": "Ctrl+clic pour en choisir plusieurs",
+  "In a group looked through (Alt+click, Alt+G): adds what is in it, one by one": "Dans un groupe parcouru (Alt+clic, Alt+G) : ajoute ce qu’il contient, un par un",
+  "This fixture (%1)": "Ce projecteur (%1)",
+  "Sub-group “%1”": "Sous-groupe « %1 »",
+  "Group “%1”": "Groupe « %1 »",
+  "%1: %2 of %3 patched": "%1 : %2 sur %3 patchés",
+  "%Ln fixtures unpatched": {
+    "one": "%Ln projecteur dépatché",
+    "many": "%Ln projecteurs dépatchés",
+    "other": "%Ln projecteurs dépatchés"
+  },
+  "The selection (%Ln fixtures)": {
+    "one": "La sélection (%Ln projecteur)",
+    "many": "La sélection (%Ln projecteurs)",
+    "other": "La sélection (%Ln projecteurs)"
+  },
+  "Next free: %1": "Prochaine libre : %1",
+  "Universe %1 is full": "Univers %1 plein",
+  "Patch the selection from the first free address of this universe where it fits": "Patcher la sélection à la première adresse libre de cet univers où elle tient",
+  "First free in universe %1: %2": "Première adresse libre de l’univers %1 : %2"
 }

@@ -846,6 +846,135 @@ private slots:
         QCOMPARE(picked(), sorted({ids[0], ids[1]})); // Left still
     }
 
+    void ctrlPicksSeveralInAGroupLookedThrough() {
+        // All = Left (0, 1) + Right (2, 3) + 4.
+        Fixture_ f;
+        QStringList ids;
+        for (int i = 0; i < 5; ++i)
+            ids << f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", i * 1000, 0);
+        f.plan.selectFixtures({ids[0], ids[1]});
+        QVERIFY(f.plan.groupSelection());
+        f.plan.selectFixtures({ids[2], ids[3]});
+        QVERIFY(f.plan.groupSelection());
+        f.plan.selectFixtures(ids);
+        QVERIFY(f.plan.groupSelection());
+        const auto picked = [&] { QStringList s = f.plan.selection(); s.sort(); return s; };
+        const auto sorted = [](QStringList s) { s.sort(); return s; };
+        // Outside a group looked through, Ctrl+click takes the whole group as before.
+        f.plan.clearSelection();
+        f.plan.select(ids[4], true);
+        QCOMPARE(picked().size(), 5);
+        // Alt+click one out of Left, then Ctrl+click its neighbour: the two, not All.
+        f.plan.select(ids[0], false, true);
+        QCOMPARE(picked(), QStringList({ids[0]}));
+        f.plan.select(ids[1], true);
+        QCOMPARE(picked(), sorted({ids[0], ids[1]}));
+        // Stepped into All (Alt+G): Ctrl+click adds what is straight in it, Right whole or the loose one.
+        f.plan.select(ids[0]);
+        f.plan.stepGroup(false); // Left
+        QCOMPARE(picked(), sorted({ids[0], ids[1]}));
+        f.plan.select(ids[4], true);
+        QCOMPARE(picked(), sorted({ids[0], ids[1], ids[4]}));
+        f.plan.select(ids[2], true);
+        QCOMPARE(picked().size(), 5);
+        // Again: taken out.
+        f.plan.select(ids[3], true);
+        QCOMPARE(picked(), sorted({ids[0], ids[1], ids[4]}));
+        // The inspector lists All's members, those picked marked, and picks with Ctrl too.
+        const QVariantList members = f.plan.selectionInfo().value("groupMembers").toList();
+        QCOMPARE(members.size(), 3);
+        int marked = 0;
+        for (const QVariant &m : members)
+            marked += m.toMap().value("picked").toBool();
+        QCOMPARE(marked, 2);
+        f.plan.selectGroupNode(ids[4], true);
+        QCOMPARE(picked(), sorted({ids[0], ids[1]}));
+        // A plain click starts again: the whole group.
+        f.plan.select(ids[4]);
+        QCOMPARE(picked().size(), 5);
+    }
+
+    void unpatchesAFixtureASubGroupOrAGroup() {
+        // All = Left (0, 1) + Right (2, 3) + 4, all patched.
+        Fixture_ f;
+        QStringList ids;
+        for (int i = 0; i < 5; ++i)
+            ids << f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", i * 1000, 0);
+        f.plan.selectFixtures({ids[0], ids[1]});
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("Left"));
+        f.plan.selectFixtures({ids[2], ids[3]});
+        QVERIFY(f.plan.groupSelection());
+        f.plan.selectFixtures(ids);
+        QVERIFY(f.plan.groupSelection());
+        QVERIFY(f.plan.setGroupName("All"));
+        f.plan.autoPatch(1, 1);
+        const auto patched = [&] {
+            int n = 0;
+            for (const Fixture &x : f.plan.fixtures()) n += x.address > 0;
+            return n;
+        };
+        QCOMPARE(patched(), 5);
+        // The fixture, its sub-group, its group.
+        QVariantList choices = f.plan.unpatchChoices(ids[0]);
+        QCOMPARE(choices.size(), 3);
+        QCOMPARE(choices[0].toMap().value("node").toString(), ids[0]);
+        QCOMPARE(choices[1].toMap().value("label").toString(), QString("Sub-group “Left”"));
+        QCOMPARE(choices[1].toMap().value("patched").toInt(), 2);
+        QCOMPARE(choices[2].toMap().value("label").toString(), QString("Group “All”"));
+        QCOMPARE(choices[2].toMap().value("fixtures").toInt(), 5);
+        // A loose one in All: itself and All.
+        QCOMPARE(f.plan.unpatchChoices(ids[4]).size(), 2);
+        QCOMPARE(f.plan.unpatchNode(ids[0]), 1);
+        QCOMPARE(patched(), 4);
+        QCOMPARE(f.plan.unpatchNode(choices[1].toMap().value("node").toString()), 1); // ids[1], the other already was
+        QCOMPARE(patched(), 3);
+        QCOMPARE(f.plan.unpatchChoices(ids[0])[1].toMap().value("patched").toInt(), 0);
+        QCOMPARE(f.plan.unpatchNode(choices[2].toMap().value("node").toString()), 3);
+        QCOMPARE(patched(), 0);
+        QCOMPARE(f.plan.unpatchNode(ids[0]), 0); // nothing left: no undo step
+        f.plan.undo();
+        QCOMPARE(patched(), 3);
+        f.plan.undo();
+        f.plan.undo();
+        QCOMPARE(patched(), 5);
+    }
+
+    void proposesTheNextFreeAddress() {
+        // Probe Standard: 3 channels. Two patched at 1.001 and 1.007, a gap of 3 between.
+        Fixture_ f;
+        QStringList ids;
+        for (int i = 0; i < 4; ++i)
+            ids << f.plan.addFixture("Acme@Probe@1.gdtf", "Standard", i * 1000, 0);
+        QVERIFY(f.plan.setFixtureValue(ids[0], "patch", "1.1"));
+        QVERIFY(f.plan.setFixtureValue(ids[1], "patch", "1.7"));
+        // One fixture: the gap. Two: after the second, where both fit together.
+        f.plan.selectFixtures({ids[2]});
+        QCOMPARE(f.plan.nextFreeAddress(1), 4);
+        f.plan.selectFixtures({ids[2], ids[3]});
+        QCOMPARE(f.plan.nextFreeAddress(1), 10);
+        QCOMPARE(f.plan.nextFreeAddress(2), 1);
+        // Patched there, one after the other.
+        f.plan.autoPatch(1, f.plan.nextFreeAddress(1));
+        QCOMPARE(f.plan.fixtures()[2].address, 10);
+        QCOMPARE(f.plan.fixtures()[3].address, 13);
+        // A fixture already patched counts its own place as free.
+        f.plan.selectFixtures({ids[1]});
+        QCOMPARE(f.plan.nextFreeAddress(1), 4);
+        // A full universe: none.
+        f.plan.selectFixtures({ids[3]});
+        QVERIFY(f.plan.setFixtureValue(ids[0], "patch", "3.1"));
+        Plan full(&f.library);
+        QStringList many;
+        for (int i = 0; i < 171; ++i)
+            many << full.addFixture("Acme@Probe@1.gdtf", "Standard", i * 100, 0);
+        full.selectFixtures(many.mid(0, 170));
+        full.autoPatch(1, 1); // 510 channels
+        full.selectFixtures({many.last()});
+        QCOMPARE(full.nextFreeAddress(1), 0);
+        QCOMPARE(full.nextFreeAddress(2), 1);
+    }
+
     void aPageTakenOutShowsTheOneBefore() {
         Fixture_ f;
         for (const char *k : {"top", "front", "report"})
@@ -1401,6 +1530,54 @@ private slots:
         f.plan.undo(); // the area
         f.plan.undo();
         QCOMPARE(f.plan.sheetPages(), QStringList({"front", "side"}));
+    }
+
+    void pagesStandUpOrLieAcross() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
+        f.plan.setSheetPage("front", true);
+        f.plan.setSheetPage("3d", true);
+        f.plan.addSketchView(QVector3D(0, -20000, 5000), QVector3D(0, 1, 0));
+        QCOMPARE(f.plan.sketchViewCount(), 2);
+        // Landscape until chosen; each drawing its own, the report never.
+        QCOMPARE(f.plan.pageSize("top"), QSizeF(420, 297));
+        f.plan.setPagePortrait("top", 0, true);
+        f.plan.setPagePortrait("3d", 1, true);
+        f.plan.setPagePortrait("report", 0, true);
+        QCOMPARE(f.plan.pageSize("top"), QSizeF(297, 420));
+        QVERIFY(!f.plan.pagePortrait("front") && !f.plan.pagePortrait("3d", 0) && f.plan.pagePortrait("3d", 1));
+        QVERIFY(!f.plan.pagePortrait("report"));
+        // Moving the camera keeps it upright.
+        f.plan.setSketchCamera(QVector3D(1000, -20000, 5000), QVector3D(0, 1, 0), 1);
+        QVERIFY(f.plan.pagePortrait("3d", 1));
+        // Kept through a save; undone.
+        Plan copy(&f.library);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QVERIFY(copy.pagePortrait("top") && !copy.pagePortrait("3d", 0) && copy.pagePortrait("3d", 1));
+        // In the PDF, each page as it stands.
+        const QString pdf = f.dir.path() + "/portrait.pdf";
+        QVERIFY(f.plan.exportPdf(pdf));
+        QFile file(pdf);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        static const QRegularExpression box(QStringLiteral("/MediaBox \\[0 0 ([0-9.]+) ([0-9.]+)\\]"));
+        QStringList shapes;
+        for (auto it = box.globalMatch(QString::fromLatin1(bytes)); it.hasNext();) {
+            const auto m = it.next();
+            shapes << (m.captured(1).toDouble() > m.captured(2).toDouble() ? "L" : "P");
+        }
+        const QStringList pages = f.plan.sheetPageList();
+        QStringList expected;
+        int sketch = 0;
+        for (const QString &k : pages)
+            expected << (k == "top" || (k == "3d" && sketch++ == 1) ? "P" : "L");
+        QCOMPARE(shapes, expected);
+        f.plan.undo();
+        f.plan.undo();
+        QVERIFY(!f.plan.pagePortrait("3d", 1));
+        f.plan.undo();
+        QVERIFY(!f.plan.pagePortrait("top"));
     }
 
     void readsADxfFromAbove() {
@@ -2781,6 +2958,12 @@ private slots:
         QCOMPARE(f.plan.selectionInfo().value("structureError").toString(), QString("One hoist cannot hold it level."));
         const QString right = f.plan.addHoist(8000, -50);
         QCOMPARE(f.plan.hoist(right)->at, 8000.0);
+        // The plan's 0 moved: the hoist's point in the ceiling stays over it.
+        const QVector3D anchorWas = f.plan.hoist(right)->anchor;
+        f.plan.setOrigin(4000, 0);
+        QCOMPARE(f.plan.hoist(right)->anchor, anchorWas - QVector3D(4000, 0, 0));
+        f.plan.undo();
+        QCOMPARE(f.plan.hoist(right)->anchor, anchorWas);
         QCOMPARE(f.plan.structureLoads().size(), 1);
         Plan::StructureLoad s = f.plan.structureLoads().first();
         QVERIFY(s.ok);
@@ -6725,6 +6908,19 @@ private slots:
         // Ctrl+Z takes the patch back.
         QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(backend.plan()->fixtures().first().address, 0);
+        // A universe and its dot typed: its first free address comes after it.
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(patch->property("opened").toBool());
+        for (const char c : QByteArray("3."))
+            QTest::keyClick(window, c);
+        QCOMPARE(window->findChild<QObject *>("patchDialogFrom")->property("text").toString(), QString("3.001"));
+        QVERIFY(window->findChild<QObject *>("patchDialogFree")->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!patch->property("visible").toBool());
+        QCOMPARE(backend.plan()->fixtures().first().universe, 3);
+        QCOMPARE(backend.plan()->fixtures().first().address, 1);
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(backend.plan()->fixtures().first().address, 0);
 
         // The arrows move it: 10 cm, 1 m with Shift, 1 cm with Alt; each one undo.
         {
@@ -6997,6 +7193,31 @@ private slots:
             QMetaObject::invokeMethod(remove, "clicked");
             QCOMPARE(backend.plan()->sketchViewCount(), 1);
             QCOMPARE(sheet->reportIndex(), 0);
+            // The plan's 0 put elsewhere from the plan's menu: the rig and the view move by as much.
+            if (!backend.plan()->pipes().isEmpty()) {
+                auto *view = item(window->contentItem(), "planView");
+                const QPointF pipeWas = backend.plan()->pipes().first().a;
+                const double centerWas = view->property("centerX").toDouble();
+                QMetaObject::invokeMethod(window, "originAt", Q_ARG(QVariant, QVariant(QPointF(123457, 98765))));
+                QCOMPARE(backend.plan()->pipes().first().a, pipeWas - QPointF(123457, 98765));
+                QCOMPARE(view->property("centerX").toDouble(), centerWas - 123457);
+                backend.plan()->undo();
+                QCOMPARE(backend.plan()->pipes().first().a, pipeWas);
+                view->setProperty("centerX", centerWas);
+                view->setProperty("centerY", view->property("centerY").toDouble() + 98765);
+            }
+            // The plan's page stood up, from its button; the 3D one stays across.
+            sheet->show("top");
+            auto *portrait = item(window->contentItem(), "pagePortrait");
+            QTRY_VERIFY(portrait && portrait->isVisible());
+            QMetaObject::invokeMethod(portrait, "clicked");
+            QVERIFY(backend.plan()->pagePortrait("top") && !backend.plan()->pagePortrait("3d"));
+            QTRY_VERIFY(portrait->property("highlighted").toBool());
+            QTest::qWait(100);
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/portrait.png");
+            backend.plan()->undo();
+            QVERIFY(!backend.plan()->pagePortrait("top"));
             // The pages, small: the first dragged after the second, one taken out, one opened.
             QMetaObject::invokeMethod(item(window->contentItem(), "sheetOverview"), "clicked");
             auto *grid = item(window->contentItem(), "pageGrid");

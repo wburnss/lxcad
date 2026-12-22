@@ -467,3 +467,7 @@ void Backend::onSaved(const QString &purpose, const QUrl &url) {
             say(tr("Exported %1").arg(QFileInfo(path).fileName()));
     }
 }
+
+bool Backend::adding() const {
+    return (QGuiApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) != 0;
+}

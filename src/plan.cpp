@@ -1135,7 +1135,7 @@ void Plan::setSketchCamera(const QVector3D &eye, const QVector3D &look, int sket
     const QVector3D l = look.length() > 1e-6f ? look.normalized() : QVector3D();
     if (sketch < 0 || sketch >= m_sketchViews.size())
         return;
-    const SketchView v{l.isNull() ? QVector3D() : eye, l};
+    const SketchView v{l.isNull() ? QVector3D() : eye, l, m_sketchViews[sketch].portrait};
     if (v.eye == m_sketchViews[sketch].eye && v.look == m_sketchViews[sketch].look)
         return;
     checkpoint();
@@ -1321,6 +1321,9 @@ void Plan::setOrigin(double x, double y) {
     }
     for (Underlay &u : m_underlays)
         u.offset += d;
+    // The hoists' points in the ceiling stay over them.
+    for (Hoist &h : m_hoists)
+        h.anchor += QVector3D(float(d.x()), float(d.y()), 0);
     // The areas printed move with it: across on an elevation, up never.
     for (auto it = m_sheetAreas.begin(); it != m_sheetAreas.end(); ++it)
         it.value().translate(it.key() == QLatin1String("top") ? d
@@ -1414,6 +1417,38 @@ void Plan::moveLegendEntry(const QString &key, int delta) {
 
 QSizeF Plan::paperSize() const {
     return m_paper == QLatin1String("A4") ? QSizeF(297, 210) : QSizeF(420, 297);
+}
+
+bool Plan::pagePortrait(const QString &kind, int index) const {
+    if (kind == QLatin1String("3d"))
+        return m_sketchViews.value(index).portrait;
+    return m_portraitPages.contains(kind);
+}
+
+void Plan::setPagePortrait(const QString &kind, int index, bool on) {
+    if (kind == QLatin1String("3d")) {
+        if (index < 0 || index >= m_sketchViews.size() || m_sketchViews[index].portrait == on)
+            return;
+        checkpoint();
+        m_sketchViews[index].portrait = on;
+        commit();
+        return;
+    }
+    if (kind != QLatin1String("top") && kind != QLatin1String("front") && kind != QLatin1String("side") && kind != QLatin1String("flat"))
+        return;
+    if (on == m_portraitPages.contains(kind))
+        return;
+    checkpoint();
+    if (on)
+        m_portraitPages.insert(kind);
+    else
+        m_portraitPages.remove(kind);
+    commit();
+}
+
+QSizeF Plan::pageSize(const QString &kind, int index) const {
+    const QSizeF paper = paperSize();
+    return pagePortrait(kind, index) ? paper.transposed() : paper;
 }
 
 int Plan::footprint(const Fixture &f) const {
@@ -3826,6 +3861,41 @@ void Plan::autoPatch(int universe, int address) {
     commit();
 }
 
+int Plan::nextFreeAddress(int universe) const {
+    QSet<QString> moving(m_selection.cbegin(), m_selection.cend());
+    int total = 0, first = 0;
+    for (const Fixture &f : m_fixtures)
+        if (moving.isEmpty() || moving.contains(f.uuid)) {
+            total += footprint(f);
+            if (first == 0)
+                first = footprint(f);
+        }
+    if (total == 0)
+        return 0;
+    QList<bool> used(513, false);
+    for (const Fixture &f : m_fixtures) {
+        if (f.address <= 0 || f.universe != universe || (moving.isEmpty() ? false : moving.contains(f.uuid)))
+            continue;
+        if (moving.isEmpty())
+            continue; // every fixture repatched: the universe is all free
+        for (int a = f.address; a < f.address + footprint(f) && a <= 512; ++a)
+            used[a] = true;
+    }
+    const auto fits = [&](int size) {
+        for (int a = 1; a + size - 1 <= 512; ++a) {
+            bool free = true;
+            for (int b = a; b < a + size && free; ++b)
+                free = !used[b];
+            if (free)
+                return a;
+        }
+        return 0;
+    };
+    if (const int a = fits(total))
+        return a;
+    return fits(first);
+}
+
 void Plan::unpatchSelection() {
     QList<Fixture *> list = selectedFixtures();
     if (list.isEmpty())
@@ -3834,6 +3904,58 @@ void Plan::unpatchSelection() {
     for (Fixture *f : list)
         f->address = 0;
     commit();
+}
+
+int Plan::unpatchNode(const QString &node) {
+    if (node.isEmpty())
+        return 0;
+    const bool group = liveGroups().contains(node);
+    QList<Fixture *> list;
+    for (Fixture &f : m_fixtures)
+        if (f.address > 0 && (group ? groupChain(f.group).contains(node) : f.uuid == node))
+            list.append(&f);
+    if (list.isEmpty())
+        return 0;
+    checkpoint();
+    for (Fixture *f : std::as_const(list))
+        f->address = 0;
+    commit();
+    return int(list.size());
+}
+
+QVariantList Plan::unpatchChoices(const QString &uuid) const {
+    QVariantList out;
+    QString in;
+    const Fixture *fixture = nullptr;
+    for (const Fixture &f : m_fixtures)
+        if (f.uuid == uuid) { fixture = &f; in = f.group; }
+    for (const Pipe &p : m_pipes)
+        if (p.uuid == uuid) in = p.group;
+    for (const Tape &t : m_tapes)
+        if (t.uuid == uuid) in = t.group;
+    if (fixture) {
+        const GdtfType *t = m_library ? m_library->visual(fixture->type) : nullptr;
+        QString name = !fixture->name.isEmpty() ? fixture->name : t ? t->name : tr("Fixture");
+        if (fixture->fixtureId > 0)
+            name += QStringLiteral(" · %1").arg(fixture->fixtureId);
+        out.append(QVariantMap{{QStringLiteral("node"), uuid}, {QStringLiteral("label"), tr("This fixture (%1)").arg(name)},
+                               {QStringLiteral("fixtures"), 1}, {QStringLiteral("patched"), fixture->address > 0 ? 1 : 0}});
+    }
+    const QHash<QString, QString> labels = groupLabels();
+    for (const QString &g : groupChain(in)) {
+        int fixtures = 0, patched = 0;
+        for (const Fixture &f : m_fixtures)
+            if (groupChain(f.group).contains(g)) {
+                ++fixtures;
+                patched += f.address > 0;
+            }
+        if (fixtures == 0)
+            continue;
+        const QString label = m_groupParents.contains(g) ? tr("Sub-group “%1”").arg(labels.value(g)) : tr("Group “%1”").arg(labels.value(g));
+        out.append(QVariantMap{{QStringLiteral("node"), g}, {QStringLiteral("label"), label},
+                               {QStringLiteral("fixtures"), fixtures}, {QStringLiteral("patched"), patched}});
+    }
+    return out;
 }
 
 bool Plan::isFixture(const QString &uuid) const {
@@ -4306,10 +4428,66 @@ QString Plan::groupNode() const {
     return best;
 }
 
-void Plan::selectGroupNode(const QString &node) {
+QString Plan::memberHolding(const QString &group, const QString &uuid) const {
+    QString in;
+    bool found = false;
+    for (const Pipe &p : m_pipes) if (!found && p.uuid == uuid) { in = p.group; found = true; }
+    for (const Fixture &f : m_fixtures) if (!found && f.uuid == uuid) { in = f.group; found = true; }
+    for (const Tape &t : m_tapes) if (!found && t.uuid == uuid) { in = t.group; found = true; }
+    if (!found || group.isEmpty())
+        return QString();
+    if (in == group)
+        return uuid;
+    const QStringList chain = groupChain(in);
+    const qsizetype at = chain.indexOf(group);
+    return at > 0 ? chain[at - 1] : QString();
+}
+
+QString Plan::groupFocus() const {
+    if (m_groupFocus.isEmpty() || m_selection.isEmpty() || !liveGroups().contains(m_groupFocus))
+        return QString();
+    for (const QString &u : m_selection)
+        if (memberHolding(m_groupFocus, u).isEmpty())
+            return QString();
+    return m_groupFocus;
+}
+
+void Plan::selectGroupNode(const QString &node, bool additive) {
     const QStringList items = nodeItems(node);
     if (items.isEmpty())
         return;
+    // Looked through from the group it is in (a group as a whole: itself, to see what is in it).
+    const QString parent = liveGroups().contains(node) ? m_groupParents.value(node) : [&] {
+        for (const Pipe &p : m_pipes) if (p.uuid == node) return p.group;
+        for (const Fixture &f : m_fixtures) if (f.uuid == node) return f.group;
+        for (const Tape &t : m_tapes) if (t.uuid == node) return t.group;
+        return QString();
+    }();
+    if (additive) {
+        // Beside what is picked in the same group: in it, or out of it when it all was.
+        const QString focus = !parent.isEmpty() && groupFocus() == parent ? parent : QString();
+        QStringList next = focus.isEmpty() ? QStringList() : m_selection;
+        const bool all = !next.isEmpty() && std::all_of(items.cbegin(), items.cend(), [&](const QString &u) { return next.contains(u); });
+        for (const QString &u : items) {
+            next.removeAll(u);
+            if (!all)
+                next.append(u);
+        }
+        if (next.isEmpty())
+            return; // the last one stays
+        m_groupFocus = parent;
+        m_groupCursor = next == items ? node : QString();
+        m_selection = byFixtureId(next);
+        m_clicked = m_selection;
+        emit selectionChanged();
+        updateSelectionInfo();
+        ++m_revision;
+        emit changed();
+        return;
+    }
+    // Looked through from the group it is in, so Ctrl adds what is beside it;
+    // an outermost group from itself.
+    m_groupFocus = parent.isEmpty() && liveGroups().contains(node) ? node : parent;
     m_groupCursor = node;
     m_selection = items;
     emit selectionChanged();
@@ -4667,8 +4845,23 @@ void Plan::resetLabels() {
 
 void Plan::select(const QString &uuid, bool additive, bool alone) {
     QStringList next = additive ? m_selection : QStringList();
+    // Looking through a group: Ctrl+click on what is in it takes what is
+    // straight in it (a thing, or a group in it), not the whole group.
+    const QString focus = additive && !alone && !uuid.isEmpty() ? groupFocus() : QString();
+    const QString member = focus.isEmpty() ? QString() : memberHolding(focus, uuid);
+    if (!additive) {
+        // Alt+click: one thing picked out of its group, the group then looked through.
+        QString in;
+        if (alone)
+            for (const Fixture &f : m_fixtures) if (f.uuid == uuid) in = f.group;
+        if (alone && in.isEmpty())
+            for (const Pipe &p : m_pipes) if (p.uuid == uuid) in = p.group;
+        if (alone && in.isEmpty())
+            for (const Tape &t : m_tapes) if (t.uuid == uuid) in = t.group;
+        m_groupFocus = in;
+    }
     if (!uuid.isEmpty()) {
-        const QStringList picked = alone ? QStringList{uuid} : groupOf(uuid);
+        const QStringList picked = !member.isEmpty() ? nodeItems(member) : alone ? QStringList{uuid} : groupOf(uuid);
         if (additive && next.contains(uuid)) {
             for (const QString &u : picked)
                 next.removeAll(u);
@@ -4918,7 +5111,10 @@ void Plan::updateSelectionInfo() {
         info.insert(QStringLiteral("groupName"), nodeIsGroup ? m_groupNames.value(node)
                                                  : groups.size() == 1 ? m_groupNames.value(*groups.cbegin()) : QString());
         // Where it is among groups, outer first, and what is in it: each to pick.
-        if (!node.isEmpty() && (nodeIsGroup || !groups.isEmpty())) {
+        // Several picked in a group looked through: that group, each picked shown so.
+        const QString focus = groupFocus();
+        const QSet<QString> pickedSet(m_selection.cbegin(), m_selection.cend());
+        if ((!node.isEmpty() && (nodeIsGroup || !groups.isEmpty())) || !focus.isEmpty()) {
             const QHash<QString, QString> labels = groupLabels();
             const auto labelOf = [&](const QString &n) -> QVariantMap {
                 if (labels.contains(n))
@@ -4938,7 +5134,7 @@ void Plan::updateSelectionInfo() {
                     if (t.uuid == n) label = t.kind.isEmpty() ? tr("Tape") : tr("Shape");
                 return {{QStringLiteral("id"), n}, {QStringLiteral("label"), label}, {QStringLiteral("group"), false}};
             };
-            QString in = nodeIsGroup ? node : groups.isEmpty() ? QString() : [&] {
+            QString in = node.isEmpty() ? focus : nodeIsGroup ? node : groups.isEmpty() ? QString() : [&] {
                 for (const Pipe &p : m_pipes) if (p.uuid == node) return p.group;
                 for (const Fixture &f : m_fixtures) if (f.uuid == node) return f.group;
                 for (const Tape &t : m_tapes) if (t.uuid == node) return t.group;
@@ -4949,11 +5145,18 @@ void Plan::updateSelectionInfo() {
             QVariantList crumbs, members;
             for (const QString &g : std::as_const(chain))
                 crumbs.append(labelOf(g));
-            if (!nodeIsGroup)
+            if (!nodeIsGroup && !node.isEmpty())
                 crumbs.append(labelOf(node));
-            for (const QString &m : groupMembers(nodeIsGroup ? node : in))
-                if (!nodeItems(m).isEmpty())
-                    members.append(labelOf(m));
+            for (const QString &m : groupMembers(nodeIsGroup ? node : in)) {
+                const QStringList items = nodeItems(m);
+                if (items.isEmpty())
+                    continue;
+                QVariantMap entry = labelOf(m);
+                entry.insert(QStringLiteral("picked"), node.isEmpty() && std::all_of(items.cbegin(), items.cend(), [&](const QString &u) {
+                                                           return pickedSet.contains(u);
+                                                       }));
+                members.append(entry);
+            }
             info.insert(QStringLiteral("groupNode"), node);
             info.insert(QStringLiteral("groupCrumbs"), crumbs);
             info.insert(QStringLiteral("groupMembers"), members);
@@ -5381,6 +5584,15 @@ QJsonObject Plan::toJson() const {
              return QJsonValue(QJsonObject{{QStringLiteral("shown"), m_contactsShown}, {QStringLiteral("list"), list}});
          }()},
         {QStringLiteral("paper"), m_paper},
+        // The 3D views' by their place: "3d:0", "3d:1"…
+        {QStringLiteral("portraitPages"), [this] {
+             QStringList l(m_portraitPages.cbegin(), m_portraitPages.cend());
+             for (qsizetype i = 0; i < m_sketchViews.size(); ++i)
+                 if (m_sketchViews[i].portrait)
+                     l.append(QStringLiteral("3d:%1").arg(i));
+             l.sort();
+             return l.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(l));
+         }()},
         {QStringLiteral("loadsInFrench"), m_loadsInFrench},
         {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
         {QStringLiteral("snapshots"), m_snapshots.isEmpty() ? QJsonValue() : QJsonValue(m_snapshots)},
@@ -5611,6 +5823,17 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_sketchViews = {view(json.value(QStringLiteral("sketchCamera")))};
         for (const QJsonValue &v : json.value(QStringLiteral("sketchViews")).toArray())
             m_sketchViews.append(view(v));
+        m_portraitPages.clear();
+        for (const QJsonValue &v : json.value(QStringLiteral("portraitPages")).toArray()) {
+            const QString k = v.toString();
+            if (k.startsWith(QLatin1String("3d:"))) {
+                const int i = k.mid(3).toInt();
+                if (i >= 0 && i < m_sketchViews.size())
+                    m_sketchViews[i].portrait = true;
+            } else if (k == QLatin1String("top") || k == QLatin1String("front") || k == QLatin1String("side") || k == QLatin1String("flat")) {
+                m_portraitPages.insert(k);
+            }
+        }
         // The shots, their pictures from the file (or kept from before, undoing).
         const QJsonObject pictures = json.value(QStringLiteral("shotImages")).toObject();
         for (auto it = pictures.begin(); it != pictures.end(); ++it)
@@ -5816,6 +6039,9 @@ void Plan::clear() {
     m_blockWidths.clear();
     m_blockHeights.clear();
     m_sheetOffsets.clear();
+    m_portraitPages.clear();
+    for (SketchView &v : m_sketchViews)
+        v.portrait = false;
     m_groupNames.clear();
     m_groupParents.clear();
     m_pipes.clear();

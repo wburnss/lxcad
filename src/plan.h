@@ -465,6 +465,13 @@ public:
     void setSketchDetail(int detail);
     // Its size in millimetres, landscape.
     QSizeF paperSize() const;
+    // Whether a drawing's page stands upright (portrait) rather than lies
+    // across: "top", "front", "side", "flat", or "3d" (`index` the n-th 3D
+    // view). The other pages stay landscape.
+    Q_INVOKABLE bool pagePortrait(const QString &kind, int index = 0) const;
+    Q_INVOKABLE void setPagePortrait(const QString &kind, int index, bool on);
+    // A page's paper as it stands, mm.
+    QSizeF pageSize(const QString &kind, int index = 0) const;
     QString filePath() const { return m_filePath; }
     QString displayName() const;
     bool dirty() const;
@@ -945,7 +952,18 @@ public:
     // from universe.address on, skipping addresses already taken and never
     // splitting a fixture across universes.
     Q_INVOKABLE void autoPatch(int universe, int address);
+    // The first free address in `universe` for the selection (every fixture
+    // when none is picked), the selection's own patch counted as free: where
+    // it all fits one after another, else where its first fixture fits; 0
+    // when the universe has no room.
+    Q_INVOKABLE int nextFreeAddress(int universe) const;
     Q_INVOKABLE void unpatchSelection();
+    // What a click on `uuid` can unpatch: the fixture itself, then each group
+    // it is in, innermost first: [{ node, label, fixtures, patched }]
+    // (fixtures: how many it holds, hidden ones too; patched: of them).
+    Q_INVOKABLE QVariantList unpatchChoices(const QString &uuid) const;
+    // A fixture, or every fixture in a group (at any depth), unpatched: how many were.
+    Q_INVOKABLE int unpatchNode(const QString &node);
     // One fixture's "patch", "fixtureId", "unit", "name" or "gel", as typed
     // in the patch list. A patch reads "2.101" (universe.address), "101" (in
     // its universe, the first when unpatched), "1025" (counted on from 1.001)
@@ -977,8 +995,15 @@ public:
     // first member) or on to the next one, depth first, round its outermost
     // group; `up` true picks the group the selection is in, whole.
     Q_INVOKABLE void stepGroup(bool up);
-    // Picks a group (whole, at any depth) or one thing, as the inspector lists them.
-    Q_INVOKABLE void selectGroupNode(const QString &node);
+    // Picks a group (whole, at any depth) or one thing, as the inspector lists
+    // them; `additive` (Ctrl) adds it to the selection, or takes it out when it is in.
+    Q_INVOKABLE void selectGroupNode(const QString &node, bool additive = false);
+    // The group being looked through (Alt+G, Alt+click, the inspector's list),
+    // while all of the selection is in it; else empty. Ctrl+click then adds
+    // what is straight in it (a thing, or a group in it), not the whole group.
+    QString groupFocus() const;
+    // What straight in `group` holds `uuid`: itself, or the group in it it is in.
+    QString memberHolding(const QString &group, const QString &uuid) const;
     // What the selection is, among groups: a group (at any depth) or one thing; empty otherwise.
     QString groupNode() const;
     // A group's members, in order: the groups straight in it and the things straight in it.
@@ -1149,7 +1174,7 @@ public:
     Q_INVOKABLE bool hasSketchCamera(int sketch = 0) const { return !m_sketchViews.value(sketch).look.isNull(); }
     Q_INVOKABLE int sketchViewCount() const { return int(m_sketchViews.size()); }
     // Where one looks from and which way (a null look: from the house).
-    struct SketchView { QVector3D eye, look; };
+    struct SketchView { QVector3D eye, look; bool portrait = false; };
     // Another view, after the others (its number); one gone, the first one staying.
     Q_INVOKABLE int addSketchView(const QVector3D &eye, const QVector3D &look);
     Q_INVOKABLE void removeSketchView(int sketch);
@@ -1341,6 +1366,7 @@ private:
     QHash<QString, QString> m_groupNames; // group id -> its name
     QHash<QString, QString> m_groupParents; // group id -> the group it is in
     QString m_groupCursor; // the group (or thing) last stepped to, while the selection is it
+    QString m_groupFocus;  // the group looked through (see groupFocus)
     QString m_filePath;
     // A tilted structure laid level: its pipes, turned by `turn` about `about`;
     // `flat` what it covers from above once laid flat, and a margin.
@@ -1431,6 +1457,7 @@ private:
     double m_sketchYaw = 22, m_sketchPitch = 18;
     QHash<QString, QRectF> m_sheetAreas;
     QSet<QString> m_freeScales;
+    QSet<QString> m_portraitPages; // "top", "front", "side", "flat" (the 3D views: SketchView::portrait)
     QSet<QString> m_sheetLabels{QStringLiteral("top:id"), QStringLiteral("top:patch"), QStringLiteral("front:id"),
                                 QStringLiteral("side:id")};
     QStringList m_reportColumns{QStringLiteral("id"), QStringLiteral("type"), QStringLiteral("mode"), QStringLiteral("channels"),

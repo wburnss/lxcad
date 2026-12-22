@@ -178,7 +178,7 @@ void Plan::sketchCameraFor(double aspect, QVector3D *eye, QVector3D *forward, in
 }
 
 QVariantMap Plan::sketchCamera(int sketch) const {
-    const QSizeF paper = paperSize() - QSizeF(20, 20);
+    const QSizeF paper = pageSize(QStringLiteral("3d"), sketch) - QSizeF(20, 20);
     QVector3D eye, forward;
     sketchCameraFor(paper.width() / paper.height(), &eye, &forward, sketch);
     QVector3D lo, hi;
@@ -193,7 +193,7 @@ void Plan::beginSketchMove() {
 void Plan::moveSketchCamera(const QVector3D &eye, const QVector3D &look, int sketch) {
     if (look.length() < 1e-6f || sketch < 0 || sketch >= m_sketchViews.size())
         return;
-    m_sketchViews[sketch] = {eye, look.normalized()};
+    m_sketchViews[sketch] = {eye, look.normalized(), m_sketchViews[sketch].portrait};
     // Not a change to the rig: the 3D view, the plan and the rest stay as they are
     // (endSketchMove tells them all once it stops).
     emit sketchCameraMoved();

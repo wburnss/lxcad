@@ -801,15 +801,23 @@ bool Plan::exportPdf(const QString &path, const QString &part) {
         pdf.setTitle(m_title.isEmpty() ? displayName() : m_title);
         pdf.setCreator(QStringLiteral("LXCAD"));
 
-        QPainter painter(&pdf);
-        const double dpmm = 300 / 25.4; // device pixels per millimetre of paper
-        const QRectF page(0, 0, pdf.width(), pdf.height());
-        // The pages chosen, in order, the report on as many as it takes.
+        // The pages chosen, in order, the report on as many as it takes;
+        // each drawing lying across or standing up, as chosen for it.
         const QStringList pages = sheetPageList(part);
         QHash<QString, int> report; // each kind's pages so far
+        const auto orientation = [&](int i) {
+            return pagePortrait(pages[i], report.value(pages[i])) ? QPageLayout::Portrait : QPageLayout::Landscape;
+        };
+        if (!pages.isEmpty())
+            pdf.setPageOrientation(orientation(0));
+        QPainter painter(&pdf);
+        const double dpmm = 300 / 25.4; // device pixels per millimetre of paper
         for (int i = 0; i < pages.size(); ++i) {
-            if (i > 0)
+            if (i > 0) {
+                pdf.setPageOrientation(orientation(i));
                 pdf.newPage();
+            }
+            const QRectF page(0, 0, pdf.width(), pdf.height());
             paintSheetPage(painter, page, dpmm, pages[i], report[pages[i]]++);
         }
     }
