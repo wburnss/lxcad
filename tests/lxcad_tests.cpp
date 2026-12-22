@@ -1580,6 +1580,157 @@ private slots:
         QVERIFY(!f.plan.pagePortrait("top"));
     }
 
+    void drawingPagesHaveCopiesOfTheirOwn() {
+        Fixture_ f;
+        const QString pipe = f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        const QString left = f.plan.addFixture("Acme@Probe@1.gdtf", "", -2000, 3000);
+        const QString right = f.plan.addFixture("Acme@Probe@1.gdtf", "", 2000, 3000);
+        QVERIFY(!pipe.isEmpty() && !left.isEmpty() && !right.isEmpty());
+        f.plan.setSheetPage("front", true);
+        // A copy right after its page, set as it is.
+        f.plan.setSheetLabelShown("top", "heights", true);
+        const QString copy = f.plan.copySheetPage("top");
+        QCOMPARE(copy, QString("top#2"));
+        QVERIFY(Plan::isDrawingPage(copy) && Plan::isPageCopy(copy) && Plan::pageView(copy) == "top");
+        QVERIFY(!Plan::isDrawingPage("top#1") && !Plan::isDrawingPage("report#2") && !Plan::isDrawingPage("top#x"));
+        QCOMPARE(f.plan.sheetPages().indexOf(copy), f.plan.sheetPages().indexOf("top") + 1);
+        QVERIFY(f.plan.sheetLabelShown(copy, "heights"));
+        QCOMPARE(f.plan.copySheetPage("top"), QString("top#3"));
+        QCOMPARE(f.plan.copySheetPage("front"), QString("front#2"));
+        // Each its own: area, name, line weights, what it hides.
+        f.plan.setSheetArea(-3000, 2000, 0, 4000, copy);
+        QVERIFY(f.plan.hasSheetArea(copy) && !f.plan.hasSheetArea("top"));
+        f.plan.setPageName(copy, "  Stage   right ");
+        QCOMPARE(f.plan.pageName(copy), QString("Stage right"));
+        f.plan.setPageLine(copy, "structure", 3);
+        f.plan.setPageLine(copy, "fixtures", 9);
+        QCOMPARE(f.plan.pageLine(copy, "structure"), 3.0);
+        QCOMPARE(f.plan.pageLine(copy, "fixtures"), Plan::kMaxPageLine);
+        QCOMPARE(f.plan.pageLine("top", "structure"), 1.0);
+        f.plan.hideOnPage(copy, {right});
+        QCOMPARE(f.plan.pageHiddenCount(copy), 1);
+        const Fixture *r = nullptr;
+        for (const Fixture &x : f.plan.fixtures())
+            if (x.uuid == right)
+                r = &x;
+        QVERIFY(r && f.plan.isVisible(*r));
+        {
+            const Plan::PageScope scope(&f.plan, copy);
+            QVERIFY(!f.plan.isVisible(*r));
+            const Plan::PageScope inner(&f.plan, "top");
+            QVERIFY(f.plan.isVisible(*r));
+        }
+        QVERIFY(f.plan.isVisible(*r));
+        // Heavier lines draw more ink; the copy's hidden fixture none.
+        const auto ink = [&](const QString &page, int report) {
+            QImage image(1200, 850, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            f.plan.paintSheetPage(painter, QRectF(0, 0, 1200, 850), 1200 / 420.0 * 1.5, page, report);
+            painter.end();
+            int dark = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    dark += qGray(image.pixel(x, y)) < 128;
+            return dark;
+        };
+        f.plan.setSheetArea(-6000, 1000, 6000, 5000, "top#3");
+        const int usual = ink("top#3", 0);
+        f.plan.setPageLine("top#3", "structure", 4);
+        f.plan.setPageLine("top#3", "fixtures", 4);
+        QVERIFY2(ink("top#3", 0) > usual * 1.2, qPrintable(QString("%1 vs %2").arg(ink("top#3", 0)).arg(usual)));
+        f.plan.setPageLine("top#3", "structure", 1);
+        f.plan.setPageLine("top#3", "fixtures", 1);
+        QCOMPARE(ink("top#3", 0), usual);
+        f.plan.hideOnPage("top#3", {right, left});
+        QVERIFY(ink("top#3", 0) < usual);
+        f.plan.showAllOnPage("top#3");
+        QCOMPARE(ink("top#3", 0), usual);
+        // The elevations' drawing too, fixtures and truss.
+        const int front = ink("front#2", 0);
+        f.plan.setPageLine("front#2", "structure", 4);
+        f.plan.setPageLine("front#2", "fixtures", 4);
+        QVERIFY2(ink("front#2", 0) > front * 1.1, qPrintable(QString("%1 vs %2").arg(ink("front#2", 0)).arg(front)));
+        QCOMPARE(ink("front", 0), front);
+        // A layer left off one page only.
+        const QString layer = f.plan.layerList().first().uuid;
+        f.plan.setPageLayerShown("front#2", layer, false);
+        QVERIFY(!f.plan.pageLayerShown("front#2", layer) && f.plan.pageLayerShown("front", layer));
+        // Kept through a save.
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.sheetPages(), f.plan.sheetPages());
+        QCOMPARE(again.pageName(copy), QString("Stage right"));
+        QVERIFY(again.hasSheetArea(copy) && again.sheetLabelShown(copy, "heights"));
+        QCOMPARE(again.pageLine(copy, "structure"), 3.0);
+        QCOMPARE(again.pageHiddenCount(copy), 1);
+        QVERIFY(!again.pageLayerShown("front#2", layer));
+        // In the PDF, every page.
+        QVERIFY(f.plan.exportPdf(f.dir.path() + "/copies.pdf"));
+        // Taken out, it goes with what it was set to; the original stays.
+        f.plan.removeSheetPage(int(f.plan.sheetPageList().indexOf(copy)));
+        QVERIFY(!f.plan.sheetPages().contains(copy) && f.plan.sheetPages().contains("top"));
+        QVERIFY(!f.plan.hasSheetArea(copy) && f.plan.pageName(copy).isEmpty() && !f.plan.sheetLabelShown(copy, "heights"));
+        f.plan.undo();
+        QVERIFY(f.plan.sheetPages().contains(copy) && f.plan.pageName(copy) == "Stage right");
+    }
+
+    void sheetPagesTakeNotesAndLegendSymbolsTurn() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        f.plan.addFixture("Acme@Probe@1.gdtf", "", 0, 3000);
+        const auto ink = [&](const QString &page) {
+            QImage image(1200, 850, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            f.plan.paintSheetPage(painter, QRectF(0, 0, 1200, 850), 1200 / 420.0 * 1.5, page, 0);
+            painter.end();
+            return image;
+        };
+        const QImage before = ink("top");
+        // A note on the plan's page only, with an arrow; not on a page that is not a drawing.
+        QVERIFY(f.plan.addSheetNote("report", 0, 0, 0, 0, "No").isEmpty());
+        const QString id = f.plan.addSheetNote("top", -2000, 1000, 0, 3000, "  FOH side  ");
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(f.plan.sheetNote(id).value("text").toString(), QString("FOH side"));
+        QVERIFY(ink("top") != before);
+        // Copied with its page, gone with the copy.
+        const QString copy = f.plan.copySheetPage("top");
+        QCOMPARE(f.plan.sheetNotes().size(), 2);
+        f.plan.removeSheetPage(int(f.plan.sheetPageList().indexOf(copy)));
+        QCOMPARE(f.plan.sheetNotes().size(), 1);
+        // Moved by its text, the arrow staying; edited; bigger; kept through a save.
+        f.plan.beginBlockMove();
+        f.plan.moveSheetNote(id, "text", -3000, 500);
+        f.plan.endBlockMove();
+        QCOMPARE(f.plan.sheetNote(id).value("at").toPointF(), QPointF(-3000, 500));
+        QCOMPARE(f.plan.sheetNote(id).value("tip").toPointF(), QPointF(0, 3000));
+        f.plan.setSheetNoteText(id, "Front of house");
+        f.plan.scaleSheetNote(id, 1.25);
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.sheetNotes().size(), 1);
+        QCOMPARE(again.sheetNote(id).value("text").toString(), QString("Front of house"));
+        QCOMPARE(again.sheetNote(id).value("size").toDouble(), 1.25);
+        f.plan.removeSheetNote(id);
+        QVERIFY(f.plan.sheetNotes().isEmpty());
+        QCOMPARE(ink("top"), before);
+        // The legend's symbol turned, by quarters, back upright.
+        const QString key = f.plan.legendKeys().first();
+        f.plan.turnLegendSymbol(key, 90);
+        f.plan.turnLegendSymbol(key, 90);
+        f.plan.turnLegendSymbol(key, 270);
+        QCOMPARE(f.plan.legendRotation(key), 90.0);
+        QVERIFY(ink("top") != before);
+        f.plan.turnLegendSymbol(key, -45);
+        QCOMPARE(f.plan.legendRotation(key), 45.0);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.legendRotation(key), 45.0);
+        f.plan.resetLegendRotation(key);
+        QCOMPARE(f.plan.legendRotation(key), 0.0);
+        QCOMPARE(ink("top"), before);
+    }
+
     void readsADxfFromAbove() {
         CadDrawing d;
         QString error;

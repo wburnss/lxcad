@@ -772,7 +772,7 @@ void Plan::setSketchDetail(int detail) {
 }
 
 void Plan::setBlockOnPlan(bool on, const QString &view) {
-    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+    if (!isDrawingPage(view))
         return;
     if (on == m_blockPlaces.contains(view))
         return;
@@ -912,7 +912,7 @@ void Plan::fitSketchPages() {
     QStringList pages;
     for (const QString &k : std::as_const(m_sheetPages)) {
         const bool sketch = k == QLatin1String("3d"), shot = k == QLatin1String("shot");
-        if (!sheetKinds().contains(k) || (sketch ? seen >= views : shot ? seenShots >= shots : pages.contains(k)))
+        if ((!sheetKinds().contains(k) && !isPageCopy(k)) || (sketch ? seen >= views : shot ? seenShots >= shots : pages.contains(k)))
             continue;
         pages.append(k);
         if (sketch) {
@@ -1034,6 +1034,9 @@ void Plan::removeSheetPage(int page) {
     // A shot goes with its page (its picture stays for undo).
     if (m_sheetPages[u] == QLatin1String("shot"))
         m_shots.removeAt(m_sheetPages.mid(0, u).count(QStringLiteral("shot")));
+    // A copy of a drawing goes with all it was set to.
+    if (isPageCopy(m_sheetPages[u]))
+        forgetPage(m_sheetPages[u]);
     m_sheetPages.removeAt(u);
     commit();
 }
@@ -1068,7 +1071,7 @@ void Plan::moveBlock(const QPointF &place, const QString &view) {
 }
 
 void Plan::resizeBlock(double size, const QString &view) {
-    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+    if (!isDrawingPage(view))
         return;
     // Snapped to its usual size near it, and to hundredths.
     size = std::clamp(std::round(size * 100) / 100, kMinBlockSize, kMaxBlockSize);
@@ -1084,7 +1087,7 @@ void Plan::resizeBlock(double size, const QString &view) {
 }
 
 void Plan::resizeBlockWidth(double width, const QString &view) {
-    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+    if (!isDrawingPage(view))
         return;
     width = std::clamp(std::round(width * 100) / 100, 0.5, 2.5);
     if (std::abs(width - 1) < 0.03)
@@ -1099,7 +1102,7 @@ void Plan::resizeBlockWidth(double width, const QString &view) {
 }
 
 void Plan::resizeBlockHeight(double heightMm, const QString &view) {
-    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+    if (!isDrawingPage(view))
         return;
     heightMm = heightMm <= 0 ? 0 : std::max(20.0, std::round(heightMm));
     if (heightMm == blockHeight(view))
@@ -1261,7 +1264,7 @@ void Plan::removeSketchView(int sketch) {
 }
 
 void Plan::setSheetArea(double x1, double y1, double x2, double y2, const QString &view) {
-    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+    if (!isDrawingPage(view))
         return;
     QRectF area = QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized();
     // Too small to mean anything: the whole view again.
@@ -1279,7 +1282,7 @@ void Plan::setSheetArea(double x1, double y1, double x2, double y2, const QStrin
 }
 
 void Plan::moveSheetBy(const QPointF &by, const QString &view) {
-    if ((view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side")) || by.isNull())
+    if (!isDrawingPage(view) || by.isNull())
         return;
     const QPointF offset = m_sheetOffsets.value(view) + by;
     if (offset.manhattanLength() < 1e-6)
@@ -1290,7 +1293,7 @@ void Plan::moveSheetBy(const QPointF &by, const QString &view) {
 }
 
 void Plan::setFreeScale(bool on, const QString &view) {
-    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+    if (!isDrawingPage(view))
         return;
     if (on == m_freeScales.contains(view))
         return;
@@ -1326,8 +1329,8 @@ void Plan::setOrigin(double x, double y) {
         h.anchor += QVector3D(float(d.x()), float(d.y()), 0);
     // The areas printed move with it: across on an elevation, up never.
     for (auto it = m_sheetAreas.begin(); it != m_sheetAreas.end(); ++it)
-        it.value().translate(it.key() == QLatin1String("top") ? d
-                             : it.key() == QLatin1String("front") ? QPointF(d.x(), 0)
+        it.value().translate(pageView(it.key()) == QLatin1String("top") ? d
+                             : pageView(it.key()) == QLatin1String("front") ? QPointF(d.x(), 0)
                                                                   : QPointF(d.y(), 0));
     for (SketchView &v : m_sketchViews)
         if (!v.look.isNull())
@@ -1404,6 +1407,98 @@ void Plan::resetLegendText(const QString &key) {
     commit();
 }
 
+void Plan::turnLegendSymbol(const QString &key, double degrees) {
+    const QString type = key.section(QLatin1Char('\n'), 0, 0);
+    if (type.isEmpty() || degrees == 0)
+        return;
+    // Kept between 0 and 360, in whole degrees.
+    double turned = std::fmod(std::round(legendRotation(key) + degrees), 360.0);
+    if (turned < 0)
+        turned += 360;
+    checkpoint();
+    if (turned == 0)
+        m_legendRotations.remove(type);
+    else
+        m_legendRotations.insert(type, turned);
+    commit();
+}
+
+void Plan::resetLegendRotation(const QString &key) {
+    const QString type = key.section(QLatin1Char('\n'), 0, 0);
+    if (!m_legendRotations.contains(type))
+        return;
+    checkpoint();
+    m_legendRotations.remove(type);
+    commit();
+}
+
+QString Plan::addSheetNote(const QString &page, double x, double y, double tipX, double tipY, const QString &text) {
+    if (!isDrawingPage(page))
+        return {};
+    SheetNote n{newUuid(), page, QPointF(x, y), QPointF(tipX, tipY), text.trimmed()};
+    checkpoint();
+    m_sheetNotes.append(n);
+    commit();
+    return n.id;
+}
+
+QVariantMap Plan::sheetNote(const QString &id) const {
+    for (const SheetNote &n : m_sheetNotes)
+        if (n.id == id)
+            return {{QStringLiteral("id"), n.id}, {QStringLiteral("page"), n.page}, {QStringLiteral("text"), n.text},
+                    {QStringLiteral("size"), n.size}, {QStringLiteral("at"), n.at}, {QStringLiteral("tip"), n.tip}};
+    return {};
+}
+
+void Plan::setSheetNoteText(const QString &id, const QString &text) {
+    for (SheetNote &n : m_sheetNotes)
+        if (n.id == id && n.text != text.trimmed()) {
+            checkpoint();
+            n.text = text.trimmed();
+            commit();
+            return;
+        }
+}
+
+void Plan::scaleSheetNote(const QString &id, double factor) {
+    for (SheetNote &n : m_sheetNotes)
+        if (n.id == id) {
+            const double size = factor <= 0 ? 1 : std::clamp(n.size * factor, 0.4, 5.0);
+            if (size == n.size)
+                return;
+            checkpoint();
+            n.size = size;
+            commit();
+            return;
+        }
+}
+
+void Plan::removeSheetNote(const QString &id) {
+    for (qsizetype i = 0; i < m_sheetNotes.size(); ++i)
+        if (m_sheetNotes[i].id == id) {
+            checkpoint();
+            m_sheetNotes.removeAt(i);
+            commit();
+            return;
+        }
+}
+
+void Plan::moveSheetNote(const QString &id, const QString &part, double x, double y) {
+    for (SheetNote &n : m_sheetNotes)
+        if (n.id == id) {
+            // An arrow pointing at its own text stays so: the note moves whole.
+            const bool bare = QLineF(n.at, n.tip).length() < 1e-6;
+            QPointF &p = part == QLatin1String("tip") ? n.tip : n.at;
+            if (p == QPointF(x, y))
+                return;
+            p = QPointF(x, y);
+            if (bare && part != QLatin1String("tip"))
+                n.tip = n.at;
+            commit();
+            return;
+        }
+}
+
 void Plan::moveLegendEntry(const QString &key, int delta) {
     QStringList keys = legendKeys();
     const qsizetype i = keys.indexOf(key), j = i + delta;
@@ -1434,7 +1529,7 @@ void Plan::setPagePortrait(const QString &kind, int index, bool on) {
         commit();
         return;
     }
-    if (kind != QLatin1String("top") && kind != QLatin1String("front") && kind != QLatin1String("side") && kind != QLatin1String("flat"))
+    if (!isDrawingPage(kind) && kind != QLatin1String("flat"))
         return;
     if (on == m_portraitPages.contains(kind))
         return;
@@ -1449,6 +1544,171 @@ void Plan::setPagePortrait(const QString &kind, int index, bool on) {
 QSizeF Plan::pageSize(const QString &kind, int index) const {
     const QSizeF paper = paperSize();
     return pagePortrait(kind, index) ? paper.transposed() : paper;
+}
+
+bool Plan::isDrawingPage(const QString &page) {
+    const QString view = pageView(page);
+    if (view != QLatin1String("top") && view != QLatin1String("front") && view != QLatin1String("side"))
+        return false;
+    if (!page.contains(QLatin1Char('#')))
+        return true;
+    bool number = false;
+    const int n = page.section(QLatin1Char('#'), 1).toInt(&number);
+    return number && n >= 2 && page.count(QLatin1Char('#')) == 1;
+}
+
+QString Plan::copySheetPage(const QString &page) {
+    const qsizetype at = m_sheetPages.indexOf(page);
+    if (!isDrawingPage(page) || at < 0)
+        return {};
+    const QString view = pageView(page);
+    int n = 2;
+    while (m_sheetPages.contains(QStringLiteral("%1#%2").arg(view).arg(n)))
+        ++n;
+    const QString copy = QStringLiteral("%1#%2").arg(view).arg(n);
+    checkpoint();
+    forgetPage(copy); // nothing left over from one of that name before
+    // Everything it is set to, its name apart: the copy is called after its number.
+    if (m_sheetAreas.contains(page))
+        m_sheetAreas.insert(copy, m_sheetAreas.value(page));
+    if (m_freeScales.contains(page))
+        m_freeScales.insert(copy);
+    if (m_portraitPages.contains(page))
+        m_portraitPages.insert(copy);
+    for (const QString &label : QSet<QString>(m_sheetLabels))
+        if (label.startsWith(page + QLatin1Char(':')))
+            m_sheetLabels.insert(copy + label.mid(page.size()));
+    if (m_blockPlaces.contains(page))
+        m_blockPlaces.insert(copy, m_blockPlaces.value(page));
+    if (m_blockSizes.contains(page))
+        m_blockSizes.insert(copy, m_blockSizes.value(page));
+    if (m_blockWidths.contains(page))
+        m_blockWidths.insert(copy, m_blockWidths.value(page));
+    if (m_blockHeights.contains(page))
+        m_blockHeights.insert(copy, m_blockHeights.value(page));
+    if (m_sheetOffsets.contains(page))
+        m_sheetOffsets.insert(copy, m_sheetOffsets.value(page));
+    PageLook look = m_pageLooks.value(page);
+    look.name.clear();
+    if (!look.isEmpty())
+        m_pageLooks.insert(copy, look);
+    for (qsizetype i = 0, count = m_sheetNotes.size(); i < count; ++i)
+        if (m_sheetNotes[i].page == page) {
+            SheetNote n = m_sheetNotes[i];
+            n.id = newUuid();
+            n.page = copy;
+            m_sheetNotes.append(n);
+        }
+    m_sheetPages.insert(at + 1, copy);
+    commit();
+    return copy;
+}
+
+void Plan::forgetPage(const QString &page) {
+    m_sheetAreas.remove(page);
+    m_freeScales.remove(page);
+    m_portraitPages.remove(page);
+    for (const QString &label : QSet<QString>(m_sheetLabels))
+        if (label.startsWith(page + QLatin1Char(':')))
+            m_sheetLabels.remove(label);
+    m_blockPlaces.remove(page);
+    m_blockSizes.remove(page);
+    m_blockWidths.remove(page);
+    m_blockHeights.remove(page);
+    m_sheetOffsets.remove(page);
+    m_pageLooks.remove(page);
+    m_sheetNotes.removeIf([&](const SheetNote &n) { return n.page == page; });
+}
+
+void Plan::setPageName(const QString &page, const QString &name) {
+    const QString n = name.simplified();
+    if (!isDrawingPage(page) || n == pageName(page))
+        return;
+    checkpoint();
+    PageLook look = m_pageLooks.value(page);
+    look.name = n;
+    if (look.isEmpty())
+        m_pageLooks.remove(page);
+    else
+        m_pageLooks.insert(page, look);
+    commit();
+}
+
+double Plan::pageLine(const QString &page, const QString &what) const {
+    const PageLook look = m_pageLooks.value(page);
+    return what == QLatin1String("fixtures") ? look.fixtureLine : what == QLatin1String("structure") ? look.structureLine : 1;
+}
+
+void Plan::setPageLine(const QString &page, const QString &what, double factor) {
+    if (!isDrawingPage(page) || (what != QLatin1String("fixtures") && what != QLatin1String("structure")))
+        return;
+    // In twentieths, and its usual width near it.
+    factor = std::clamp(std::round(factor * 20) / 20, kMinPageLine, kMaxPageLine);
+    if (std::abs(factor - 1) < 0.026)
+        factor = 1;
+    if (factor == pageLine(page, what))
+        return;
+    checkpoint();
+    PageLook look = m_pageLooks.value(page);
+    (what == QLatin1String("fixtures") ? look.fixtureLine : look.structureLine) = factor;
+    if (look.isEmpty())
+        m_pageLooks.remove(page);
+    else
+        m_pageLooks.insert(page, look);
+    commit();
+}
+
+void Plan::setPageLayerShown(const QString &page, const QString &layer, bool on) {
+    if (!isDrawingPage(page) || pageLayerShown(page, layer) == on)
+        return;
+    checkpoint();
+    PageLook look = m_pageLooks.value(page);
+    if (on)
+        look.layers.remove(layer);
+    else
+        look.layers.insert(layer);
+    if (look.isEmpty())
+        m_pageLooks.remove(page);
+    else
+        m_pageLooks.insert(page, look);
+    commit();
+}
+
+void Plan::hideOnPage(const QString &page, const QStringList &uuids) {
+    if (!isDrawingPage(page))
+        return;
+    PageLook look = m_pageLooks.value(page);
+    const qsizetype was = look.items.size();
+    for (const QString &uuid : uuids)
+        for (const QString &item : nodeItems(uuid))
+            look.items.insert(item);
+    if (look.items.size() == was)
+        return;
+    checkpoint();
+    m_pageLooks.insert(page, look);
+    commit();
+}
+
+void Plan::showAllOnPage(const QString &page) {
+    PageLook look = m_pageLooks.value(page);
+    if (look.items.isEmpty())
+        return;
+    checkpoint();
+    look.items.clear();
+    if (look.isEmpty())
+        m_pageLooks.remove(page);
+    else
+        m_pageLooks.insert(page, look);
+    commit();
+}
+
+Plan::PageScope::PageScope(const Plan *plan, const QString &page) : m_plan(plan), m_was(plan->m_page) {
+    const auto it = plan->m_pageLooks.constFind(page);
+    plan->m_page = it == plan->m_pageLooks.cend() ? nullptr : &it.value();
+}
+
+Plan::PageScope::~PageScope() {
+    m_plan->m_page = m_was;
 }
 
 int Plan::footprint(const Fixture &f) const {
@@ -4701,7 +4961,8 @@ bool Plan::ungroupSelection() {
 void Plan::beginLabelMove(const QString &uuid, const QString &part, bool sheet, const QString &view) {
     m_labelUuid.clear();
     m_labelSheet = sheet;
-    m_labelView = sheet && (view == QLatin1String("front") || view == QLatin1String("side")) ? view : QString();
+    // A copy of a view keeps its labels where the view has them.
+    m_labelView = sheet && (pageView(view) == QLatin1String("front") || pageView(view) == QLatin1String("side")) ? pageView(view) : QString();
     if (!m_labelView.isEmpty()) {
         // On an elevation of the sheet: that view's own place for it.
         const QString key = m_labelView + QLatin1Char(':') + part;
@@ -5673,6 +5934,65 @@ QJsonObject Plan::toJson() const {
                  o.insert(it.key(), it.value());
              return QJsonValue(o);
          }()},
+        // The copies of the drawings: their areas and title blocks (the rest
+        // is keyed by page as for the originals).
+        {QStringLiteral("copyAreas"), [this] {
+             QJsonObject o;
+             for (auto it = m_sheetAreas.cbegin(); it != m_sheetAreas.cend(); ++it)
+                 if (isPageCopy(it.key()))
+                     o.insert(it.key(), rectJson(it.value()));
+             return o.isEmpty() ? QJsonValue() : QJsonValue(o);
+         }()},
+        {QStringLiteral("copyBlocks"), [this] {
+             QJsonObject o;
+             for (auto it = m_blockPlaces.cbegin(); it != m_blockPlaces.cend(); ++it)
+                 if (isPageCopy(it.key()))
+                     o.insert(it.key(), blockJson(m_blockPlaces, it.key()));
+             return o.isEmpty() ? QJsonValue() : QJsonValue(o);
+         }()},
+        // Each drawing page's name, line weights and what it leaves out.
+        {QStringLiteral("pageLooks"), [this] {
+             QJsonObject o;
+             for (auto it = m_pageLooks.cbegin(); it != m_pageLooks.cend(); ++it) {
+                 const PageLook &l = it.value();
+                 QJsonObject look;
+                 if (!l.name.isEmpty())
+                     look.insert(QStringLiteral("name"), l.name);
+                 if (l.fixtureLine != 1)
+                     look.insert(QStringLiteral("fixtureLine"), l.fixtureLine);
+                 if (l.structureLine != 1)
+                     look.insert(QStringLiteral("structureLine"), l.structureLine);
+                 const auto sorted = [](const QSet<QString> &set) {
+                     QStringList list(set.cbegin(), set.cend());
+                     list.sort();
+                     return QJsonArray::fromStringList(list);
+                 };
+                 if (!l.items.isEmpty())
+                     look.insert(QStringLiteral("hidden"), sorted(l.items));
+                 if (!l.layers.isEmpty())
+                     look.insert(QStringLiteral("hiddenLayers"), sorted(l.layers));
+                 o.insert(it.key(), look);
+             }
+             return o.isEmpty() ? QJsonValue() : QJsonValue(o);
+         }()},
+        {QStringLiteral("legendRotations"), m_legendRotations.isEmpty() ? QJsonValue() : [this] {
+             QJsonObject o;
+             for (auto it = m_legendRotations.cbegin(); it != m_legendRotations.cend(); ++it)
+                 o.insert(it.key(), it.value());
+             return QJsonValue(o);
+         }()},
+        {QStringLiteral("sheetNotes"), m_sheetNotes.isEmpty() ? QJsonValue() : [this] {
+             QJsonArray list;
+             for (const SheetNote &n : m_sheetNotes) {
+                 QJsonObject o{{QStringLiteral("id"), n.id}, {QStringLiteral("page"), n.page}, {QStringLiteral("text"), n.text},
+                               {QStringLiteral("at"), QJsonArray{std::round(n.at.x()), std::round(n.at.y())}},
+                               {QStringLiteral("tip"), QJsonArray{std::round(n.tip.x()), std::round(n.tip.y())}}};
+                 if (n.size != 1)
+                     o.insert(QStringLiteral("size"), n.size);
+                 list.append(o);
+             }
+             return QJsonValue(list);
+         }()},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("legendTexts"), m_legendTexts.isEmpty() ? QJsonValue() : [this] {
              QJsonObject o;
@@ -5830,7 +6150,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
                 const int i = k.mid(3).toInt();
                 if (i >= 0 && i < m_sketchViews.size())
                     m_sketchViews[i].portrait = true;
-            } else if (k == QLatin1String("top") || k == QLatin1String("front") || k == QLatin1String("side") || k == QLatin1String("flat")) {
+            } else if (isDrawingPage(k) || k == QLatin1String("flat")) {
                 m_portraitPages.insert(k);
             }
         }
@@ -5854,6 +6174,21 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_legendOrder.clear();
         for (const QJsonValue &k : json.value(QStringLiteral("legendOrder")).toArray())
             m_legendOrder.append(k.toString());
+        m_legendRotations.clear();
+        const QJsonObject rotations = json.value(QStringLiteral("legendRotations")).toObject();
+        for (auto it = rotations.begin(); it != rotations.end(); ++it)
+            if (const double r = std::fmod(it.value().toDouble(), 360.0); r != 0)
+                m_legendRotations.insert(it.key(), r < 0 ? r + 360 : r);
+        m_sheetNotes.clear();
+        for (const QJsonValue &v : json.value(QStringLiteral("sheetNotes")).toArray()) {
+            const QJsonObject o = v.toObject();
+            const QJsonArray at = o.value(QStringLiteral("at")).toArray(), tip = o.value(QStringLiteral("tip")).toArray();
+            SheetNote n{o.value(QStringLiteral("id")).toString(newUuid()), o.value(QStringLiteral("page")).toString(),
+                        QPointF(at.at(0).toDouble(), at.at(1).toDouble()), QPointF(tip.at(0).toDouble(), tip.at(1).toDouble()),
+                        o.value(QStringLiteral("text")).toString(), std::clamp(o.value(QStringLiteral("size")).toDouble(1), 0.4, 5.0)};
+            if (isDrawingPage(n.page) && at.size() == 2 && tip.size() == 2)
+                m_sheetNotes.append(n);
+        }
         m_legendTexts.clear();
         const QJsonObject texts = json.value(QStringLiteral("legendTexts")).toObject();
         for (auto it = texts.begin(); it != texts.end(); ++it) {
@@ -5868,13 +6203,37 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         m_sheetAreas.clear();
         m_freeScales.clear();
         for (const QJsonValue &v : json.value(QStringLiteral("freeScale")).toArray())
-            if (v.toString() == QLatin1String("top") || v.toString() == QLatin1String("front") || v.toString() == QLatin1String("side"))
+            if (isDrawingPage(v.toString()))
                 m_freeScales.insert(v.toString());
         for (const auto &[key, view] : {std::pair{"sheetArea", "top"}, {"sheetAreaFront", "front"}, {"sheetAreaSide", "side"}}) {
             const QJsonArray a = json.value(QLatin1String(key)).toArray();
             const QRectF r = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
             if (r.isValid())
                 m_sheetAreas.insert(QLatin1String(view), r);
+        }
+        const QJsonObject copyAreas = json.value(QStringLiteral("copyAreas")).toObject();
+        for (auto it = copyAreas.begin(); it != copyAreas.end(); ++it) {
+            const QJsonArray a = it.value().toArray();
+            const QRectF r = a.size() == 4 ? QRectF(a[0].toDouble(), a[1].toDouble(), a[2].toDouble(), a[3].toDouble()) : QRectF();
+            if (r.isValid() && isPageCopy(it.key()))
+                m_sheetAreas.insert(it.key(), r);
+        }
+        m_pageLooks.clear();
+        const QJsonObject looks = json.value(QStringLiteral("pageLooks")).toObject();
+        for (auto it = looks.begin(); it != looks.end(); ++it) {
+            if (!isDrawingPage(it.key()))
+                continue;
+            const QJsonObject o = it.value().toObject();
+            PageLook l;
+            l.name = o.value(QStringLiteral("name")).toString().simplified();
+            l.fixtureLine = std::clamp(o.value(QStringLiteral("fixtureLine")).toDouble(1), kMinPageLine, kMaxPageLine);
+            l.structureLine = std::clamp(o.value(QStringLiteral("structureLine")).toDouble(1), kMinPageLine, kMaxPageLine);
+            for (const QJsonValue &v : o.value(QStringLiteral("hidden")).toArray())
+                l.items.insert(v.toString());
+            for (const QJsonValue &v : o.value(QStringLiteral("hiddenLayers")).toArray())
+                l.layers.insert(v.toString());
+            if (!l.isEmpty())
+                m_pageLooks.insert(it.key(), l);
         }
         // The pages kept, in their order (a "3d" for each 3D view); the plan and report when none are
         // (3D pages are taken from the 3D view).
@@ -5907,30 +6266,36 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
                 m_blockPlaces.insert(QLatin1String(view), QPointF(std::clamp(block[0].toDouble(), 0.0, 1.0),
                                                                   std::clamp(block[1].toDouble(), 0.0, 1.0)));
         }
+        const QJsonObject copyBlocks = json.value(QStringLiteral("copyBlocks")).toObject();
+        for (auto it = copyBlocks.begin(); it != copyBlocks.end(); ++it) {
+            const QJsonArray block = it.value().toArray();
+            if (block.size() == 2 && isPageCopy(it.key()))
+                m_blockPlaces.insert(it.key(), QPointF(std::clamp(block[0].toDouble(), 0.0, 1.0), std::clamp(block[1].toDouble(), 0.0, 1.0)));
+        }
         m_sheetOffsets.clear();
         const QJsonObject offsets = json.value(QStringLiteral("sheetOffset")).toObject();
-        for (const char *view : {"top", "front", "side"}) {
-            const QJsonArray o = offsets.value(QLatin1String(view)).toArray();
-            if (o.size() == 2 && (o[0].toDouble() != 0 || o[1].toDouble() != 0))
-                m_sheetOffsets.insert(QLatin1String(view), QPointF(o[0].toDouble(), o[1].toDouble()));
+        for (const QString &view : offsets.keys()) {
+            const QJsonArray o = offsets.value(view).toArray();
+            if (isDrawingPage(view) && o.size() == 2 && (o[0].toDouble() != 0 || o[1].toDouble() != 0))
+                m_sheetOffsets.insert(view, QPointF(o[0].toDouble(), o[1].toDouble()));
         }
         m_blockSizes.clear();
         const QJsonObject sizes = json.value(QStringLiteral("blockSize")).toObject();
-        for (const char *view : {"top", "front", "side"}) {
-            const double size = sizes.value(QLatin1String(view)).toDouble(1);
-            if (size != 1)
-                m_blockSizes.insert(QLatin1String(view), std::clamp(size, kMinBlockSize, kMaxBlockSize));
+        for (const QString &view : sizes.keys()) {
+            const double size = sizes.value(view).toDouble(1);
+            if (isDrawingPage(view) && size != 1)
+                m_blockSizes.insert(view, std::clamp(size, kMinBlockSize, kMaxBlockSize));
         }
         m_blockWidths.clear();
         m_blockHeights.clear();
         const QJsonObject widths = json.value(QStringLiteral("blockWidth")).toObject();
         const QJsonObject heights = json.value(QStringLiteral("blockHeight")).toObject();
-        for (const char *view : {"top", "front", "side"}) {
-            if (const double w = widths.value(QLatin1String(view)).toDouble(1); w != 1)
-                m_blockWidths.insert(QLatin1String(view), std::clamp(w, 0.5, 2.5));
-            if (const double h = heights.value(QLatin1String(view)).toDouble(0); h > 0)
-                m_blockHeights.insert(QLatin1String(view), std::max(20.0, h));
-        }
+        for (const QString &view : widths.keys())
+            if (const double w = widths.value(view).toDouble(1); isDrawingPage(view) && w != 1)
+                m_blockWidths.insert(view, std::clamp(w, 0.5, 2.5));
+        for (const QString &view : heights.keys())
+            if (const double h = heights.value(view).toDouble(0); isDrawingPage(view) && h > 0)
+                m_blockHeights.insert(view, std::max(20.0, h));
     }
     m_pipes.clear();
     m_fixtures.clear();
@@ -6040,6 +6405,9 @@ void Plan::clear() {
     m_blockHeights.clear();
     m_sheetOffsets.clear();
     m_portraitPages.clear();
+    m_pageLooks.clear();
+    m_legendRotations.clear();
+    m_sheetNotes.clear();
     for (SketchView &v : m_sketchViews)
         v.portrait = false;
     m_groupNames.clear();

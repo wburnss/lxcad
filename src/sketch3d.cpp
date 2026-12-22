@@ -50,6 +50,7 @@ struct Prim {
     QVector3D axis;
     bool hasAxis = false;
     double behind = 0;   // and that much farther: a pipe's fixtures hang right under it
+    int part = 0;        // what it belongs to: 1 a fixture, 2 the structure (its own line weight), 0 the rest
     // Filled in by the projection.
     QPolygonF shape;
     double depth = 0;
@@ -228,7 +229,16 @@ QByteArray Plan::sketchGeometryKey() const {
         }
         from.insert(QLatin1String(list), kept);
     }
-    return QCryptographicHash::hash(QJsonDocument(from).toJson(QJsonDocument::Compact), QCryptographicHash::Sha1);
+    QByteArray bytes = QJsonDocument(from).toJson(QJsonDocument::Compact);
+    // What the page being drawn leaves out.
+    if (m_page) {
+        QStringList hidden(m_page->items.cbegin(), m_page->items.cend());
+        hidden.sort();
+        QStringList layers(m_page->layers.cbegin(), m_page->layers.cend());
+        layers.sort();
+        bytes += "|hidden:" + hidden.join(QLatin1Char(',')).toUtf8() + "|layers:" + layers.join(QLatin1Char(',')).toUtf8();
+    }
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha1);
 }
 
 void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, const QString &view, const QTransform &t, int sketch) const {
@@ -251,6 +261,8 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, con
     const bool ortho = isElevation(view);
     const QTransform local = ortho ? t * QTransform::fromTranslate(-area.left(), -area.top()) : QTransform();
     QByteArray key = sketchGeometryKey() + QJsonDocument(cameras).toJson(QJsonDocument::Compact);
+    if (const PageLook *look = ortho ? pageLook() : nullptr)
+        key += QStringLiteral("|lines %1 %2").arg(look->fixtureLine).arg(look->structureLine).toUtf8();
     key += QStringLiteral("|%1|%2x%3|%4|%5|%6|%7 %8 %9 %10 %11 %12")
                .arg(view)
                .arg(size.width())
@@ -376,6 +388,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         };
 
         // Fixtures: their parts, white unless they have a color.
+        const qsizetype fixturesFrom = prims.size();
         for (const Fixture &f : m_fixtures) {
             if (!isVisible(f))
                 continue;
@@ -463,7 +476,11 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                 box([&](double x, double y, double z) { return world(QVector3D(float(x) * 0.15f, float(y) * 0.15f, float(z) * 0.15f - 0.15f)); }, fill);
         }
 
+        for (qsizetype i = fixturesFrom; i < prims.size(); ++i)
+            prims[i].part = 1;
+
         // Pipes and truss, tube by tube.
+        const qsizetype pipesFrom = prims.size();
         for (const Pipe &p : m_pipes) {
             if (!isVisible(p) || p.trueLength() <= 0)
                 continue;
@@ -548,6 +565,8 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                 }
             }
         }
+        for (qsizetype i = pipesFrom; i < prims.size(); ++i)
+            prims[i].part = 2;
 
         // Walls cut by doors, or laid in pieces: those in one plane drawn as one
         // wall with its openings, not each piece in its outline.
@@ -853,8 +872,11 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         order[size_t(i)] = {-shown[i].depth, i};
     std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
 
-    // Thick ink on the 3D page, as the sketch look's; fine lines on the elevations.
+    // Thick ink on the 3D page, as the sketch look's; fine lines on the elevations,
+    // the fixtures' and the structure's as heavy as the page has them.
     const double outline = (inked ? 0.3 : 0.12) * dpmm;
+    const PageLook *look = ortho ? pageLook() : nullptr;
+    const double weights[3] = {outline, outline * (look ? look->fixtureLine : 1), outline * (look ? look->structureLine : 1)};
     const QColor line = inked ? kInk : QColor(Qt::black);
     // On the page, and how far each reaches (its pen's width round it), to
     // leave out of a band what does not touch it.
@@ -867,7 +889,8 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         for (const QPointF &p : std::as_const(prim.shape))
             shape.append(ortho ? t.map(p) : p * k + offset);
         prim.shape = shape;
-        const double pen = prim.tube ? std::max(0.15 * dpmm, prim.width * k) / 2 + outline : outline + 0.2 * dpmm;
+        const double own = weights[std::clamp(prim.part, 0, 2)];
+        const double pen = prim.tube ? std::max(0.15 * dpmm, prim.width * k) / 2 + own : own + 0.2 * dpmm;
         reach[size_t(i)] = shape.boundingRect().adjusted(-pen, -pen, pen, pen);
     });
     // Far to near, each piece over what is behind it.
@@ -884,6 +907,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         if (r.bottom() < fromY || r.top() > toY)
             continue;
         const QPolygonF &shape = prim.shape;
+        const double outline = weights[std::clamp(prim.part, 0, 2)];
         if (prim.edge || prim.border) {
             painter.setPen(QPen(line, outline, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(shape[0], shape[1]);

@@ -27,6 +27,10 @@ struct PlanStyle {
     QColor tape = QColor(200, 120, 0);   // measuring tapes with no layer color
     double labelPx = 12;   // text size for labels, in device pixels
     double lineWidth = 1;  // in device pixels
+    // Times lineWidth for the fixtures' outlines, and for the truss, pipes
+    // and stands' (a sheet page's own line weights).
+    double fixtureLine = 1;
+    double structureLine = 1;
     bool showGrid = true;
     bool showUnderlay = true; // the CAD drawings under the plan
     // Or them drawn already into this picture, laid on with this transform.

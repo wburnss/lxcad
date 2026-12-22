@@ -329,6 +329,7 @@ ApplicationWindow {
         onActivated: {
             if (simPanel.aiming) simPanel.aiming = false
             else if (zoomArea.checked) zoomArea.checked = false
+            else if (noteTool.checked) noteTool.checked = false
             else if (win.sheetMoving) win.sheetMoving = false
             // A page opened from Pages: back to them all.
             else if (win.mode === 3 && !win.sheetOverview) win.sheetOverview = true
@@ -2489,6 +2490,12 @@ ApplicationWindow {
                                 property point last
                                 property point pressPlan
                                 property bool onPlan: false // the label dragged is a note's or a dimension's
+                                // This page's own notes: one being put down (from where its text goes
+                                // to what it points at), or one dragged by its text or its arrow's tip.
+                                property bool noting: false
+                                property point noteEnd
+                                property string noteId: ""
+                                property string notePart: ""
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                 cursorShape: turning ? Qt.ClosedHandCursor : sheetView.kind === "3d" ? Qt.OpenHandCursor
                                            : (blockResizing ? blockHandle : sheetView.drawing && containsMouse && plan.revision >= 0
@@ -2504,6 +2511,10 @@ ApplicationWindow {
                                               && sheetView.reportColumnAt(mouseX, mouseY) !== "") ? Qt.OpenHandCursor
                                            : (sheetView.drawing && containsMouse && plan.revision >= 0 && sheetView.blockAt(mouseX, mouseY))
                                              ? Qt.OpenHandCursor
+                                           : noteTool.checked && sheetView.drawing ? Qt.CrossCursor
+                                           : noteId !== "" ? Qt.ClosedHandCursor
+                                           : (sheetView.drawing && containsMouse && plan.revision >= 0 && sheetView.noteAt(mouseX, mouseY).id !== undefined)
+                                             ? Qt.OpenHandCursor
                                            : (sheetView.drawing && containsMouse && sheetView.labelAt(mouseX, mouseY).uuid !== undefined)
                                              ? Qt.OpenHandCursor : Qt.ArrowCursor
                                 onPressed: (mouse) => {
@@ -2511,6 +2522,12 @@ ApplicationWindow {
                                     last = Qt.point(mouse.x, mouse.y)
                                     // A right click on a label: its size on the sheet.
                                     if (sheetView.drawing && mouse.button === Qt.RightButton) {
+                                        const note = sheetView.noteAt(mouse.x, mouse.y)
+                                        if (note.id !== undefined) {
+                                            sheetNoteMenu.id = note.id
+                                            sheetNoteMenu.popup()
+                                            return
+                                        }
                                         const hit = sheetView.labelAt(mouse.x, mouse.y)
                                         if (hit.uuid !== undefined) {
                                             if (plan.selection.indexOf(hit.uuid) < 0) plan.select(hit.uuid, false, true)
@@ -2523,6 +2540,14 @@ ApplicationWindow {
                                             if (key !== "") {
                                                 legendMenu.key = key
                                                 legendMenu.popup()
+                                            } else {
+                                                // What is drawn there: left off this page.
+                                                const item = sheetView.itemAt(mouse.x, mouse.y)
+                                                if (item !== "") {
+                                                    if (plan.selection.indexOf(item) < 0) plan.select(item, false, false)
+                                                    pageItemMenu.uuid = item
+                                                    pageItemMenu.popup()
+                                                }
                                             }
                                         }
                                         return
@@ -2539,6 +2564,25 @@ ApplicationWindow {
                                         columnKey = sheetView.reportColumnAt(mouse.x, mouse.y)
                                         if (columnKey !== "") {
                                             columnSlot = -1
+                                            return
+                                        }
+                                    }
+                                    if (sheetView.drawing && noteTool.checked && mouse.button === Qt.LeftButton) {
+                                        noting = true
+                                        noteEnd = pressedAt
+                                        return
+                                    }
+                                    // A note of this page: moved by its text, or its arrow by its tip.
+                                    if (sheetView.drawing && mouse.button === Qt.LeftButton) {
+                                        const note = sheetView.noteAt(mouse.x, mouse.y)
+                                        if (note.id !== undefined) {
+                                            noteId = note.id
+                                            notePart = note.part
+                                            const n = plan.sheetNote(note.id)
+                                            const p = sheetView.toPlan(mouse.x, mouse.y)
+                                            const at = note.part === "tip" ? n.tip : n.at
+                                            pressPlan = Qt.point(p.x - at.x, p.y - at.y) // where it was taken, from its point
+                                            plan.beginBlockMove()
                                             return
                                         }
                                     }
@@ -2595,6 +2639,15 @@ ApplicationWindow {
                                         last = Qt.point(mouse.x, mouse.y)
                                         return
                                     }
+                                    if (noting) {
+                                        noteEnd = Qt.point(mouse.x, mouse.y)
+                                        return
+                                    }
+                                    if (noteId !== "") {
+                                        const p = sheetView.toPlan(mouse.x, mouse.y)
+                                        plan.moveSheetNote(noteId, notePart, p.x - pressPlan.x, p.y - pressPlan.y)
+                                        return
+                                    }
                                     if (framing) {
                                         frameBand = Qt.rect(Math.min(pressedAt.x, mouse.x), Math.min(pressedAt.y, mouse.y),
                                                             Math.abs(mouse.x - pressedAt.x), Math.abs(mouse.y - pressedAt.y))
@@ -2628,6 +2681,20 @@ ApplicationWindow {
                                     last = Qt.point(mouse.x, mouse.y)
                                 }
                                 onReleased: (mouse) => {
+                                    if (noting) {
+                                        noting = false
+                                        // Its text where the press was; dragged: an arrow to where it ended.
+                                        const at = sheetView.toPlan(pressedAt.x, pressedAt.y)
+                                        const dragged = Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) > 8
+                                        const tip = dragged ? sheetView.toPlan(mouse.x, mouse.y) : at
+                                        sheetNoteDialog.create(sheetView.kind, at, tip)
+                                        return
+                                    }
+                                    if (noteId !== "") {
+                                        plan.endBlockMove()
+                                        noteId = ""
+                                        return
+                                    }
                                     if (columnKey !== "") {
                                         if (columnSlot >= 0) plan.moveReportColumn(columnKey, columnSlot)
                                         columnKey = ""
@@ -2659,7 +2726,7 @@ ApplicationWindow {
                                         return
                                     }
                                     // A click (not a drag) on the plan's page: the fixture or pipe under it, or nothing.
-                                    if (!labelDragging && !turning && !picked && sheetView.kind === "top" && mouse.button === Qt.LeftButton
+                                    if (!labelDragging && !turning && !picked && sheetView.view === "top" && mouse.button === Qt.LeftButton
                                             && Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < 4) {
                                         const p = sheetView.toPlan(mouse.x, mouse.y), q = sheetView.toPlan(mouse.x + 8, mouse.y)
                                         const hit = plan.itemAt(p.x, p.y, Math.hypot(q.x - p.x, q.y - p.y))
@@ -2672,6 +2739,12 @@ ApplicationWindow {
                                     picked = false
                                 }
                                 onDoubleClicked: (mouse) => {
+                                    // On a note of the page: its text.
+                                    const note = sheetView.drawing ? sheetView.noteAt(mouse.x, mouse.y) : ({})
+                                    if (note.id !== undefined) {
+                                        sheetNoteDialog.edit(note.id)
+                                        return
+                                    }
                                     // On the title block's edge: back to its usual size.
                                     if (sheetView.drawing && sheetView.blockEdgeAt(mouse.x, mouse.y)) plan.resetBlockSize(sheetView.kind)
                                     // In the drawing's frame: moving the drawing in it, on or off.
@@ -2695,6 +2768,19 @@ ApplicationWindow {
                                 x: r.x; y: r.y - 4; width: r.width; height: r.height + 8
                                 color: theme.accent
                             }
+                            // A note being put down: from its text to what it points at.
+                            Rectangle {
+                                readonly property real dx: sheetMouse.noteEnd.x - sheetMouse.pressedAt.x
+                                readonly property real dy: sheetMouse.noteEnd.y - sheetMouse.pressedAt.y
+                                visible: sheetMouse.noting
+                                x: sheetMouse.pressedAt.x
+                                y: sheetMouse.pressedAt.y - height / 2
+                                width: Math.hypot(dx, dy)
+                                height: 1.5
+                                color: theme.accent
+                                transformOrigin: Item.Left
+                                rotation: Math.atan2(dy, dx) * 180 / Math.PI
+                            }
                             // The area being dragged out to zoom to.
                             Rectangle {
                                 visible: sheetMouse.framing
@@ -2706,6 +2792,19 @@ ApplicationWindow {
                                 border.color: theme.accent
                                 border.width: 1
                             }
+                            // A note of the page: its text, its size, or out.
+                            Menu {
+                                id: sheetNoteMenu
+                                objectName: "sheetNoteMenu"
+                                property string id
+                                Material.roundedScale: theme.radius
+                                MenuItem { text: qsTr("Edit its text…"); onTriggered: sheetNoteDialog.edit(sheetNoteMenu.id) }
+                                MenuItem { text: qsTr("Bigger text"); onTriggered: plan.scaleSheetNote(sheetNoteMenu.id, 1.25) }
+                                MenuItem { text: qsTr("Smaller text"); onTriggered: plan.scaleSheetNote(sheetNoteMenu.id, 0.8) }
+                                MenuItem { text: qsTr("Usual size"); onTriggered: plan.scaleSheetNote(sheetNoteMenu.id, 0) }
+                                MenuSeparator {}
+                                MenuItem { objectName: "sheetNoteDelete"; text: qsTr("Delete the note"); onTriggered: plan.removeSheetNote(sheetNoteMenu.id) }
+                            }
                             Menu {
                                 id: legendMenu
                                 objectName: "legendMenu"
@@ -2714,6 +2813,33 @@ ApplicationWindow {
                                 MenuItem { text: qsTr("Move down"); onTriggered: plan.moveLegendEntry(legendMenu.key, 1) }
                                 MenuSeparator {}
                                 MenuItem { objectName: "legendEdit"; text: qsTr("Edit its text…"); onTriggered: legendDialog.edit(legendMenu.key) }
+                                MenuSeparator {}
+                                MenuItem { objectName: "legendTurnLeft"; text: qsTr("Turn the symbol a quarter left"); onTriggered: plan.turnLegendSymbol(legendMenu.key, 90) }
+                                MenuItem { objectName: "legendTurnRight"; text: qsTr("Turn the symbol a quarter right"); onTriggered: plan.turnLegendSymbol(legendMenu.key, -90) }
+                                MenuItem { objectName: "legendTurn45"; text: qsTr("Turn the symbol 45°"); onTriggered: plan.turnLegendSymbol(legendMenu.key, -45) }
+                                MenuItem {
+                                    objectName: "legendUpright"
+                                    text: qsTr("Symbol upright again")
+                                    enabled: plan.revision >= 0 && plan.legendRotation(legendMenu.key) !== 0
+                                    onTriggered: plan.resetLegendRotation(legendMenu.key)
+                                }
+                            }
+                            // Something drawn on a drawing page: left off that page only.
+                            Menu {
+                                id: pageItemMenu
+                                objectName: "pageItemMenu"
+                                property string uuid
+                                Material.roundedScale: theme.radius
+                                MenuItem {
+                                    objectName: "pageHideItem"
+                                    text: plan.selection.length > 1 ? qsTr("Hide the selection on this page") : qsTr("Hide on this page")
+                                    onTriggered: plan.hideOnPage(sheetView.kind, plan.selection.length > 0 ? plan.selection : [pageItemMenu.uuid])
+                                }
+                                MenuItem {
+                                    text: qsTr("Show everything on this page again")
+                                    enabled: plan.revision >= 0 && plan.pageHiddenCount(sheetView.kind) > 0
+                                    onTriggered: plan.showAllOnPage(sheetView.kind)
+                                }
                             }
                             // A label's size on the sheet (with the same label of the rest of the selection).
                             Menu {
@@ -2748,6 +2874,9 @@ ApplicationWindow {
                                 const names = { top: qsTr("Plan"), flat: qsTr("Plan, laid flat"), front: qsTr("Front"), side: qsTr("Side"), "3d": qsTr("3D view"), shot: qsTr("3D view"),
                                                 report: qsTr("Fixture report"), positions: qsTr("Weight by position"),
                                                 loads: qsTr("Load calculation") }
+                                if (plan.revision >= 0 && plan.pageName(kind) !== "") return plan.pageName(kind)
+                                // A copy of a drawing: its view and its number.
+                                if (kind.indexOf("#") > 0) return names[kind.split("#")[0]] + " " + kind.split("#")[1]
                                 return names[kind] + (of > 1 ? " " + (nth + 1) + "/" + of : "")
                             }
                             delegate: Item {
@@ -2910,19 +3039,30 @@ ApplicationWindow {
                                 bottomInset: 0
                                 Material.roundedScale: theme.radius
                                 Material.foreground: win.sheetOverview ? theme.accentForeground : theme.foreground
-                                onClicked: { zoomArea.checked = false; win.sheetOverview = true }
+                                onClicked: { zoomArea.checked = false; noteTool.checked = false; win.sheetOverview = true }
                             }
                             Rectangle { width: 1; height: 24; y: 6; color: win.line }
                             Repeater {
-                                model: [
-                                    { text: qsTr("Plan"), kind: "top" },
-                                    { text: qsTr("Laid flat"), kind: "flat" },
-                                    { text: qsTr("Front"), kind: "front" },
-                                    { text: qsTr("Side"), kind: "side" },
-                                    { text: qsTr("Fixture report"), kind: "report" },
-                                    { text: qsTr("Weight by position"), kind: "positions" },
-                                    { text: qsTr("Load calculation"), kind: "loads" }
-                                ]
+                                // Each drawing followed by its copies, as the pages have them.
+                                model: {
+                                    const fixed = [
+                                        { text: qsTr("Plan"), kind: "top" },
+                                        { text: qsTr("Laid flat"), kind: "flat" },
+                                        { text: qsTr("Front"), kind: "front" },
+                                        { text: qsTr("Side"), kind: "side" },
+                                        { text: qsTr("Fixture report"), kind: "report" },
+                                        { text: qsTr("Weight by position"), kind: "positions" },
+                                        { text: qsTr("Load calculation"), kind: "loads" }
+                                    ]
+                                    const out = []
+                                    for (const f of fixed) {
+                                        out.push({ text: plan.revision >= 0 && plan.pageName(f.kind) !== "" ? plan.pageName(f.kind) : f.text, kind: f.kind })
+                                        for (const k of plan.sheetPages)
+                                            if (k.split("#")[0] === f.kind && k.indexOf("#") > 0)
+                                                out.push({ text: plan.pageName(k) !== "" ? plan.pageName(k) : f.text + " " + k.split("#")[1], kind: k })
+                                    }
+                                    return out
+                                }
                                 Button {
                                     required property var modelData
                                     readonly property bool on: !win.sheetOverview && sheetView.kind === modelData.kind
@@ -2939,7 +3079,7 @@ ApplicationWindow {
                                     bottomInset: 0
                                     Material.roundedScale: theme.radius
                                     Material.foreground: on ? theme.accentForeground : theme.foreground
-                                    onClicked: { zoomArea.checked = false; win.sheetOverview = false; sheetView.show(modelData.kind); sheetView.reset() }
+                                    onClicked: { zoomArea.checked = false; noteTool.checked = false; win.sheetOverview = false; sheetView.show(modelData.kind); sheetView.reset() }
                                 }
                             }
                             // Through the report's pages when it takes more than one.
@@ -3052,7 +3192,7 @@ ApplicationWindow {
                                         ? !plan.sheetLabelShown(sheetView.kind, "hoistsHidden")
                                         : plan.sheetLabelShown(sheetView.kind, modelData.what))
                                     objectName: "sheetLabel_" + modelData.what
-                                    visible: sheetView.drawing && (modelData.what !== "heights" || sheetView.kind !== "top")
+                                    visible: sheetView.drawing && (modelData.what !== "heights" || sheetView.view !== "top")
                                     text: modelData.text
                                     height: 36
                                     font.pixelSize: 12
@@ -3126,7 +3266,7 @@ ApplicationWindow {
                                 model: [{ portrait: false, text: qsTr("Landscape") }, { portrait: true, text: qsTr("Portrait") }]
                                 Button {
                                     required property var modelData
-                                    readonly property bool can: ["top", "flat", "front", "side", "3d"].indexOf(sheetView.kind) >= 0
+                                    readonly property bool can: sheetView.drawing || ["flat", "3d"].indexOf(sheetView.kind) >= 0
                                     readonly property bool on: plan.revision >= 0 && can
                                                                && plan.pagePortrait(sheetView.kind, sheetView.reportIndex) === modelData.portrait
                                     objectName: modelData.portrait ? "pagePortrait" : "pageLandscape"
@@ -3150,7 +3290,7 @@ ApplicationWindow {
                             Button {
                                 objectName: "blockOnPlan"
                                 visible: sheetView.drawing
-                                text: sheetView.kind === "top" ? qsTr("Title block on the plan") : qsTr("Title block on the drawing")
+                                text: sheetView.view === "top" ? qsTr("Title block on the plan") : qsTr("Title block on the drawing")
                                 readonly property bool on: plan.revision >= 0 && plan.blockOnPlan(sheetView.kind)
                                 highlighted: on
                                 flat: !on
@@ -3185,6 +3325,27 @@ ApplicationWindow {
                                 ToolTip.visible: hovered
                                 ToolTip.text: qsTr("Drag a box round the part of this view to print, at the largest scale it fits")
                                 ToolTip.delay: 600
+                                onCheckedChanged: if (checked) noteTool.checked = false
+                            }
+                            Button {
+                                id: noteTool
+                                visible: sheetView.drawing
+                                objectName: "sheetNoteTool"
+                                text: qsTr("Add a note")
+                                checkable: true
+                                highlighted: checked
+                                flat: !checked
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: checked ? theme.accentForeground : theme.foreground
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("A note on this page only: click where it goes, or drag from there to what it points at. Drag it to move it, double click to edit, right click for more")
+                                ToolTip.delay: 600
+                                onCheckedChanged: if (checked) zoomArea.checked = false
                             }
                             CheckBox {
                                 readonly property bool on: plan.revision >= 0 && plan.freeScale(sheetView.kind)
@@ -3206,7 +3367,7 @@ ApplicationWindow {
                             Button {
                                 objectName: "wholePlan"
                                 visible: sheetView.drawing && plan.revision >= 0 && (plan.hasSheetArea(sheetView.kind) || plan.hasSheetOffset(sheetView.kind))
-                                text: sheetView.kind === "top" ? qsTr("Whole plan") : qsTr("Whole view")
+                                text: sheetView.view === "top" ? qsTr("Whole plan") : qsTr("Whole view")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -3214,6 +3375,219 @@ ApplicationWindow {
                                 topInset: 0
                                 bottomInset: 0
                                 onClicked: plan.setSheetArea(0, 0, 0, 0, sheetView.kind)
+                            }
+                            // Another page of this drawing, to zoom on a part of it, leave
+                            // things out, weigh its lines: each its own.
+                            Button {
+                                objectName: "copyPage"
+                                visible: sheetView.drawing && !win.sheetOverview
+                                text: qsTr("Copy this page")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Another page of this view after it, set as this one is: zoom on a part of it, hide things, weigh its lines, each page its own")
+                                ToolTip.delay: 600
+                                onClicked: {
+                                    const copy = plan.copySheetPage(sheetView.kind)
+                                    if (copy !== "") { sheetView.show(copy); sheetView.reset() }
+                                }
+                            }
+                            TextField {
+                                id: pageNameField
+                                objectName: "pageName"
+                                visible: sheetView.drawing && !win.sheetOverview
+                                width: 150
+                                height: 36
+                                font.pixelSize: 12
+                                placeholderText: qsTr("Page name")
+                                text: plan.revision >= 0 ? plan.pageName(sheetView.kind) : ""
+                                selectByMouse: true
+                                onEditingFinished: {
+                                    plan.setPageName(sheetView.kind, text)
+                                    text = Qt.binding(() => plan.revision >= 0 ? plan.pageName(sheetView.kind) : "")
+                                }
+                                ToolTip.visible: hovered && !activeFocus
+                                ToolTip.text: qsTr("Written on its tab and in its title block")
+                                ToolTip.delay: 600
+                            }
+                            Button {
+                                id: pageLinesButton
+                                objectName: "pageLines"
+                                visible: sheetView.drawing && !win.sheetOverview
+                                readonly property bool set: plan.revision >= 0 && (plan.pageLine(sheetView.kind, "fixtures") !== 1
+                                                                                   || plan.pageLine(sheetView.kind, "structure") !== 1)
+                                text: qsTr("Line weights…")
+                                highlighted: set
+                                flat: !set
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: set ? theme.accentForeground : theme.foreground
+                                onClicked: pageLinesPopup.open()
+                                Popup {
+                                    id: pageLinesPopup
+                                    objectName: "pageLinesPopup"
+                                    y: pageLinesButton.height
+                                    padding: 14
+                                    Material.roundedScale: theme.radius
+                                    background: Rectangle {
+                                        color: theme.background
+                                        border.color: win.line
+                                        radius: theme.radius
+                                    }
+                                    Column {
+                                        spacing: 4
+                                        Label {
+                                            text: qsTr("Outlines on this page")
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: theme.foreground
+                                        }
+                                        Repeater {
+                                            model: [{ what: "fixtures", text: qsTr("Fixtures") }, { what: "structure", text: qsTr("Truss, pipes and stands") }]
+                                            Row {
+                                                required property var modelData
+                                                spacing: 8
+                                                Label {
+                                                    width: 150
+                                                    height: 36
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    text: modelData.text
+                                                    font.pixelSize: 12
+                                                    color: theme.foreground
+                                                }
+                                                Slider {
+                                                    id: lineSlider
+                                                    objectName: "pageLine_" + modelData.what
+                                                    width: 200
+                                                    height: 36
+                                                    // Thinner to the left, heavier to the right, 1 its usual weight in the middle.
+                                                    from: Math.log(0.25)
+                                                    to: Math.log(4)
+                                                    readonly property real factor: plan.revision >= 0 ? plan.pageLine(sheetView.kind, modelData.what) : 1
+                                                    value: Math.log(factor)
+                                                    focusPolicy: Qt.NoFocus
+                                                    // Drawn again once let go: one step to undo, not a redraw at every pixel.
+                                                    onPressedChanged: {
+                                                        if (pressed) return
+                                                        plan.setPageLine(sheetView.kind, modelData.what, Math.exp(value))
+                                                        value = Qt.binding(() => Math.log(factor))
+                                                    }
+                                                }
+                                                Label {
+                                                    width: 44
+                                                    height: 36
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    text: "× " + (lineSlider.pressed ? Math.exp(lineSlider.value) : lineSlider.factor).toLocaleString(Qt.locale(), "f", 2)
+                                                    font.pixelSize: 12
+                                                    color: win.muted
+                                                }
+                                            }
+                                        }
+                                        Button {
+                                            text: qsTr("Usual weights")
+                                            flat: true
+                                            enabled: pageLinesButton.set
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            onClicked: {
+                                                plan.setPageLine(sheetView.kind, "fixtures", 1)
+                                                plan.setPageLine(sheetView.kind, "structure", 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button {
+                                id: pageShownButton
+                                objectName: "pageShown"
+                                visible: sheetView.drawing && !win.sheetOverview
+                                readonly property int hidden: plan.revision >= 0 ? plan.pageHiddenCount(sheetView.kind) : 0
+                                readonly property bool layersOff: plan.revision >= 0 && plan.layers.some(l => !plan.pageLayerShown(sheetView.kind, l.uuid))
+                                text: hidden > 0 ? qsTr("Shown on this page… (%1 hidden)").arg(hidden) : qsTr("Shown on this page…")
+                                highlighted: hidden > 0 || layersOff
+                                flat: !highlighted
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                Material.foreground: highlighted ? theme.accentForeground : theme.foreground
+                                onClicked: pageShownPopup.open()
+                                Popup {
+                                    id: pageShownPopup
+                                    objectName: "pageShownPopup"
+                                    y: pageShownButton.height
+                                    padding: 14
+                                    Material.roundedScale: theme.radius
+                                    background: Rectangle {
+                                        color: theme.background
+                                        border.color: win.line
+                                        radius: theme.radius
+                                    }
+                                    Column {
+                                        spacing: 2
+                                        Label {
+                                            text: qsTr("Layers on this page")
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: theme.foreground
+                                        }
+                                        Repeater {
+                                            model: plan.layers
+                                            CheckBox {
+                                                required property var modelData
+                                                readonly property bool shown: plan.revision >= 0 && plan.pageLayerShown(sheetView.kind, modelData.uuid)
+                                                objectName: "pageLayer_" + modelData.name
+                                                text: modelData.name + (modelData.visible ? "" : "  " + qsTr("(hidden everywhere)"))
+                                                enabled: modelData.visible
+                                                height: 32
+                                                font.pixelSize: 12
+                                                focusPolicy: Qt.NoFocus
+                                                checked: shown
+                                                onToggled: {
+                                                    plan.setPageLayerShown(sheetView.kind, modelData.uuid, checked)
+                                                    checked = Qt.binding(() => shown)
+                                                }
+                                            }
+                                        }
+                                        Rectangle { width: parent.width; height: 1; color: win.line }
+                                        Button {
+                                            objectName: "pageHideSelection"
+                                            text: qsTr("Hide the selection on this page")
+                                            flat: true
+                                            enabled: plan.selection.length > 0
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            onClicked: plan.hideOnPage(sheetView.kind, plan.selection)
+                                        }
+                                        Button {
+                                            objectName: "pageShowAll"
+                                            text: pageShownButton.hidden > 0 ? qsTr("Show the %1 hidden things again").arg(pageShownButton.hidden)
+                                                                             : qsTr("Nothing hidden one by one")
+                                            flat: true
+                                            enabled: pageShownButton.hidden > 0
+                                            focusPolicy: Qt.NoFocus
+                                            font.pixelSize: 12
+                                            onClicked: plan.showAllOnPage(sheetView.kind)
+                                        }
+                                        Label {
+                                            width: 300
+                                            wrapMode: Text.WordWrap
+                                            text: qsTr("Right click something on the drawing to hide it here only")
+                                            font.pixelSize: 11
+                                            color: win.muted
+                                        }
+                                    }
+                                }
                             }
                             // How much of the fixtures' models the sketch draws: less is quicker.
                             Label {
@@ -3321,6 +3695,7 @@ ApplicationWindow {
                                   : sheetView.kind === "3d"
                                   ? qsTr("Drag to turn round the rig · right drag or Shift to move it across · wheel to come nearer")
                                   : zoomArea.checked ? qsTr("Drag a box round the part of this view to print · Esc to stop")
+                                  : noteTool.checked ? qsTr("Click where the note goes, or drag from there to what it points at · Esc to stop")
                                   : win.sheetMoving && sheetView.drawing ? qsTr("Drag to move the drawing in its frame · double click or Esc to stop")
                                   : sheetView.drawing ? qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · double click the drawing to move it in its frame · wheel to zoom, double click beside the sheet to see it whole · Esc back to Pages")
                                   : qsTr("Drag a label to move it on the sheet only, right click for its size (or a legend entry to move it or edit its text) · hidden layers are left off · wheel to zoom, double click to see it whole · Esc back to Pages")
@@ -3691,6 +4066,54 @@ ApplicationWindow {
                 focusPolicy: Qt.NoFocus
                 Material.roundedScale: theme.radius
                 onClicked: { plan.resetLegendText(legendDialog.key); legendDialog.close() }
+            }
+        }
+    }
+
+    // A note of a drawing page: written when put down, edited after.
+    Dialog {
+        id: sheetNoteDialog
+        objectName: "sheetNoteDialog"
+        property string id: ""
+        property string page: ""
+        property point at
+        property point tip
+        anchors.centerIn: Overlay.overlay
+        width: 420
+        modal: true
+        title: id === "" ? qsTr("A note on this page") : qsTr("The note's text")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Material.roundedScale: theme.radius
+        function create(page, at, tip) {
+            id = ""
+            sheetNoteDialog.page = page
+            sheetNoteDialog.at = at
+            sheetNoteDialog.tip = tip
+            sheetNoteText.text = ""
+            open()
+            sheetNoteText.forceActiveFocus()
+        }
+        function edit(noteId) {
+            id = noteId
+            sheetNoteText.text = plan.sheetNote(noteId).text || ""
+            open()
+            sheetNoteText.forceActiveFocus()
+            sheetNoteText.selectAll()
+        }
+        onAccepted: {
+            if (id !== "") plan.setSheetNoteText(id, sheetNoteText.text)
+            else if (sheetNoteText.text.trim() !== "") plan.addSheetNote(page, at.x, at.y, tip.x, tip.y, sheetNoteText.text)
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+            TextArea {
+                id: sheetNoteText
+                objectName: "sheetNoteText"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 110
+                wrapMode: TextEdit.Wrap
+                placeholderText: qsTr("Its text; Enter for a new line")
             }
         }
     }

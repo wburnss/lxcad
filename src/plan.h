@@ -25,6 +25,7 @@
 class Library;
 class QPainter;
 struct CadDrawing;
+struct PlanStyle;
 
 // A pipe, a bar or a truss that fixtures hang on, seen from above.
 // Plan coordinates are millimetres, as in MVR: X towards stage right as the
@@ -470,6 +471,55 @@ public:
     // view). The other pages stay landscape.
     Q_INVOKABLE bool pagePortrait(const QString &kind, int index = 0) const;
     Q_INVOKABLE void setPagePortrait(const QString &kind, int index, bool on);
+    // The drawing pages ("top", "front", "side") and their copies: "front#2",
+    // "top#3"… Each its own area, title block, labels, scale and paper, and
+    // drawn as its view. A copy goes after its page, with all its settings,
+    // and goes when its page is taken out (the original's checkbox does not).
+    static QString pageView(const QString &page) { return page.section(QLatin1Char('#'), 0, 0); }
+    static bool isDrawingPage(const QString &page);
+    static bool isPageCopy(const QString &page) { return page.contains(QLatin1Char('#')) && isDrawingPage(page); }
+    Q_INVOKABLE QString copySheetPage(const QString &page);
+    // A drawing page's own name, written on its tab and in its title block;
+    // empty: none ("Front 2" on its tab for a copy).
+    Q_INVOKABLE QString pageName(const QString &page) const { return m_pageLooks.value(page).name; }
+    Q_INVOKABLE void setPageName(const QString &page, const QString &name);
+    // How heavy a drawing page draws the outlines of the fixtures ("fixtures")
+    // and of the truss, pipes and stands ("structure"): times their usual
+    // width, kMinPageLine to kMaxPageLine.
+    static constexpr double kMinPageLine = 0.25, kMaxPageLine = 4;
+    Q_INVOKABLE double pageLine(const QString &page, const QString &what) const;
+    Q_INVOKABLE void setPageLine(const QString &page, const QString &what, double factor);
+    // What a drawing page leaves out, the rest of the plan unchanged: whole
+    // layers, or things one by one (a group: what is in it).
+    Q_INVOKABLE bool pageLayerShown(const QString &page, const QString &layer) const {
+        return !m_pageLooks.value(page).layers.contains(layer);
+    }
+    Q_INVOKABLE void setPageLayerShown(const QString &page, const QString &layer, bool on);
+    Q_INVOKABLE void hideOnPage(const QString &page, const QStringList &uuids);
+    Q_INVOKABLE int pageHiddenCount(const QString &page) const { return int(m_pageLooks.value(page).items.size()); }
+    Q_INVOKABLE void showAllOnPage(const QString &page);
+    // While one lives, isVisible() also leaves out what `page` hides, and the
+    // sheet draws with its line weights; nested, the inner one counts.
+    struct PageLook {
+        QString name;
+        double fixtureLine = 1, structureLine = 1;
+        QSet<QString> items, layers;
+        bool isEmpty() const {
+            return name.isEmpty() && fixtureLine == 1 && structureLine == 1 && items.isEmpty() && layers.isEmpty();
+        }
+    };
+    class PageScope {
+    public:
+        PageScope(const Plan *plan, const QString &page);
+        ~PageScope();
+        PageScope(const PageScope &) = delete;
+        PageScope &operator=(const PageScope &) = delete;
+    private:
+        const Plan *m_plan;
+        const PageLook *m_was;
+    };
+    // The page being drawn's look, or nothing.
+    const PageLook *pageLook() const { return m_page; }
     // A page's paper as it stands, mm.
     QSizeF pageSize(const QString &kind, int index = 0) const;
     QString filePath() const { return m_filePath; }
@@ -493,9 +543,10 @@ public:
     void setCurrentLayer(const QString &uuid);
     const QList<Layer> &layerList() const { return m_layers; }
     // Whether a fixture's layer is shown.
-    bool isVisible(const Fixture &f) const { return layerVisible(f.layer); }
-    bool isVisible(const Pipe &p) const { return layerVisible(p.layer); }
-    bool isVisible(const Tape &t) const { return layerVisible(t.layer); }
+    // While a sheet page is drawn, also not hidden on that page (Plan::PageScope).
+    bool isVisible(const Fixture &f) const { return layerVisible(f.layer) && !hiddenOnPage(f.uuid, f.layer); }
+    bool isVisible(const Pipe &p) const { return layerVisible(p.layer) && !hiddenOnPage(p.uuid, p.layer); }
+    bool isVisible(const Tape &t) const { return layerVisible(t.layer) && !hiddenOnPage(t.uuid, t.layer); }
     bool layerVisible(const QString &uuid) const;
     // The fixture's own color, or else its layer's; empty when neither has one.
     QString colorOf(const Fixture &f) const;
@@ -1096,6 +1147,8 @@ public:
     // block, inside `page` (the A3 landscape sheet within its margins), with
     // `dpmm` device pixels per millimetre of paper.
     // The sheet; `legend`, if given, gets each legend entry's key and box.
+    // How a drawing page (or a copy) draws: its labels and line weights.
+    PlanStyle sheetStyle(const QString &page, double dpmm) const;
     void paintSheet(QPainter &painter, const QRectF &page, double dpmm,
                     QList<QPair<QString, QRectF>> *legend = nullptr, const QString &view = QStringLiteral("top")) const;
     // The legend's entries (type, mode and color of the fixtures shown), in the
@@ -1113,6 +1166,31 @@ public:
     // back to the type's own.
     Q_INVOKABLE void setLegendText(const QString &key, const QVariantMap &fields);
     Q_INVOKABLE void resetLegendText(const QString &key);
+    // A legend entry's symbol turned, degrees counter-clockwise, for its
+    // fixture type: by `degrees` more, or back upright (reset).
+    Q_INVOKABLE double legendRotation(const QString &key) const { return m_legendRotations.value(key.section(QLatin1Char('\n'), 0, 0)); }
+    Q_INVOKABLE void turnLegendSymbol(const QString &key, double degrees);
+    Q_INVOKABLE void resetLegendRotation(const QString &key);
+    // Notes written on a drawing page of the sheet (or a copy's), that page's
+    // alone: the text at `at`, an arrow to `tip` unless it is where the text
+    // is, both in the view's mm (plan x y, an elevation's across and up), so
+    // they stay with what they point at; `size` times the notes' usual text.
+    struct SheetNote { QString id, page; QPointF at, tip; QString text; double size = 1; };
+    const QList<SheetNote> &sheetNotes() const { return m_sheetNotes; }
+    // A new one (its id), one changed or taken out, as a step to undo each.
+    Q_INVOKABLE QString addSheetNote(const QString &page, double x, double y, double tipX, double tipY, const QString &text);
+    Q_INVOKABLE QVariantMap sheetNote(const QString &id) const;
+    Q_INVOKABLE void setSheetNoteText(const QString &id, const QString &text);
+    Q_INVOKABLE void scaleSheetNote(const QString &id, double factor);
+    Q_INVOKABLE void removeSheetNote(const QString &id);
+    // Moved by hand: its text ("text", the arrow staying on what it points
+    // at) or its arrow's tip ("tip"), to (x, y) view mm; between
+    // beginBlockMove and endBlockMove.
+    Q_INVOKABLE void moveSheetNote(const QString &id, const QString &part, double x, double y);
+    // Draws a page's notes with `t` (the page's sheetTransform); where each
+    // went: its id, its frame and its arrow's tip, device pixels.
+    struct NoteBox { QString id; QRectF frame; QPointF tip; bool arrow = false; };
+    QList<NoteBox> paintSheetNotes(QPainter &painter, const QTransform &t, const PlanStyle &style, const QString &page) const;
     // Where the plan goes on the sheet's `page` (inside its margins): the
     // drawing's frame, plan mm to device pixels, and the scale (1:scale).
     // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
@@ -1468,6 +1546,14 @@ private:
     QHash<QString, double> m_blockWidths; // only those not 1
     QHash<QString, double> m_blockHeights; // paper mm, only those set
     QHash<QString, QPointF> m_sheetOffsets;
+    // Each drawing page's own name, line weights and what it hides; only those set.
+    QHash<QString, PageLook> m_pageLooks;
+    mutable const PageLook *m_page = nullptr;
+    bool hiddenOnPage(const QString &uuid, const QString &layer) const {
+        return m_page && (m_page->items.contains(uuid) || m_page->layers.contains(layer));
+    }
+    // A copy's settings all gone with it.
+    void forgetPage(const QString &page);
     // Writes the title block from `at`, `width` wide and at most `room` high,
     // `k` times the usual size; draws it only when `draw`. Its height.
     double titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,
@@ -1477,6 +1563,8 @@ private:
     QStringList m_clicked;
     QStringList m_legendOrder; // legend keys as put in order by hand
     QHash<QString, QVariantMap> m_legendTexts; // by fixture type file: its legend's fields written by hand
+    QHash<QString, double> m_legendRotations; // by fixture type file: its symbol turned, degrees; only those turned
+    QList<SheetNote> m_sheetNotes;
     QList<SketchView> m_sketchViews{SketchView{}}; // one at least
     QList<Shot> m_shots;
     // The shots' pictures by id, PNG or JPEG, kept through undo and redo.

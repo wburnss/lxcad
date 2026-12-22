@@ -4,7 +4,7 @@
 #include <QQuickPaintedItem>
 #include <QVariantMap>
 
-class Plan;
+#include "plan.h"
 
 // The printed sheet, as it comes out: the plan with its title block, then the
 // fixture report's pages. Its labels can be picked up and moved on it.
@@ -20,6 +20,9 @@ class SheetView : public QQuickPaintedItem {
     // one of the first three, with the title block.
     Q_PROPERTY(QString kind READ kind NOTIFY pageChanged)
     Q_PROPERTY(bool drawing READ drawing NOTIFY pageChanged)
+    // The view a drawing page shows, a copy's too: "top", "front" or "side"
+    // (else its kind).
+    Q_PROPERTY(QString view READ view NOTIFY pageChanged)
     // On a report: which of its pages, and how many it has.
     Q_PROPERTY(int reportIndex READ reportIndex NOTIFY pageChanged)
     Q_PROPERTY(int reportCount READ reportCount NOTIFY pageChanged)
@@ -39,6 +42,7 @@ public:
     QStringList pages() const { return m_pages; }
     QString kind() const { return m_pages.value(m_page); }
     bool drawing() const;
+    QString view() const { return Plan::pageView(kind()); }
     // Which page of its kind this is, and how many that kind has (a report's pages).
     int reportIndex() const { return std::max(0, int(m_pages.mid(0, m_page).count(kind()))); }
     int reportCount() const { return int(m_pages.count(kind())); }
@@ -56,6 +60,11 @@ public:
     Q_INVOKABLE QVariantMap labelAt(double x, double y) const;
     // The legend entry in the title block there (its key), or nothing.
     Q_INVOKABLE QString legendAt(double x, double y) const;
+    // On a drawing page: the fixture, pipe or shape under (x, y) that it shows, or nothing.
+    Q_INVOKABLE QString itemAt(double x, double y) const;
+    // On a drawing page: its note at (x, y), {id, part} with part "text" or
+    // "tip" (its arrow's end), or empty.
+    Q_INVOKABLE QVariantMap noteAt(double x, double y) const;
     Q_INVOKABLE QPointF toPlan(double x, double y) const;
     // A point on the paper, mm, +y up: what a label on the sheet moves by.
     Q_INVOKABLE QPointF toPaper(double x, double y) const;

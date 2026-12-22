@@ -1317,6 +1317,8 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
     // A structure carries its name once, on its head; its other pieces a
     // trim of their own only where it differs.
     const QHash<QString, int> heads = plan.structureHeads();
+    PlanStyle structure = style;
+    structure.lineWidth *= style.structureLine;
     for (const Pipe &p : plan.pipes()) {
         if (!plan.isVisible(p))
             continue;
@@ -1325,10 +1327,12 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor color(plan.colorOf(p));
         const QColor ink = selected ? style.accent : color.isValid() ? color : style.ink;
         const TrussModel *truss = TrussModel::find(p.truss);
+        // Its outline as heavy as the page draws the structure.
+        const double lw = structure.lineWidth;
         if (const StandBase *base = p.isStand() ? StandBase::find(p.base) : nullptr) {
             // A stand's round base, under its tube.
             const double r = base->diameter / 2 / 1000 * pxPerMeter;
-            painter.setPen(QPen(ink, style.lineWidth * 0.9));
+            painter.setPen(QPen(ink, lw * 0.9));
             painter.setBrush(style.background);
             painter.drawEllipse(a, r, r);
             painter.setBrush(Qt::NoBrush);
@@ -1339,10 +1343,10 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             QList<Plan::TubeLine> tubes;
             Plan::pipeOutline(p, QStringLiteral("top"), nullptr, nullptr, &tubes);
             std::stable_sort(tubes.begin(), tubes.end(), [](const auto &x, const auto &y) { return x.height < y.height; });
-            const double outline = style.lineWidth * 0.9;
+            const double outline = lw * 0.9;
             for (const Plan::TubeLine &tube : std::as_const(tubes)) {
                 const QLineF l = t.map(tube.line);
-                const double w = std::max(style.lineWidth, tube.diameter / 1000.0 * pxPerMeter);
+                const double w = std::max(lw, tube.diameter / 1000.0 * pxPerMeter);
                 // One seen end on (a pin across, from the side) is a ring.
                 const Qt::PenCapStyle cap = l.length() < 0.5 ? Qt::RoundCap : Qt::FlatCap;
                 painter.setPen(QPen(ink, w + 2 * outline, Qt::SolidLine, cap));
@@ -1355,23 +1359,23 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
             QList<QLineF> lines;
             QColor body = ink;
             body.setAlphaF(0.14);
-            painter.setPen(QPen(ink, style.lineWidth * 0.9));
+            painter.setPen(QPen(ink, lw * 0.9));
             painter.setBrush(style.background); // a tube, hollow as the rest
             for (const QPolygonF &poly : Plan::pipeOutline(p, QStringLiteral("top"), &lines))
                 painter.drawPolygon(t.map(poly));
-            painter.setPen(QPen(ink, style.lineWidth * 0.7));
+            painter.setPen(QPen(ink, lw * 0.7));
             for (const QLineF &l : lines)
                 painter.drawLine(t.map(l));
             painter.setBrush(Qt::NoBrush);
         } else if (truss && truss->shape != TrussModel::Tube) {
-            PlanRenderer::paintTruss(painter, t, p, *truss, ink, style, pxPerMeter);
+            PlanRenderer::paintTruss(painter, t, p, *truss, ink, structure, pxPerMeter);
         } else {
-            QPen pen(ink, std::max(style.lineWidth * 3, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter));
+            QPen pen(ink, std::max(lw * 3, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter));
             pen.setCapStyle(p.isCorner() ? Qt::RoundCap : Qt::FlatCap);
             {
                 // A tube, the background's color in an outline.
-                const double w = std::max(style.lineWidth * 2, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter);
-                pen.setWidthF(w + 2 * style.lineWidth * 0.9);
+                const double w = std::max(lw * 2, (truss ? truss->chord : 50) / 1000.0 * pxPerMeter);
+                pen.setWidthF(w + 2 * lw * 0.9);
                 painter.setPen(pen);
                 for (const QPointF &end : p.legEnds())
                     painter.drawLine(a, t.map(end));
@@ -1484,7 +1488,7 @@ void paint(QPainter &painter, const Plan &plan, const QTransform &t, const QRect
         const QColor fill = selected ? style.accent : solid ? color : color.isValid() ? tint(color) : style.symbolFill;
         // Flat on the plan, however it is tipped: the front and side views show that.
         paintSymbol(painter, type, t.map(f.pos), pxPerMeter, f.rotation, fill, ink,
-                    style.lineWidth * (selected || color.isValid() ? 2 : 1));
+                    style.lineWidth * style.fixtureLine * (selected || color.isValid() ? 2 : 1));
     }
 
     const QFontMetricsF metrics(bold);
@@ -1656,14 +1660,14 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
                 QPainterPath all;
                 all.setFillRule(Qt::WindingFill);
                 painter.setBrush(fill);
-                painter.setPen(QPen(inner, lw * 0.6));
+                painter.setPen(QPen(inner, lw * style.fixtureLine * 0.6));
                 for (const QPolygonF &poly : item.shapes) {
                     const QPolygonF on = t.map(poly);
                     painter.drawPolygon(on);
                     all.addPolygon(on);
                     all.closeSubpath();
                 }
-                QPen bold(ink, lw * (item.selected ? 2.2 : 1.6));
+                QPen bold(ink, lw * style.fixtureLine * (item.selected ? 2.2 : 1.6));
                 bold.setJoinStyle(Qt::RoundJoin);
                 painter.setPen(bold);
                 painter.setBrush(Qt::NoBrush);
@@ -1725,7 +1729,7 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         }
         if (!item.tubes.isEmpty()) {
             // A truss: every tube white in a black outline, as the top view draws it.
-            const double outline = style.lineWidth * (item.selected ? 1.6 : 0.9);
+            const double outline = style.lineWidth * style.structureLine * (item.selected ? 1.6 : 0.9);
             for (const ElevationItem::Tube &tube : item.tubes) {
                 const QLineF l = t.map(tube.line);
                 const double w = std::max(style.lineWidth, tube.diameter / 1000.0 * pxPerMeter);
@@ -1745,7 +1749,8 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
         }
         QColor fill = item.kind == QLatin1String("pipe") ? style.background : style.muted;
         fill.setAlphaF(item.kind == QLatin1String("drape") ? 0.3 : item.kind == QLatin1String("box") ? 0.25 : 1);
-        painter.setPen(QPen(ink, lw * (item.selected ? 2 : 1.2)));
+        const double weight = item.kind == QLatin1String("pipe") ? style.structureLine : 1;
+        painter.setPen(QPen(ink, lw * weight * (item.selected ? 2 : 1.2)));
         painter.setBrush(fill);
         for (const QPolygonF &poly : item.shapes)
             painter.drawPolygon(t.map(poly));
@@ -1758,7 +1763,7 @@ void paintElevation(QPainter &painter, const Plan &plan, const QTransform &t, co
             for (double x = b.left() + 6; x < b.right() - 3; x += std::max(8.0, pxPerMeter * 0.4))
                 painter.drawLine(QPointF(x, b.top() + 2), QPointF(x, b.bottom() - 2));
         }
-        painter.setPen(QPen(ink, lw * 0.7));
+        painter.setPen(QPen(ink, lw * weight * 0.7));
         for (const QLineF &l : item.lines)
             painter.drawLine(t.map(l));
         if (const QString text = labelWithHeights(item, style); !text.isEmpty()) {

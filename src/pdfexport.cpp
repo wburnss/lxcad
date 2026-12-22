@@ -46,15 +46,16 @@ double roundScale(double s) {
 } // namespace
 
 QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, QRectF *drawingOut, const QString &view) const {
+    const PageScope scope(this, view);
     // Beside the title block, or the whole sheet when the block is on it.
     const bool onPlan = m_blockPlaces.contains(view);
     const double sidebar = onPlan ? 0 : sidebarMm(m_paper) * blockSize(view) * blockWidth(view) * dpmm + 6 * dpmm;
     const QRectF drawing(page.left(), page.top(), page.width() - sidebar, page.height());
     // The largest standard scale the whole plan fits at, or the part of it
     // chosen; an elevation all of it, from the floor up.
-    const bool top = view == QLatin1String("top");
+    const bool top = pageView(view) == QLatin1String("top");
     const QRectF extent = m_sheetAreas.contains(view) ? m_sheetAreas.value(view)
-                        : !top ? extentInView(view).adjusted(-1000, -800, 1000, 1200)
+                        : !top ? extentInView(pageView(view)).adjusted(-1000, -800, 1000, 1200)
                                : this->extent().adjusted(-1000, -1500, 1000, 1500);
     const bool free = m_freeScales.contains(view);
     double scale = 500;
@@ -85,6 +86,7 @@ QTransform Plan::sheetTransform(const QRectF &page, double dpmm, int *scaleOut, 
 }
 
 QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut, const QString &view) const {
+    const PageScope scope(this, view);
     int scale = 100;
     QRectF drawing;
     sheetTransform(page, dpmm, &scale, &drawing, view);
@@ -113,6 +115,7 @@ QRectF Plan::sheetBlock(const QRectF &page, double dpmm, double *roomOut, const 
 }
 
 QRectF Plan::sheetBlockFrame(const QRectF &page, double dpmm, const QString &view) const {
+    const PageScope scope(this, view);
     double room = 0;
     QRectF block = sheetBlock(page, dpmm, &room, view);
     if (m_blockPlaces.contains(view) || blockHeight(view) > 0)
@@ -130,29 +133,31 @@ QRectF Plan::sheetBlockFrame(const QRectF &page, double dpmm, const QString &vie
 void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<QPair<QString, QRectF>> *legendBoxes,
                       const QString &view) const {
     painter.save();
+    // What this page hides is left out of all of it, the legend too.
+    const PageScope scope(this, view);
     int scale = 100;
     QRectF drawing;
     const QTransform t = sheetTransform(page, dpmm, &scale, &drawing, view);
 
     painter.setPen(QPen(Qt::black, 0.3 * dpmm));
-    PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4"));
-    style.showIds = sheetLabelShown(view, QStringLiteral("id"));
-    style.showPatch = sheetLabelShown(view, QStringLiteral("patch"));
-    style.showDirections = sheetLabelShown(view, QStringLiteral("directions"));
-    style.showHeights = sheetLabelShown(view, QStringLiteral("heights"));
-    // Hidden by choice: kept as such, so plans from before show them.
-    style.showHoistLabels = !sheetLabelShown(view, QStringLiteral("hoistsHidden"));
+    PlanStyle style = sheetStyle(view, dpmm);
     // Only finding where the legend is: the drawing under the plan is not wanted.
     style.showUnderlay = legendBoxes == nullptr;
-    if (view == QLatin1String("top"))
+    const QString base = pageView(view);
+    if (base == QLatin1String("top"))
         PlanRenderer::paint(painter, *this, t, drawing, style);
     else {
         painter.save();
         painter.setClipRect(drawing);
         // The rig as the 3D page draws it, from its models, square on.
-        PlanRenderer::paintElevation(painter, *this, t, drawing, style, view, [&] { paintSketch3d(painter, drawing, dpmm, view, t); });
+        PlanRenderer::paintElevation(painter, *this, t, drawing, style, base, [&] { paintSketch3d(painter, drawing, dpmm, base, t); });
         painter.restore();
     }
+    // The page's own notes, over the drawing, inside its frame.
+    painter.save();
+    painter.setClipRect(drawing);
+    paintSheetNotes(painter, t, style, view);
+    painter.restore();
     painter.setPen(QPen(Qt::black, 0.35 * dpmm));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(drawing);
@@ -176,6 +181,37 @@ void Plan::paintSheet(QPainter &painter, const QRectF &page, double dpmm, QList<
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(QRectF(block.left(), block.top(), block.width(), blockHeight(view) > 0 ? block.height() : std::min(block.height(), h)));
     painter.restore();
+}
+
+QList<Plan::NoteBox> Plan::paintSheetNotes(QPainter &painter, const QTransform &t, const PlanStyle &style, const QString &page) const {
+    QList<NoteBox> boxes;
+    for (const SheetNote &n : m_sheetNotes) {
+        if (n.page != page)
+            continue;
+        Tape note;
+        note.kind = QStringLiteral("note");
+        note.a = n.at;
+        note.b = n.tip;
+        note.text = n.text;
+        note.textSize = n.size;
+        const QRectF frame = PlanRenderer::paintNote(painter, t, note, style.ink, style);
+        const QPointF tip = t.map(n.tip);
+        boxes.append({n.id, frame, tip, QLineF(t.map(n.at), tip).length() > 2 && !frame.contains(tip)});
+    }
+    return boxes;
+}
+
+PlanStyle Plan::sheetStyle(const QString &page, double dpmm) const {
+    PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_paper == QLatin1String("A4"));
+    style.showIds = sheetLabelShown(page, QStringLiteral("id"));
+    style.showPatch = sheetLabelShown(page, QStringLiteral("patch"));
+    style.showDirections = sheetLabelShown(page, QStringLiteral("directions"));
+    style.showHeights = sheetLabelShown(page, QStringLiteral("heights"));
+    // Hidden by choice: kept as such, so plans from before show them.
+    style.showHoistLabels = !sheetLabelShown(page, QStringLiteral("hoistsHidden"));
+    style.fixtureLine = pageLine(page, QStringLiteral("fixtures"));
+    style.structureLine = pageLine(page, QStringLiteral("structure"));
+    return style;
 }
 
 double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, double room, double dpmm, double k, int scale,
@@ -205,9 +241,12 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
           Qt::darkGray);
     if (m_isLaidFlat)
         write(tr("Tilted structures laid flat, as put together on the ground"), 3.2, true);
-    if (view != QLatin1String("top"))
-        write(view == QLatin1String("front") ? tr("Front view, from the audience") : tr("Side view, from stage left"), 3.2,
+    if (pageView(view) != QLatin1String("top"))
+        write(pageView(view) == QLatin1String("front") ? tr("Front view, from the audience") : tr("Side view, from stage left"), 3.2,
               true);
+    // The page's own name, under what it shows.
+    if (const QString name = pageName(view); !name.isEmpty())
+        write(name, 4.2, true);
     // Whom to call, when asked for: under a rule, each with their role,
     // name, company, phone and mail.
     QList<Contact> shown;
@@ -321,9 +360,12 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
             const Entry &e = *l.e;
             const double cx = x + c * (cw + gap), tx = cx + 17 * mm, tw = cw - 17 * mm;
             if (draw) {
-                const double symbolPxPerMeter = e.type ? std::min(11 * mm / std::max(0.05, std::max(e.type->bounds().width(), e.type->bounds().height())), 1000.0 / 20 * mm)
+                // Turned as asked for its type, still fitting its 11 mm square.
+                const double turned = m_legendRotations.value(l.key.section(QLatin1Char('\n'), 0, 0));
+                const QRectF seen = e.type ? QTransform().rotate(-turned).mapRect(e.type->bounds()) : QRectF();
+                const double symbolPxPerMeter = e.type ? std::min(11 * mm / std::max(0.05, std::max(seen.width(), seen.height())), 1000.0 / 20 * mm)
                                                        : 30 * mm;
-                PlanRenderer::paintSymbol(painter, e.type, QPointF(cx + 7 * mm, y + 7 * mm), symbolPxPerMeter, 0,
+                PlanRenderer::paintSymbol(painter, e.type, QPointF(cx + 7 * mm, y + 7 * mm), symbolPxPerMeter, turned,
                                           e.color.isValid() ? e.color : QColor(245, 245, 245), QColor(Qt::black),
                                           (m_paper == QLatin1String("A4") ? 0.12 : 0.18) * dpmm);
                 painter.setFont(name);

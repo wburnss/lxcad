@@ -84,8 +84,7 @@ void SheetView::countPages() {
 }
 
 bool SheetView::drawing() const {
-    const QString k = kind();
-    return k == QLatin1String("top") || k == QLatin1String("front") || k == QLatin1String("side");
+    return Plan::isDrawingPage(kind());
 }
 
 void SheetView::show(const QString &kind, int index) {
@@ -156,20 +155,16 @@ QVariantMap SheetView::labelAt(double x, double y) const {
     const QRectF page = content(&dpmm);
     if (!drawing() || page.isEmpty())
         return {};
-    const QString view = kind();
+    const QString key = kind(), view = Plan::pageView(key);
+    // What the page hides has no labels on it.
+    const Plan::PageScope scope(m_plan, key);
     QRectF drawing;
-    const QTransform t = m_plan->sheetTransform(page, dpmm, nullptr, &drawing, view);
+    const QTransform t = m_plan->sheetTransform(page, dpmm, nullptr, &drawing, key);
     // Drawn again where nothing shows, to see where the labels went.
     QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&scratch);
     QList<PlanRenderer::LabelBox> labels;
-    PlanStyle style = PlanRenderer::sheetStyle(dpmm, m_plan->paper() == QLatin1String("A4"));
-    style.showIds = m_plan->sheetLabelShown(view, QStringLiteral("id"));
-    style.showPatch = m_plan->sheetLabelShown(view, QStringLiteral("patch"));
-    style.showDirections = m_plan->sheetLabelShown(view, QStringLiteral("directions"));
-    style.showHeights = m_plan->sheetLabelShown(view, QStringLiteral("heights"));
-    // Hidden by choice: kept as such, so plans from before show them.
-    style.showHoistLabels = !m_plan->sheetLabelShown(view, QStringLiteral("hoistsHidden"));
+    PlanStyle style = m_plan->sheetStyle(key, dpmm);
     style.showUnderlay = false; // it has no labels, and takes long to draw
     if (view == QLatin1String("top"))
         PlanRenderer::paint(painter, *m_plan, t, drawing, style, &labels);
@@ -179,6 +174,43 @@ QVariantMap SheetView::labelAt(double x, double y) const {
         if (labels[i].rect.adjusted(-2, -2, 2, 2).contains(QPointF(x, y)))
             return {{QStringLiteral("uuid"), labels[i].uuid}, {QStringLiteral("part"), labels[i].part}};
     return {};
+}
+
+QVariantMap SheetView::noteAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!drawing() || page.isEmpty() || !m_plan)
+        return {};
+    const QString key = kind();
+    const QTransform t = m_plan->sheetTransform(page, dpmm, nullptr, nullptr, key);
+    QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&scratch);
+    const QList<Plan::NoteBox> boxes = m_plan->paintSheetNotes(painter, t, m_plan->sheetStyle(key, dpmm), key);
+    // The last drawn lies on top; a tip before a frame, being smaller.
+    for (int i = int(boxes.size()) - 1; i >= 0; --i)
+        if (boxes[i].arrow && QLineF(boxes[i].tip, QPointF(x, y)).length() <= std::max(6.0, dpmm * 1.5))
+            return {{QStringLiteral("id"), boxes[i].id}, {QStringLiteral("part"), QStringLiteral("tip")}};
+    for (int i = int(boxes.size()) - 1; i >= 0; --i)
+        if (boxes[i].frame.adjusted(-2, -2, 2, 2).contains(QPointF(x, y)))
+            return {{QStringLiteral("id"), boxes[i].id}, {QStringLiteral("part"), QStringLiteral("text")}};
+    return {};
+}
+
+QString SheetView::itemAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (!drawing() || page.isEmpty() || !m_plan)
+        return {};
+    const QString key = kind(), view = Plan::pageView(key);
+    // Only what the page shows can be picked on it.
+    const Plan::PageScope scope(m_plan, key);
+    const QTransform back = m_plan->sheetTransform(page, dpmm, nullptr, nullptr, key).inverted();
+    const QPointF p = back.map(QPointF(x, y)), q = back.map(QPointF(x + 8, y));
+    const double tolerance = QLineF(p, q).length();
+    if (view == QLatin1String("top"))
+        return m_plan->itemAt(p.x(), p.y(), tolerance);
+    // An elevation's transform maps (across, up): up is its y.
+    return m_plan->itemInView(view, p.x(), p.y(), tolerance);
 }
 
 QString SheetView::legendAt(double x, double y) const {
