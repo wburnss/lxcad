@@ -23,6 +23,10 @@ Item {
     // How detailed the sketch is, 0.5 (outlines only) to 4 (every crease);
     // colors and lines stay the same. A page for the PDF takes it as shown.
     property real sketchStrength: 2
+    // The sketch in greys only: faces by their lightness, lines in ink.
+    property bool sketchMono: false
+    // The sketch drawn by hand: its lines a little curved, off and doubled.
+    property bool sketchHand: false
     // Text over the view: the theme's, or ink on the sketch's paper.
     readonly property color ink: sketch ? "#23262d" : theme.foreground
     // What only the screen shows (the selection, conflicts, the front's mark),
@@ -206,6 +210,10 @@ Item {
             readonly property real lineWidth: (1.6 - 1.1 * (Math.max(0.5, Math.min(4, stage.sketchStrength)) - 0.5) / 3.5)
                                               * Math.max(1, Screen.devicePixelRatio)
             readonly property real inkAmount: 1
+            readonly property real mono: stage.sketchMono ? 1 : 0
+            // By hand: how far its lines stray (px) and over how long they curve.
+            readonly property real hand: stage.sketchHand ? 3 * Math.max(1, Screen.devicePixelRatio) : 0
+            readonly property real handWave: 220 * Math.max(1, Screen.devicePixelRatio)
             // The detail: how small a change of shade or slope is inked, from
             // outlines only (3) to the finest creases (0.3), evenly along the slider.
             readonly property real crease: 3 * Math.pow(0.3 / 3, (Math.max(0.5, Math.min(4, stage.sketchStrength)) - 0.5) / 3.5)
@@ -370,8 +378,10 @@ Item {
                 readonly property bool sketched: stage.sketch || (shooter.active && shooter.style === "sketch")
                 Repeater3D {
                     // A prop's parts: clothes or wood, skin, black, an instrument, metal (light greys in a sketch).
+                    // An imported one's looks keep their colour there, a picture its average.
                     model: detailed.prop ? detailed.modelData.parts.map(p => detailed.sketched
-                                               ? { part: p.part, color: p.part === "dark" ? "#7d8087" : "#b4b7bd", roughness: 0.9, metalness: 0 } : p)
+                                               ? { part: p.part, color: p.average !== undefined ? p.average : p.part === "dark" ? "#7d8087" : "#b4b7bd",
+                                                   roughness: 0.9, metalness: 0 } : p)
                          : detailed.steel ? [
                         { part: "body", color: "#8d9399", roughness: 0.4, metalness: 0.75 },
                         { part: "grille", color: "#6f757c", roughness: 0.6, metalness: 0.6 },
@@ -1029,6 +1039,9 @@ Item {
                 readonly property real wash: sketchEffect.wash
                 readonly property real crease: sketchEffect.crease
                 readonly property real inkAmount: sketchEffect.inkAmount
+                readonly property real mono: sketchEffect.mono
+                readonly property real hand: sketchEffect.hand * stage.shotSize.height / Math.max(1, view.height)
+                readonly property real handWave: sketchEffect.handWave * stage.shotSize.height / Math.max(1, view.height)
                 readonly property real lineWidth: sketchEffect.lineWidth * stage.shotSize.height / Math.max(1, view.height)
                 passes: Pass {
                     shaders: Shader {

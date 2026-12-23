@@ -16,36 +16,71 @@ ApplicationWindow {
 
     // The sketch's detail, seen as it will go in the PDF: from outlines only
     // (Simple) to every crease (Detailed). Shared by the 3D views.
-    component SketchDetail: RowLayout {
+    component SketchDetail: ColumnLayout {
+        id: sketchDetail
         property color textColor: win.overMuted
         property real sliderWidth: 140
         // The room the two words take beside the slider.
-        readonly property real labelsWidth: simpleWord.implicitWidth + detailedWord.implicitWidth + 2 * spacing
-        spacing: 4
-        Label {
-            id: simpleWord
-            text: qsTr("Simple")
-            font.pixelSize: 12
-            color: parent.textColor
+        readonly property real labelsWidth: simpleWord.implicitWidth + detailedWord.implicitWidth + 2 * detailRow.spacing
+        spacing: 0
+        RowLayout {
+            id: detailRow
+            spacing: 4
+            Label {
+                id: simpleWord
+                text: qsTr("Simple")
+                font.pixelSize: 12
+                color: sketchDetail.textColor
+            }
+            Slider {
+                Layout.preferredWidth: sketchDetail.sliderWidth
+                from: 0.5
+                to: 4
+                stepSize: 0.1
+                snapMode: Slider.SnapAlways
+                value: win.sketchStrength
+                focusPolicy: Qt.NoFocus
+                onMoved: win.sketchStrength = Math.round(value * 10) / 10
+                ToolTip.visible: hovered || pressed
+                ToolTip.text: qsTr("Detail %1").arg(win.sketchStrength.toLocaleString(Qt.locale(), "f", 1))
+                ToolTip.delay: 300
+            }
+            Label {
+                id: detailedWord
+                text: qsTr("Detailed")
+                font.pixelSize: 12
+                color: sketchDetail.textColor
+            }
         }
-        Slider {
-            Layout.preferredWidth: parent.sliderWidth
-            from: 0.5
-            to: 4
-            stepSize: 0.1
-            snapMode: Slider.SnapAlways
-            value: win.sketchStrength
-            focusPolicy: Qt.NoFocus
-            onMoved: win.sketchStrength = Math.round(value * 10) / 10
-            ToolTip.visible: hovered || pressed
-            ToolTip.text: qsTr("Detail %1").arg(win.sketchStrength.toLocaleString(Qt.locale(), "f", 1))
-            ToolTip.delay: 300
-        }
-        Label {
-            id: detailedWord
-            text: qsTr("Detailed")
-            font.pixelSize: 12
-            color: parent.textColor
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            spacing: 4
+            // By hand: lines a little curved, as drawn with a pen.
+            CheckBox {
+                objectName: "sketchHand"
+                text: qsTr("Hand-drawn")
+                checked: win.sketchHand
+                focusPolicy: Qt.NoFocus
+                font.pixelSize: 12
+                topPadding: 0
+                bottomPadding: 0
+                implicitHeight: 28
+                Material.foreground: sketchDetail.textColor
+                onToggled: win.sketchHand = checked
+            }
+            // Black and white: the faces in greys, for a page printed without colour.
+            CheckBox {
+                objectName: "sketchMono"
+                text: qsTr("Black and white")
+                checked: win.sketchMono
+                focusPolicy: Qt.NoFocus
+                font.pixelSize: 12
+                topPadding: 0
+                bottomPadding: 0
+                implicitHeight: 28
+                Material.foreground: sketchDetail.textColor
+                onToggled: win.sketchMono = checked
+            }
         }
     }
 
@@ -122,6 +157,10 @@ ApplicationWindow {
     function chordKey(modifiers) { return (modifiers & (Qt.AltModifier | Qt.GroupSwitchModifier)) !== 0 }
     // The sketch's detail, 0.5 outlines only to 4 every crease.
     property real sketchStrength: 2
+    // The sketch in greys only (SketchDetail), for the screen and its pictures in the PDF.
+    property bool sketchMono: false
+    // The sketch drawn by hand (SketchDetail).
+    property bool sketchHand: false
     // Text over the 3D view: ink on the sketch's paper, else the theme's.
     readonly property color overInk: sketch3d ? "#23262d" : theme.foreground
     readonly property color overMuted: sketch3d ? "#6b6a66" : muted
@@ -2342,6 +2381,8 @@ ApplicationWindow {
                                     // Among the paper views, the 3D one on paper too.
                                     item.sketch = Qt.binding(() => win.sketch3d || win.paperView)
                                     item.sketchStrength = Qt.binding(() => win.sketchStrength)
+                                    item.sketchMono = Qt.binding(() => win.sketchMono)
+                                    item.sketchHand = Qt.binding(() => win.sketchHand)
                                 }
                             }
                             HoverHandler { onHoveredChanged: if (hovered) win.activeView = "3d" }
@@ -2494,6 +2535,8 @@ ApplicationWindow {
                                 item.showBeams = Qt.binding(() => win.showBeams)
                                 item.sketch = Qt.binding(() => win.sketch3d)
                                 item.sketchStrength = Qt.binding(() => win.sketchStrength)
+                                    item.sketchMono = Qt.binding(() => win.sketchMono)
+                                    item.sketchHand = Qt.binding(() => win.sketchHand)
                                 item.rightReserve = Qt.binding(() => beamsRow.width + 10)
                                 item.aiming = Qt.binding(() => simPanel.aiming && backend.simulator.active)
                             }
@@ -3974,6 +4017,19 @@ ApplicationWindow {
                                     ToolTip.delay: 600
                                     onClicked: { plan.sketchDetail = modelData.detail; checked = Qt.binding(() => on) }
                                 }
+                            }
+                            // The 3D pages in greys, for a print without colour.
+                            CheckBox {
+                                objectName: "sketchPageMono"
+                                visible: sheetView.kind === "3d"
+                                text: qsTr("Black and white")
+                                checked: plan.revision >= 0 && plan.sketchMono
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topPadding: 0
+                                bottomPadding: 0
+                                onToggled: { plan.sketchMono = checked; checked = Qt.binding(() => plan.revision >= 0 && plan.sketchMono) }
                             }
                             Button {
                                 objectName: "sketchHouse"

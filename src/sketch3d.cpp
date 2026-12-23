@@ -13,6 +13,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QUrl>
+#include <QtMath>
 
 #include <algorithm>
 #include <array>
@@ -268,6 +269,9 @@ void Plan::paintSketch3d(QPainter &painter, const QRectF &area, double dpmm, con
     QByteArray key = sketchGeometryKey() + QJsonDocument(cameras).toJson(QJsonDocument::Compact);
     if (const PageLook *look = ortho ? pageLook() : nullptr)
         key += QStringLiteral("|lines %1 %2").arg(look->fixtureLine).arg(look->structureLine).toUtf8();
+    if (!ortho && m_sketchMono)
+        key += "|mono";
+
     key += QStringLiteral("|%1|%2x%3|%4|%5|%6|%7 %8 %9 %10 %11 %12")
                .arg(view)
                .arg(size.width())
@@ -944,6 +948,12 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         const double pen = prim.tube ? std::max(0.15 * dpmm, prim.width * k) / 2 + own : own + 0.2 * dpmm;
         reach[size_t(i)] = shape.boundingRect().adjusted(-pen, -pen, pen, pen);
     });
+    // A 3D page in black and white: each face its lightness.
+    if (!ortho && m_sketchMono)
+        for (Prim &prim : shown) {
+            const int grey = qGray(prim.fill.rgb());
+            prim.fill = QColor(grey, grey, grey, prim.fill.alpha());
+        }
     // Far to near, each piece over what is behind it.
     const bool pixels = target && !target->isNull();
     auto paintAll = [&](QPainter &painter, double fromY = -1e18, double toY = 1e18) {
@@ -962,11 +972,13 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         if (prim.fold) {
             // Lighter and finer than an outline: a fold, not an edge.
             painter.setPen(QPen(QColor(0x5a, 0x5c, 0x62), outline * 0.5, Qt::SolidLine, Qt::RoundCap));
+            painter.setBrush(Qt::NoBrush);
             painter.drawLine(shape[0], shape[1]);
             continue;
         }
         if (prim.edge || prim.border) {
             painter.setPen(QPen(line, outline, Qt::SolidLine, Qt::RoundCap));
+            painter.setBrush(Qt::NoBrush);
             painter.drawLine(shape[0], shape[1]);
             continue;
         }
@@ -990,6 +1002,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         if (prim.tube) {
             // A tube: its outline, then its color inside.
             const double w = std::max(0.15 * dpmm, prim.width * k);
+            painter.setBrush(Qt::NoBrush);
             painter.setPen(QPen(line, w + 2 * outline * (inked ? 0.7 : 1), Qt::SolidLine, Qt::FlatCap));
             painter.drawLine(shape[0], shape[1]);
             painter.setPen(QPen(prim.fill, w, Qt::SolidLine, Qt::FlatCap));

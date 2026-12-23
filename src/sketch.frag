@@ -15,12 +15,10 @@ float sketchShade(vec2 uv)
     return dot(texture(INPUT, uv).rgb, vec3(0.299, 0.587, 0.114));
 }
 
-void MAIN()
+// The ink at uv: where the depth jumps or folds (outlines), or the shade
+// changes (creases), each line `px` wide.
+float sketchEdge(vec2 uv, vec2 px)
 {
-    vec2 px = lineWidth / INPUT_SIZE;
-    vec2 uv = INPUT_UV;
-    vec4 color = texture(INPUT, uv);
-
     // Outlines: a neighbour clearly nearer or farther than this pixel.
     float d = sketchDistance(uv);
     float dl = sketchDistance(uv - vec2(px.x, 0.0));
@@ -50,8 +48,71 @@ void MAIN()
     float gx = sketchShade(uv + vec2(px.x, 0.0)) - s;
     float gy = sketchShade(uv + vec2(0.0, px.y)) - s;
     float shadeEdge = smoothstep(0.05 * crease, 0.12 * crease, length(vec2(gx, gy)));
+    return max(depthEdge, shadeEdge);
+}
 
-    float edge = max(depthEdge, shadeEdge);
+// Smooth noise, 0 to 1, a value every unit of p.
+float sketchHash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float sketchNoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(sketchHash(i), sketchHash(i + vec2(1.0, 0.0)), f.x),
+               mix(sketchHash(i + vec2(0.0, 1.0)), sketchHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// How far a hand-drawn line strays at uv (in uv), `seed` another stroke.
+vec2 sketchStray(vec2 uv, float seed)
+{
+    vec2 p = uv * INPUT_SIZE / max(handWave, 1.0) + vec2(seed * 7.13, seed * 3.71);
+    vec2 n = vec2(sketchNoise(p), sketchNoise(p + vec2(19.7, 41.3))) - 0.5;
+    return n * 2.0 * hand / INPUT_SIZE;
+}
+
+void MAIN()
+{
+    vec2 px = lineWidth / INPUT_SIZE;
+    vec2 uv = INPUT_UV;
+    vec4 color = texture(INPUT, uv);
+    float s = sketchShade(uv);
+
+    float edge = sketchEdge(uv, px);
+    // By hand: the lines in long, gentle waves off where they are, left
+    // unfinished here and there, the pen pressed unevenly along them.
+    if (hand > 0.0) {
+        vec2 at = uv * INPUT_SIZE / handWave;
+        // The pen pressed harder or lighter: the line wider or finer.
+        float width = mix(0.5, 1.7, sketchNoise(at * 1.3 + vec2(13.0, 77.0)));
+        edge = sketchEdge(uv + sketchStray(uv, 0.0), px * width);
+        float lifted = smoothstep(0.12, 0.22, sketchNoise(at * 4.0 + vec2(5.0, 9.0)));
+        float pressure = mix(0.65, 1.0, sketchNoise(at * 0.8 + vec2(31.0, 2.0)));
+        edge *= lifted * pressure;
+        // Where the straight line would be, the rendered edge's pixels are
+        // blended with what is behind (a light fringe the line no longer
+        // covers): this face's own colour instead, from a neighbour as near.
+        if (sketchEdge(uv, px) > 0.05) {
+            float d = sketchDistance(uv);
+            vec4 best = color;
+            float bestShade = s;
+            for (int k = 0; k < 8; ++k) {
+                vec2 o = vec2(k < 4 ? (k == 0 ? -1.0 : k == 1 ? 1.0 : 0.0) : (k < 6 ? -1.0 : 1.0),
+                              k < 4 ? (k == 2 ? -1.0 : k == 3 ? 1.0 : 0.0) : (k == 4 || k == 6 ? -1.0 : 1.0)) * 2.0 / INPUT_SIZE;
+                if (abs(sketchDistance(uv + o) - d) < 0.01 * d) {
+                    vec4 c = texture(INPUT, uv + o);
+                    float cs = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+                    if (cs < bestShade) {
+                        best = c;
+                        bestShade = cs;
+                    }
+                }
+            }
+            color = best;
+            s = bestShade;
+        }
+    }
 
     // Faces: their own hue, a little richer than lit (a slope's depth is
     // noisy at a graze, so its folds stop at 0.6, while shade goes finer),
@@ -66,5 +127,7 @@ void MAIN()
     // told by their lines, not the 20 % of paper that makes it mid grey.
     keep = max(keep, mix(0.9, wash, smoothstep(0.02, 0.08, s)));
     vec3 washed = mix(paper.rgb, rich, keep) * mix(0.62, 1.0, s);
+    // Black and white: each face its lightness.
+    washed = mix(washed, vec3(dot(washed, vec3(0.299, 0.587, 0.114))), mono);
     FRAGCOLOR = vec4(mix(washed, ink.rgb, edge * inkAmount), 1.0);
 }

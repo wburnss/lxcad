@@ -1205,5 +1205,7 @@
   "This Collada file can't be read": "Ce fichier Collada est illisible",
   "This SVG can't be drawn": "Ce SVG ne peut pas être dessiné",
   "This is not a picture LXCAD can read": "Ce n’est pas une image que LXCAD sait lire",
-  "This picture is too big": "Cette image est trop lourde"
+  "This picture is too big": "Cette image est trop lourde",
+  "Black and white": "Noir et blanc",
+  "Hand-drawn": "Fait main"
 }

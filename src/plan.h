@@ -385,6 +385,8 @@ class Plan : public QObject {
     // models on a grid of 15, 25 or 40 mm, truss with fewer tubes (rough: a
     // block), drapes with fewer folds (rough: flat).
     Q_PROPERTY(int sketchDetail READ sketchDetail WRITE setSketchDetail NOTIFY changed)
+    // The 3D pages in greys only: each face its lightness, for a page printed without colour.
+    Q_PROPERTY(bool sketchMono READ sketchMono WRITE setSketchMono NOTIFY changed)
     // Snapshots stored from the simulator's programmer:
     // [{ name, values: { fixture uuid: { attribute: value } } }].
     Q_PROPERTY(QVariantList snapshots READ snapshots NOTIFY changed)
@@ -438,6 +440,7 @@ public:
     // The sheet the plan prints on, in landscape: "A3" or "A4".
     QString paper() const { return m_paper; }
     int sketchDetail() const { return m_sketchDetail; }
+    bool sketchMono() const { return m_sketchMono; }
     QVariantList snapshots() const { return m_snapshots.toVariantList(); }
     // Replaces them, as one step to undo.
     void setSnapshots(const QJsonArray &snapshots);
@@ -477,6 +480,7 @@ public:
     bool loadsInFrench() const { return m_loadsInFrench; }
     void setLoadsInFrench(bool on);
     void setSketchDetail(int detail);
+    void setSketchMono(bool on);
     // Its size in millimetres, landscape.
     QSizeF paperSize() const;
     // Whether a drawing's page stands upright (portrait) rather than lies
@@ -1496,6 +1500,7 @@ private:
     QString m_paper = QStringLiteral("A3");
     bool m_loadsInFrench = false;
     int m_sketchDetail = 0;
+    bool m_sketchMono = false;
     QJsonArray m_snapshots;
     QHash<QString, QString> m_groupNames; // group id -> its name
     QHash<QString, QString> m_groupParents; // group id -> the group it is in

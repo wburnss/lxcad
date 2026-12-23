@@ -512,6 +512,7 @@ QVariantList Plan::detailed(int) const {
                     parts << QVariantMap{{QStringLiteral("part"), QStringLiteral("look%1").arg(l)},
                                          {QStringLiteral("color"), !pictured && !t.color.isEmpty() ? t.color : look.color.name()},
                                          {QStringLiteral("pictured"), pictured}, {QStringLiteral("model"), t.propModel}, {QStringLiteral("look"), int(l)},
+                                         {QStringLiteral("average"), !pictured && !t.color.isEmpty() ? t.color : look.average.name()},
                                          {QStringLiteral("roughness"), 0.8}, {QStringLiteral("metalness"), 0.0}};
                 }
                 for (int i = 0; i < Props::PartCount && shape.surfaces.isEmpty(); ++i) {

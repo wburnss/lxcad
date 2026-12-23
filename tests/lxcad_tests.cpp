@@ -6475,6 +6475,12 @@ private slots:
         }
         window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d.png");
         window->setProperty("sketch3d", true);
+        // In black and white: LXCAD_SHOT_MONO=1.
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_MONO"))
+            window->setProperty("sketchMono", true);
+        // By hand: LXCAD_SHOT_HAND=1.
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_HAND"))
+            window->setProperty("sketchHand", true);
         QTest::qWait(800);
         window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-sketch.png");
         // Nearer: LXCAD_SHOT_AT=x,y,z (scene units, 10 mm) looked at from LXCAD_SHOT_FROM=pitch,yaw,distance.
@@ -6802,6 +6808,30 @@ private slots:
         QPainter painter(&image);
         plan.paintSketch3d(painter, QRectF(0, 0, 800, 600), 4);
         painter.end();
+        // A 3D page in black and white: no colour left, kept in the file, undone.
+        plan.setSketchMono(true);
+        QImage mono(800, 600, QImage::Format_ARGB32);
+        mono.fill(Qt::white);
+        QPainter monoPainter(&mono);
+        plan.paintSketch3d(monoPainter, QRectF(0, 0, 800, 600), 4);
+        monoPainter.end();
+        const auto coloured = [](const QImage &picture) {
+            int n = 0;
+            for (int y = 0; y < picture.height(); y += 3)
+                for (int x = 0; x < picture.width(); x += 3) {
+                    const QColor c = picture.pixelColor(x, y);
+                    n += std::max({c.red(), c.green(), c.blue()}) - std::min({c.red(), c.green(), c.blue()}) > 12;
+                }
+            return n;
+        };
+        QVERIFY(coloured(image) > 0);
+        QCOMPARE(coloured(mono), 0);
+        QVERIFY(plan.save(dir.path() + "/mono.lxcad"));
+        Plan monoAgain(&library);
+        QVERIFY(monoAgain.load(dir.path() + "/mono.lxcad"));
+        QVERIFY(monoAgain.sketchMono());
+        plan.undo();
+        QVERIFY(!plan.sketchMono());
     }
 
     void modelsImportFromFiles() {
@@ -6924,6 +6954,9 @@ private slots:
                 parts = d.toMap().value("parts").toList();
         QCOMPARE(parts.size(), 2);
         QVERIFY(parts[0].toMap().value("pictured").toBool() && !parts[1].toMap().value("pictured").toBool());
+        // In a sketch: the picture's average colour, the plain one's own.
+        QVERIFY(QColor(parts[0].toMap().value("average").toString()).red() > 200);
+        QCOMPARE(QColor(parts[1].toMap().value("average").toString()), QColor(0, 0, 255));
         const QColor oak = Props::lookImage(crate, 0).pixelColor(10, 10);
         QVERIFY(oak.red() > 240 && oak.green() < 15 && oak.blue() < 15); // a JPEG now
         // Kept with them, and read back from MVR with them.

@@ -786,6 +786,14 @@ void Plan::setSnapshots(const QJsonArray &snapshots) {
     commit();
 }
 
+void Plan::setSketchMono(bool on) {
+    if (on == m_sketchMono)
+        return;
+    checkpoint();
+    m_sketchMono = on;
+    commit();
+}
+
 void Plan::setSketchDetail(int detail) {
     detail = std::clamp(detail, 0, 3);
     if (detail == m_sketchDetail)
@@ -6008,6 +6016,7 @@ QJsonObject Plan::toJson() const {
          }()},
         {QStringLiteral("loadsInFrench"), m_loadsInFrench},
         {QStringLiteral("sketchDetail"), m_sketchDetail ? QJsonValue(m_sketchDetail) : QJsonValue()},
+        {QStringLiteral("sketchMono"), m_sketchMono ? QJsonValue(true) : QJsonValue()},
         {QStringLiteral("snapshots"), m_snapshots.isEmpty() ? QJsonValue() : QJsonValue(m_snapshots)},
         {QStringLiteral("groupNames"), [this] {
              // Only the groups that are still there.
@@ -6294,6 +6303,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
     m_paper = json.value(QStringLiteral("paper")).toString() == QLatin1String("A4") ? QStringLiteral("A4") : QStringLiteral("A3");
     m_loadsInFrench = json.value(QStringLiteral("loadsInFrench")).toBool();
     m_sketchDetail = std::clamp(json.value(QStringLiteral("sketchDetail")).toInt(0), 0, 3);
+    m_sketchMono = json.value(QStringLiteral("sketchMono")).toBool();
     m_snapshots = json.value(QStringLiteral("snapshots")).toArray();
     m_groupNames.clear();
     {
