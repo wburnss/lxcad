@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QList>
 #include <QString>
+#include <QVector2D>
 #include <QVector3D>
 
 // Just enough of glTF's binary form (.glb) to draw a fixture's models: their
@@ -10,11 +11,27 @@
 // (metres, Y up). No textures, materials, skins or compressed meshes.
 namespace Glb {
 
+// What a surface is made of: its colour, and the picture on it (a JPEG or
+// PNG, its UVs glTF's: from the picture's top left), if it has one.
+struct Material {
+    QColor color = Qt::white;
+    QByteArray image;
+};
+
 struct Mesh {
     QList<QVector3D> points;
     QList<quint32> triangles; // three indices into points a triangle
+    // parse() only, when the file has them: each point's place on its
+    // picture, each triangle's material (an index into materials, -1 none).
+    QList<QVector2D> uvs;
+    QList<int> materialOf;
+    QList<Material> materials;
     bool isEmpty() const { return triangles.isEmpty(); }
 };
+
+// A mesh with its materials as a .glb (glTF's axes and metres): a primitive
+// for each material, its picture in the file, seen from both sides.
+QByteArray writeMaterials(const Mesh &mesh);
 
 // A mesh as a .glb, in glTF's axes and metres: one colour, seen from both
 // sides; `flat` gives each triangle its own corners and their normal, so it

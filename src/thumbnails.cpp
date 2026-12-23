@@ -71,3 +71,4 @@ QImage GoboImages::requestImage(const QString &id, QSize *size, const QSize &) {
         *size = image.size();
     return image;
 }
+

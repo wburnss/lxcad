@@ -4,11 +4,15 @@
 #include <QList>
 #include <QPainterPath>
 #include <QString>
+#include <QVector2D>
 #include <QVector3D>
 
 #include <array>
 
 struct Tape;
+namespace ModelImport {
+struct Model;
+}
 
 // Props: people, musicians and furniture to set on a plan, modelled here from
 // smooth volumes (limbs shaped as a mannequin's, rounded blocks, turned
@@ -40,8 +44,20 @@ struct PropShape {
         QList<QVector3D> points;
         QList<QVector3D> normals;
         QList<quint32> triangles;
+        QList<QVector2D> uvs; // each point's place on its look's picture, when it has one
     };
     std::array<Mesh, Props::PartCount> parts;
+    // An imported model's materials as its file gives them: a colour, a
+    // picture (JPEG or PNG) and its average colour (for a sketch); and its
+    // triangles look by look (each corner its own point). Its parts' Body
+    // holds them all too.
+    struct Look {
+        QColor color;
+        QByteArray image;
+        QColor average;
+    };
+    QList<Look> looks;
+    QList<Mesh> surfaces;
     struct Outline {
         QPainterPath path;
         double top = 0;
@@ -52,11 +68,12 @@ struct PropShape {
 };
 
 namespace Props {
-// A model read from a file (ModelImport): its triangles in mm, Z up, facing
-// -Y; each of its parts (`groups`, where each starts in triangles) outlined
-// apart on the plan. Known from then on by `id`, as the built-in ones are.
-void addImported(const QString &id, const QString &name, const QList<QVector3D> &points, const QList<quint32> &triangles,
-                 const QList<qsizetype> &groups);
+// A model read from a file (ModelImport), its points already in mm, Z up,
+// facing -Y; each of its parts (`groups`) outlined apart on the plan, each
+// material a look. Known from then on by `id`, as the built-in ones are.
+void addImported(const QString &id, const QString &name, const ModelImport::Model &model);
+// A look's picture, decoded (null: it has none).
+QImage lookImage(const QString &id, int look);
 bool isImported(const QString &id);
 // An imported model as kept in a plan's file (compressed), and back.
 QByteArray importedData(const QString &id);

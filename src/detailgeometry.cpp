@@ -190,21 +190,27 @@ void DetailGeometry::rebuild() {
     }
     if (tape && tape->isProp()) {
         // A prop: its volumes of this part, where its box puts them, smooth.
-        const int part = Props::partIndex(m_part);
+        const PropShape &shape = Props::shape(tape->propModel);
+        // A look of an imported one ("look3"), with its places on its picture; else a part.
+        const int look = m_part.startsWith(QLatin1String("look")) ? m_part.mid(4).toInt() : -1;
+        const int part = look >= 0 ? -1 : Props::partIndex(m_part);
+        const PropShape::Mesh *m = look >= 0 && look < shape.surfaces.size() ? &shape.surfaces[look]
+                                 : part >= 0 ? &shape.parts[size_t(part)] : nullptr;
+        const bool uv = look >= 0 && m && !shape.looks[look].image.isEmpty();
         Mesh mesh;
-        if (part >= 0) {
-            const PropShape::Mesh &m = Props::shape(tape->propModel).parts[size_t(part)];
-            for (const quint32 i : m.triangles) {
-                const QVector3D p = scene(Props::place(*tape, m.points[i]));
-                const QVector3D w = Props::placeNormal(*tape, m.normals[i]);
+        if (m) {
+            for (const quint32 i : m->triangles) {
+                const QVector3D p = scene(Props::place(*tape, m->points[i]));
+                const QVector3D w = Props::placeNormal(*tape, m->normals[i]);
                 const QVector3D n(w.x(), w.z(), -w.y());
-                const float v[6] = {p.x(), p.y(), p.z(), n.x(), n.y(), n.z()};
-                mesh.vertices.append(reinterpret_cast<const char *>(v), sizeof v);
+                const QVector2D t = m->uvs.value(i);
+                const float v[8] = {p.x(), p.y(), p.z(), n.x(), n.y(), n.z(), t.x(), t.y()};
+                mesh.vertices.append(reinterpret_cast<const char *>(v), uv ? sizeof v : 6 * sizeof(float));
                 mesh.lo = QVector3D(std::min(mesh.lo.x(), p.x()), std::min(mesh.lo.y(), p.y()), std::min(mesh.lo.z(), p.z()));
                 mesh.hi = QVector3D(std::max(mesh.hi.x(), p.x()), std::max(mesh.hi.y(), p.y()), std::max(mesh.hi.z(), p.z()));
             }
         }
-        finish(mesh.vertices, mesh.lo, mesh.hi);
+        finish(mesh.vertices, mesh.lo, mesh.hi, uv);
         return;
     }
     const ArrayModel *m = tape ? ArrayModel::find(tape->arrayModel) : nullptr;
@@ -268,12 +274,14 @@ void DetailGeometry::rebuild() {
     finish(mesh.vertices, mesh.lo, mesh.hi);
 }
 
-void DetailGeometry::finish(const QByteArray &vertices, const QVector3D &lo, const QVector3D &hi) {
+void DetailGeometry::finish(const QByteArray &vertices, const QVector3D &lo, const QVector3D &hi, bool uv) {
     if (!vertices.isEmpty()) {
-        setStride(6 * sizeof(float));
+        setStride((uv ? 8 : 6) * sizeof(float));
         setPrimitiveType(PrimitiveType::Triangles);
         addAttribute(Attribute::PositionSemantic, 0, Attribute::F32Type);
         addAttribute(Attribute::NormalSemantic, 3 * sizeof(float), Attribute::F32Type);
+        if (uv)
+            addAttribute(Attribute::TexCoord0Semantic, 6 * sizeof(float), Attribute::F32Type);
         setVertexData(vertices);
         setBounds(lo, hi);
     }

@@ -15,6 +15,8 @@
 #include <QFileInfo>
 #include <QCryptographicHash>
 #include <QHash>
+#include <QImage>
+#include <QMutex>
 #include <QUuid>
 #include <QtMath>
 
@@ -582,6 +584,15 @@ PropShape make(const QString &id) {
 
 QColor rgb(int v) { return QColor((v >> 16) & 255, (v >> 8) & 255, v & 255); }
 
+// The 3D view reads pictures off the main thread: the models are added under this.
+QMutex &lookLock() {
+    static QMutex lock;
+    return lock;
+}
+
+// What a 5.2 imported model's kept data starts with ("LXM2"); 5.1's started with its points.
+constexpr quint32 kImportedV2 = 0x4C584D32;
+
 // Models read from files: their shapes and names, by id.
 QHash<QString, PropShape> &imported() {
     static QHash<QString, PropShape> shapes;
@@ -641,13 +652,12 @@ const PropModel *PropModel::find(const QString &id) {
 
 namespace Props {
 
-void addImported(const QString &id, const QString &name, const QList<QVector3D> &points, const QList<quint32> &triangles,
-                 const QList<qsizetype> &groups) {
+void addImported(const QString &id, const QString &name, const ModelImport::Model &model) {
     if (imported().contains(id))
         return;
+    const QList<QVector3D> &points = model.points;
+    const QList<quint32> &triangles = model.triangles;
     PropShape s;
-    // Flat, each triangle its own normal: drawn as its maker made it, its faces' edges sharp.
-    PropShape::Mesh &m = s.parts[Body];
     QVector3D lo(1e30f, 1e30f, 1e30f), hi(-1e30f, -1e30f, -1e30f);
     for (const QVector3D &p : points) {
         lo = QVector3D(std::min(lo.x(), p.x()), std::min(lo.y(), p.y()), std::min(lo.z(), p.z()));
@@ -655,20 +665,51 @@ void addImported(const QString &id, const QString &name, const QList<QVector3D> 
     }
     if (lo.x() > hi.x())
         return;
+    // Its looks: each material, and one more, plain, for what has none.
+    for (const Glb::Material &m : model.materials) {
+        PropShape::Look look{m.color.isValid() ? m.color : rgb(0x8c8f96), m.image, m.color};
+        if (!m.image.isEmpty()) {
+            const QImage image = QImage::fromData(m.image);
+            if (image.isNull()) {
+                look.image.clear();
+            } else {
+                const QColor mean = QColor(image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixel(0, 0));
+                look.average = QColor::fromRgbF(mean.redF() * look.color.redF(), mean.greenF() * look.color.greenF(), mean.blueF() * look.color.blueF());
+            }
+        }
+        s.looks << look;
+    }
+    const int plain = int(s.looks.size());
+    s.looks << PropShape::Look{rgb(0x8c8f96), {}, rgb(0x8c8f96)};
+    s.surfaces.resize(s.looks.size());
+    const bool hasUv = model.uvs.size() == triangles.size();
+    // Flat, each triangle its own normal: drawn as its maker made it, its faces' edges sharp.
     const QVector3D shift(-(lo.x() + hi.x()) / 2, -(lo.y() + hi.y()) / 2, -lo.z());
+    PropShape::Mesh &all = s.parts[Body];
     for (qsizetype i = 0; i + 2 < triangles.size(); i += 3) {
         const QVector3D a = points[triangles[i]] + shift, b = points[triangles[i + 1]] + shift, c = points[triangles[i + 2]] + shift;
         const QVector3D n = QVector3D::crossProduct(b - a, c - a);
         if (n.lengthSquared() < 1e-12f)
             continue;
-        for (const QVector3D &p : {a, b, c}) {
-            m.triangles << quint32(m.points.size());
-            m.points << p;
-            m.normals << n.normalized();
+        const int of = model.materialOf.value(i / 3, -1);
+        PropShape::Mesh &surface = s.surfaces[of >= 0 && of < plain ? of : plain];
+        for (int k = 0; k < 3; ++k) {
+            const QVector3D &p = k == 0 ? a : k == 1 ? b : c;
+            all.triangles << quint32(all.points.size());
+            all.points << p;
+            all.normals << n.normalized();
+            surface.triangles << quint32(surface.points.size());
+            surface.points << p;
+            surface.normals << n.normalized();
+            surface.uvs << (hasUv ? model.uvs[i + k] : QVector2D());
         }
     }
+    // A look with no picture, or no places on it, needs none.
+    for (qsizetype l = 0; l < s.looks.size(); ++l)
+        if (!hasUv)
+            s.looks[l].image.clear();
     // From above: each part's outline, at most some hundreds of them.
-    QList<qsizetype> starts = groups.isEmpty() ? QList<qsizetype>{0} : groups;
+    const QList<qsizetype> starts = model.groups.isEmpty() ? QList<qsizetype>{0} : model.groups;
     const qsizetype count = triangles.size() / 3;
     const qsizetype every = std::max<qsizetype>(1, (starts.size() + 299) / 300);
     for (qsizetype g = 0; g < starts.size(); g += every) {
@@ -687,22 +728,37 @@ void addImported(const QString &id, const QString &name, const QList<QVector3D> 
     }
     std::stable_sort(s.plan.begin(), s.plan.end(), [](const auto &a, const auto &b) { return a.top < b.top; });
     s.size = hi - lo;
-    imported().insert(id, s);
+    {
+        const QMutexLocker held(&lookLock());
+        imported().insert(id, s);
+    }
     importedNames().insert(id, name);
     importedOrder().append(id);
+    // Kept as it came, materials and pictures too.
     QByteArray raw;
     {
         QDataStream out(&raw, QIODevice::WriteOnly);
         out.setFloatingPointPrecision(QDataStream::SinglePrecision);
-        out << points << triangles << QList<qint64>(groups.begin(), groups.end());
+        out << kImportedV2 << points << triangles << QList<qint64>(model.groups.begin(), model.groups.end()) << model.uvs
+            << QList<qint32>(model.materialOf.begin(), model.materialOf.end()) << qint32(model.materials.size());
+        for (const Glb::Material &m : model.materials)
+            out << m.color << m.image;
     }
     importedBytes().insert(id, qCompress(raw, 9));
-    PropModel model{id, QStringLiteral("imported"), {}};
-    model.colors = {rgb(0x8c8f96), rgb(0xc9b29c), rgb(0x232427), rgb(0x7a624a), rgb(0xb7babf)};
-    importedModels().insert(id, model);
+    PropModel entry{id, QStringLiteral("imported"), {}};
+    entry.colors = {rgb(0x8c8f96), rgb(0xc9b29c), rgb(0x232427), rgb(0x7a624a), rgb(0xb7babf)};
+    importedModels().insert(id, entry);
 }
 
 bool isImported(const QString &id) { return imported().contains(id); }
+
+QImage lookImage(const QString &id, int look) {
+    const QMutexLocker held(&lookLock());
+    const auto it = imported().constFind(id);
+    if (it == imported().constEnd() || look < 0 || look >= it->looks.size())
+        return {};
+    return QImage::fromData(it->looks[look].image);
+}
 
 QByteArray importedData(const QString &id) { return importedBytes().value(id); }
 
@@ -711,16 +767,32 @@ bool addImportedData(const QString &id, const QString &name, const QByteArray &d
         return true;
     QDataStream in(qUncompress(data));
     in.setFloatingPointPrecision(QDataStream::SinglePrecision);
-    QList<QVector3D> points;
-    QList<quint32> triangles;
+    ModelImport::Model model;
     QList<qint64> groups;
-    in >> points >> triangles >> groups;
-    if (in.status() != QDataStream::Ok || triangles.isEmpty())
+    // Since 5.2 with its materials; in 5.1 its triangles alone.
+    quint32 version = 0;
+    in >> version;
+    if (version != kImportedV2)
+        in.device()->seek(0);
+    in >> model.points >> model.triangles >> groups;
+    if (version == kImportedV2) {
+        QList<qint32> materialOf;
+        qint32 materials = 0;
+        in >> model.uvs >> materialOf >> materials;
+        model.materialOf = QList<int>(materialOf.begin(), materialOf.end());
+        for (qint32 i = 0; i < materials && in.status() == QDataStream::Ok; ++i) {
+            Glb::Material m;
+            in >> m.color >> m.image;
+            model.materials << m;
+        }
+    }
+    if (in.status() != QDataStream::Ok || model.triangles.isEmpty())
         return false;
-    for (const quint32 i : std::as_const(triangles))
-        if (i >= quint32(points.size()))
+    for (const quint32 i : std::as_const(model.triangles))
+        if (i >= quint32(model.points.size()))
             return false;
-    addImported(id, name, points, triangles, QList<qsizetype>(groups.begin(), groups.end()));
+    model.groups = QList<qsizetype>(groups.begin(), groups.end());
+    addImported(id, name, model);
     return imported().contains(id);
 }
 
@@ -899,19 +971,45 @@ QString Plan::importModel(const QString &path, double unitMm) {
             hi = QVector3D(std::max(hi.x(), p.x()), std::max(hi.y(), p.y()), std::max(hi.z(), p.z()));
         }
         const QVector3D e = hi - lo;
-        Glb::Mesh mesh{model.points, model.triangles};
-        mesh = Glb::simplify(mesh, std::max({e.x(), e.y(), e.z()}) / 400);
-        model.points = mesh.points;
-        model.triangles = mesh.triangles;
-        model.groups = {0};
+        // Material by material, each picture its average colour: the places on it don't survive.
+        ModelImport::Model coarse;
+        coarse.groups = {0};
+        for (int of = -1; of < int(model.materials.size()); ++of) {
+            Glb::Mesh mesh;
+            mesh.points = model.points;
+            for (qsizetype t = 0; t + 2 < model.triangles.size(); t += 3)
+                if (model.materialOf.value(t / 3, -1) == of)
+                    mesh.triangles << model.triangles[t] << model.triangles[t + 1] << model.triangles[t + 2];
+            if (mesh.triangles.isEmpty())
+                continue;
+            mesh = Glb::simplify(mesh, std::max({e.x(), e.y(), e.z()}) / 400);
+            const quint32 first = quint32(coarse.points.size());
+            coarse.points += mesh.points;
+            for (const quint32 i : std::as_const(mesh.triangles))
+                coarse.triangles << first + i;
+            for (qsizetype t = 0; t < mesh.triangles.size() / 3; ++t)
+                coarse.materialOf << of;
+        }
+        for (Glb::Material m : std::as_const(model.materials)) {
+            if (const QImage image = QImage::fromData(m.image); !image.isNull()) {
+                const QColor mean(image.scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixel(0, 0));
+                m.color = QColor::fromRgbF(mean.redF() * m.color.redF(), mean.greenF() * m.color.greenF(), mean.blueF() * m.color.blueF());
+            }
+            m.image.clear();
+            coarse.materials << m;
+        }
+        coarse.unitMm = model.unitMm;
+        model = coarse;
     }
     QByteArray key;
     {
         QDataStream out(&key, QIODevice::WriteOnly);
-        out << model.points << model.triangles;
+        out << model.points << model.triangles << model.uvs << QList<qint32>(model.materialOf.begin(), model.materialOf.end());
+        for (const Glb::Material &m : std::as_const(model.materials))
+            out << m.color << m.image;
     }
     const QString id = QStringLiteral("imported-") + QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(10));
-    Props::addImported(id, QFileInfo(path).completeBaseName(), model.points, model.triangles, model.groups);
+    Props::addImported(id, QFileInfo(path).completeBaseName(), model);
     if (!PropModel::find(id)) {
         fail(tr("There is nothing to draw in %1").arg(QFileInfo(path).fileName()));
         return {};

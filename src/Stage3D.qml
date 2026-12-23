@@ -397,7 +397,15 @@ Item {
                         visible: detailed.steel || detailed.prop || (detailed.sketched ? modelData.part !== "grille" && modelData.part !== "driver"
                                                                       : modelData.part !== "plate")
                         property string uuid: detailed.modelData.uuid
+                        // An imported model's picture on its look (wood, metal…), as its file has it.
+                        readonly property bool pictured: modelData.pictured === true && !detailed.lit
+                        property Texture picture: Texture {
+                            textureData: PropLook { model: pictured ? modelData.model : ""; look: pictured ? modelData.look : -1 }
+                            generateMipmaps: true
+                            mipFilter: Texture.Linear
+                        }
                         materials: PrincipledMaterial {
+                            baseColorMap: pictured ? picture : null
                             baseColor: detailed.lit ? theme.accent
                                      : !detailed.prop && (detailed.modelData.color || "") !== "" && modelData.part === "body" ? detailed.modelData.color
                                      : modelData.color

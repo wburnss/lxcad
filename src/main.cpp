@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "proplook.h"
 #include "backend.h"
 #include "cli.h"
 #include "planview.h"
@@ -124,6 +125,7 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
     qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
     qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+    qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
     qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
     qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
 

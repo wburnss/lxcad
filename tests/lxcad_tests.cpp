@@ -26,6 +26,7 @@
 #include "planrenderer.h"
 #include <tuple>
 #include "glb.h"
+#include "proplook.h"
 #include <QPainter>
 #include <QElapsedTimer>
 #include <QQuickItemGrabResult>
@@ -6340,6 +6341,7 @@ private slots:
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
         qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
         qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
         qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
@@ -6527,6 +6529,7 @@ private slots:
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
         qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
         qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
         qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
@@ -6595,6 +6598,7 @@ private slots:
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
         qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
         qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
         qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
@@ -6648,6 +6652,7 @@ private slots:
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
         qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
         qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
         qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
@@ -6745,6 +6750,13 @@ private slots:
         QCOMPARE(person.base, 1000.0);
         QVERIFY(person.tall > 1650 && person.tall < 1850);
         QVERIFY(std::abs(find(plan, chair).rotation - 90) < 0.01);
+        // Picked anywhere on it from above, not on its box's unseen edge alone, over a pipe above it too.
+        const QString over = plan.addPipe(-2000, 0, 2000, 0, 6000);
+        QCOMPARE(plan.itemAt(0, 0, 20), someone);
+        QCOMPARE(plan.itemAt(50, 40, 20), someone);
+        QCOMPARE(plan.itemAt(1500, 0, 20), over);
+        // And in a front elevation.
+        QCOMPARE(plan.itemInView("front", 0, 1900, 20), someone);
         // Every model has a shape, the right way up, facing the audience.
         QVERIFY(plan.propModels().size() >= PropModel::all().size());
         for (const PropModel &m : PropModel::all()) {
@@ -6886,6 +6898,99 @@ private slots:
         QCOMPARE(find(back, uuid).propModel, obj);
         QVERIFY(std::abs(find(back, uuid).tall - 750) < 1.5);
         QCOMPARE(plan.detailed(plan.revision()).first().toMap().value("kind").toString(), QString("prop"));
+        // Materials: an OBJ's .mtl, a colour and a picture on its places.
+        {
+            QImage picture(64, 64, QImage::Format_RGB32);
+            picture.fill(Qt::red);
+            QVERIFY(picture.save(dir.path() + "/oak.png"));
+        }
+        write("crate.mtl", "newmtl oak\nKd 1 1 1\nmap_Kd oak.png\nnewmtl paint\nKd 0 0 1\n");
+        write("crate.obj", "mtllib crate.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+                           "usemtl oak\nf 1/1 2/2 3/3 4/4\nusemtl paint\nf 1 2 5\n");
+        const QString crate = plan.importModel(dir.path() + "/crate.obj");
+        QVERIFY(!crate.isEmpty());
+        const PropShape &looks = Props::shape(crate);
+        QCOMPARE(looks.looks.size(), 3); // oak, paint, and plain for what has none
+        QVERIFY(!looks.looks[0].image.isEmpty() && looks.looks[1].image.isEmpty());
+        QCOMPARE(looks.looks[1].color, QColor(0, 0, 255));
+        QVERIFY(looks.looks[0].average.red() > 200 && looks.looks[0].average.blue() < 60);
+        QCOMPARE(looks.surfaces[0].triangles.size(), 6);
+        QCOMPARE(looks.surfaces[0].uvs.size(), 6);
+        // In the 3D view: one part a look, the picture's on its own.
+        const QString crateProp = plan.addProp(crate, -3000, 0, 0);
+        QVariantList parts;
+        for (const QVariant &d : plan.detailed(plan.revision()))
+            if (d.toMap().value("uuid") == crateProp)
+                parts = d.toMap().value("parts").toList();
+        QCOMPARE(parts.size(), 2);
+        QVERIFY(parts[0].toMap().value("pictured").toBool() && !parts[1].toMap().value("pictured").toBool());
+        const QColor oak = Props::lookImage(crate, 0).pixelColor(10, 10);
+        QVERIFY(oak.red() > 240 && oak.green() < 15 && oak.blue() < 15); // a JPEG now
+        // Kept with them, and read back from MVR with them.
+        QVERIFY(Props::addImportedData("imported-crate-again", "crate", Props::importedData(crate)));
+        QCOMPARE(Props::shape("imported-crate-again").looks.size(), 3);
+        QVERIFY(!Props::shape("imported-crate-again").looks[0].image.isEmpty());
+        QVERIFY(plan.exportMvr(dir.path() + "/crate.mvr"));
+        {
+            const QByteArray glb = Zip::read(dir.path() + "/crate.mvr", [&] {
+                for (const QString &name : Zip::list(dir.path() + "/crate.mvr"))
+                    if (name.startsWith("lxcad_prop_" + crate))
+                        return name;
+                return QString();
+            }());
+            const Glb::Mesh mesh = Glb::parse(glb);
+            QVERIFY(mesh.materials.size() >= 2);
+            QVERIFY(std::any_of(mesh.materials.cbegin(), mesh.materials.cend(), [](const Glb::Material &m) { return !m.image.isEmpty(); }));
+            QCOMPARE(mesh.uvs.size(), mesh.points.size());
+        }
+        // Collada's material by its effect: a diffuse colour, a picture by sampler and surface.
+        write("box.dae", "<?xml version=\"1.0\"?>\n"
+              "<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n"
+              " <asset><unit meter=\"1\"/><up_axis>Z_UP</up_axis></asset>\n"
+              " <library_images><image id=\"img\"><init_from>oak.png</init_from></image></library_images>\n"
+              " <library_effects>\n"
+              "  <effect id=\"fx-wood\"><profile_COMMON><newparam sid=\"surf\"><surface type=\"2D\"><init_from>img</init_from></surface></newparam>"
+              "<newparam sid=\"samp\"><sampler2D><source>surf</source></sampler2D></newparam>"
+              "<technique sid=\"c\"><lambert><diffuse><texture texture=\"samp\" texcoord=\"UV\"/></diffuse></lambert></technique></profile_COMMON></effect>\n"
+              "  <effect id=\"fx-green\"><profile_COMMON><technique sid=\"c\"><phong><diffuse><color>0 1 0 1</color></diffuse></phong></technique></profile_COMMON></effect>\n"
+              " </library_effects>\n"
+              " <library_materials><material id=\"wood\"><instance_effect url=\"#fx-wood\"/></material>"
+              "<material id=\"green\"><instance_effect url=\"#fx-green\"/></material></library_materials>\n"
+              " <library_geometries><geometry id=\"g\"><mesh>\n"
+              "  <source id=\"p\"><float_array id=\"pa\" count=\"12\">0 0 0 1 0 0 1 0 1 0 0 1</float_array>"
+              "<technique_common><accessor source=\"#pa\" count=\"4\" stride=\"3\"/></technique_common></source>\n"
+              "  <source id=\"t\"><float_array id=\"ta\" count=\"8\">0 0 1 0 1 1 0 1</float_array>"
+              "<technique_common><accessor source=\"#ta\" count=\"4\" stride=\"2\"/></technique_common></source>\n"
+              "  <vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices>\n"
+              "  <triangles count=\"1\" material=\"m1\"><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/>"
+              "<input semantic=\"TEXCOORD\" source=\"#t\" offset=\"1\" set=\"0\"/><p>0 0 1 1 2 2</p></triangles>\n"
+              "  <triangles count=\"1\" material=\"m2\"><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/>"
+              "<input semantic=\"TEXCOORD\" source=\"#t\" offset=\"1\" set=\"0\"/><p>0 0 2 2 3 3</p></triangles>\n"
+              " </mesh></geometry></library_geometries>\n"
+              " <library_visual_scenes><visual_scene id=\"s\"><node><instance_geometry url=\"#g\"><bind_material><technique_common>"
+              "<instance_material symbol=\"m1\" target=\"#wood\"/><instance_material symbol=\"m2\" target=\"#green\"/>"
+              "</technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>\n"
+              " <scene><instance_visual_scene url=\"#s\"/></scene>\n"
+              "</COLLADA>\n");
+        const QString box = plan.importModel(dir.path() + "/box.dae");
+        QVERIFY(!box.isEmpty());
+        const PropShape &boxLooks = Props::shape(box);
+        QCOMPARE(boxLooks.looks.size(), 3);
+        QVERIFY(!boxLooks.looks[0].image.isEmpty());
+        QCOMPARE(boxLooks.looks[1].color, QColor(0, 255, 0));
+        QCOMPARE(boxLooks.surfaces[0].triangles.size(), 3);
+        QCOMPARE(boxLooks.surfaces[1].triangles.size(), 3);
+        // Upside down as glTF has its places: the corner at v 1 is at the picture's top.
+        QVERIFY(std::abs(boxLooks.surfaces[0].uvs[2].y()) < 1e-4f);
+        // A plan saved by 5.1, its model's triangles alone, still opens.
+        {
+            QByteArray raw;
+            QDataStream out(&raw, QIODevice::WriteOnly);
+            out.setFloatingPointPrecision(QDataStream::SinglePrecision);
+            out << QList<QVector3D>{{0, 0, 0}, {500, 0, 0}, {0, 0, 800}} << QList<quint32>{0, 1, 2} << QList<qint64>{0};
+            QVERIFY(Props::addImportedData("imported-from-51", "old", qCompress(raw)));
+            QVERIFY(std::abs(Props::size("imported-from-51").z() - 800) < 0.5f);
+        }
     }
 
     void subsStandAndWeigh() {
@@ -7219,6 +7324,7 @@ private slots:
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
         qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
         qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
         qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
@@ -7303,6 +7409,7 @@ private slots:
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
         qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
         qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
         qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
@@ -7494,6 +7601,7 @@ private slots:
         qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
         qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
         qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
         qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
         qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
 

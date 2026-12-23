@@ -35,7 +35,7 @@ private:
     void buildSubs(const struct Tape &tape);
     void buildBarrier(const struct Tape &tape);
     void buildWall(const struct Tape &tape);
-    void finish(const QByteArray &vertices, const QVector3D &lo, const QVector3D &hi);
+    void finish(const QByteArray &vertices, const QVector3D &lo, const QVector3D &hi, bool uv = false);
     Plan *m_plan = nullptr;
     QString m_uuid, m_part;
     int m_revision = 0;

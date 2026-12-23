@@ -4678,6 +4678,23 @@ QString Plan::itemAt(double x, double y, double tolerance) const {
     }
     if (!best.isEmpty())
         return best;
+    // A model is picked anywhere on it: its box is not drawn, only its shape.
+    // Over the pipes it stands under; the highest first where they overlap.
+    double bestTop = -1e12;
+    for (const Tape &t : m_tapes) {
+        if (!isVisible(t) || !t.isProp() || !t.onPlan())
+            continue;
+        const QPolygonF o = t.outline();
+        double d = o.containsPoint(p, Qt::OddEvenFill) ? 0 : std::numeric_limits<double>::max();
+        for (qsizetype k = 0; k < o.size() && d > 0; ++k)
+            d = std::min(d, distanceToSegment(p, o[k], o[(k + 1) % o.size()], nullptr));
+        if (d <= tolerance && t.base + t.tall > bestTop) {
+            bestTop = t.base + t.tall;
+            best = t.uuid;
+        }
+    }
+    if (!best.isEmpty())
+        return best;
     // Tapes lie over the pipes, so they come before them.
     for (const Tape &t : m_tapes) {
         if (!isVisible(t) || !t.isTape() || !t.onPlan())

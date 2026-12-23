@@ -503,7 +503,18 @@ QVariantList Plan::detailed(int) const {
             if (const PropModel *m = t.isProp() ? PropModel::find(t.propModel) : nullptr) {
                 QVariantList parts;
                 const PropShape &shape = Props::shape(t.propModel);
-                for (int i = 0; i < Props::PartCount; ++i) {
+                // An imported one: each of its looks, its picture on it; its own colour on those that have none.
+                for (qsizetype l = 0; l < shape.surfaces.size(); ++l) {
+                    if (shape.surfaces[l].triangles.isEmpty())
+                        continue;
+                    const PropShape::Look &look = shape.looks[l];
+                    const bool pictured = !look.image.isEmpty();
+                    parts << QVariantMap{{QStringLiteral("part"), QStringLiteral("look%1").arg(l)},
+                                         {QStringLiteral("color"), !pictured && !t.color.isEmpty() ? t.color : look.color.name()},
+                                         {QStringLiteral("pictured"), pictured}, {QStringLiteral("model"), t.propModel}, {QStringLiteral("look"), int(l)},
+                                         {QStringLiteral("roughness"), 0.8}, {QStringLiteral("metalness"), 0.0}};
+                }
+                for (int i = 0; i < Props::PartCount && shape.surfaces.isEmpty(); ++i) {
                     if (shape.parts[size_t(i)].triangles.isEmpty())
                         continue;
                     const auto [roughness, metalness] = Props::finish(i);

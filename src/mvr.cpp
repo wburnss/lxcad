@@ -25,6 +25,7 @@
 
 #include "drapegeometry.h"
 #include "glb.h"
+#include "modelimport.h"
 #include "library.h"
 #include "plan.h"
 #include "truss.h"
@@ -243,6 +244,25 @@ QByteArray propGlb(const QString &model, double width, double depth, double tall
     MeshOut mesh;
     const QVector3D s = shape.size;
     const QVector3D k(s.x() > 0 ? float(width / s.x()) : 1, s.y() > 0 ? float(depth / s.y()) : 1, s.z() > 0 ? float(tall / s.z()) : 1);
+    // An imported one with its materials and pictures, look by look.
+    if (!shape.surfaces.isEmpty()) {
+        Glb::Mesh out;
+        for (qsizetype l = 0; l < shape.surfaces.size(); ++l) {
+            const PropShape::Mesh &surface = shape.surfaces[l];
+            out.materials << Glb::Material{shape.looks[l].color, shape.looks[l].image};
+            const quint32 first = quint32(out.points.size());
+            for (qsizetype i = 0; i < surface.points.size(); ++i) {
+                const QVector3D p = surface.points[i] * k;
+                out.points << QVector3D(p.x(), p.z(), -p.y()) / 1000; // MVR (x, y, z) is glTF (x, z, -y)
+                out.uvs << surface.uvs.value(i);
+            }
+            for (const quint32 i : surface.triangles)
+                out.triangles << first + i;
+            for (qsizetype t = 0; t < surface.triangles.size() / 3; ++t)
+                out.materialOf << int(l);
+        }
+        return Glb::writeMaterials(out);
+    }
     for (const PropShape::Mesh &part : shape.parts) {
         const quint32 first = quint32(mesh.points.size());
         for (const QVector3D &p : part.points)
@@ -536,10 +556,17 @@ struct Reader {
             // An imported one this LXCAD hasn't met: its shape from the scene's own file.
             if (!PropModel::find(pm.captured(1)) && pm.captured(1).startsWith(QLatin1String("imported-"))) {
                 const Glb::Mesh mesh = Glb::parse(Zip::read(path, file));
-                QList<QVector3D> points;
+                ModelImport::Model model;
                 for (const QVector3D &p : mesh.points)
-                    points << QVector3D(p.x(), -p.z(), p.y()) * 1000; // glTF (x, z, -y) in m is MVR (x, y, z) in mm
-                Props::addImported(pm.captured(1), e.attribute(QStringLiteral("name"), pm.captured(1)), points, mesh.triangles, {0});
+                    model.points << QVector3D(p.x(), -p.z(), p.y()) * 1000; // glTF (x, z, -y) in m is MVR (x, y, z) in mm
+                model.triangles = mesh.triangles;
+                model.groups = {0};
+                model.materialOf = mesh.materialOf;
+                model.materials = mesh.materials;
+                if (mesh.uvs.size() == mesh.points.size())
+                    for (const quint32 i : mesh.triangles)
+                        model.uvs << mesh.uvs[i];
+                Props::addImported(pm.captured(1), e.attribute(QStringLiteral("name"), pm.captured(1)), model);
             }
             if (PropModel::find(pm.captured(1)))
                 t.propModel = pm.captured(1);

@@ -10,6 +10,7 @@
 #include <QMutex>
 #include <QQuaternion>
 #include <QSet>
+#include <QScopeGuard>
 
 #include <cmath>
 
@@ -147,6 +148,117 @@ QByteArray write(const Mesh &mesh, const QColor &color, bool flat) {
     return out;
 }
 
+QByteArray writeMaterials(const Mesh &mesh) {
+    QByteArray bin;
+    QJsonArray views, accessors;
+    const auto align = [&bin] {
+        while (bin.size() % 4)
+            bin.append('\0');
+    };
+    const auto view = [&](const QByteArray &data, int target) {
+        align();
+        QJsonObject v{{QStringLiteral("buffer"), 0}, {QStringLiteral("byteOffset"), int(bin.size())}, {QStringLiteral("byteLength"), int(data.size())}};
+        if (target)
+            v.insert(QStringLiteral("target"), target);
+        bin.append(data);
+        views.append(v);
+        return int(views.size() - 1);
+    };
+    // Points and their places on the pictures, shared by every primitive.
+    QByteArray points, uvs;
+    QVector3D lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+    for (const QVector3D &g : mesh.points) {
+        const float v[3] = {g.x(), g.y(), g.z()};
+        points.append(reinterpret_cast<const char *>(v), sizeof v);
+        lo = QVector3D(std::min(lo.x(), g.x()), std::min(lo.y(), g.y()), std::min(lo.z(), g.z()));
+        hi = QVector3D(std::max(hi.x(), g.x()), std::max(hi.y(), g.y()), std::max(hi.z(), g.z()));
+    }
+    accessors.append(QJsonObject{{QStringLiteral("bufferView"), view(points, 34962)}, {QStringLiteral("componentType"), 5126},
+                                 {QStringLiteral("count"), int(mesh.points.size())}, {QStringLiteral("type"), QStringLiteral("VEC3")},
+                                 {QStringLiteral("min"), QJsonArray{lo.x(), lo.y(), lo.z()}}, {QStringLiteral("max"), QJsonArray{hi.x(), hi.y(), hi.z()}}});
+    QJsonObject attributes{{QStringLiteral("POSITION"), 0}};
+    if (mesh.uvs.size() == mesh.points.size()) {
+        for (const QVector2D &t : mesh.uvs) {
+            const float v[2] = {t.x(), t.y()};
+            uvs.append(reinterpret_cast<const char *>(v), sizeof v);
+        }
+        accessors.append(QJsonObject{{QStringLiteral("bufferView"), view(uvs, 34962)}, {QStringLiteral("componentType"), 5126},
+                                     {QStringLiteral("count"), int(mesh.uvs.size())}, {QStringLiteral("type"), QStringLiteral("VEC2")}});
+        attributes.insert(QStringLiteral("TEXCOORD_0"), 1);
+    }
+    // Each material, its picture if it has one.
+    QList<Material> materials = mesh.materials;
+    if (materials.isEmpty())
+        materials << Material{QColor(140, 143, 150), {}};
+    QJsonArray materialList, images, textures, primitives;
+    for (qsizetype m = 0; m < materials.size(); ++m) {
+        const Material &material = materials[m];
+        QJsonObject pbr{{QStringLiteral("baseColorFactor"), QJsonArray{material.color.redF(), material.color.greenF(), material.color.blueF(), 1.0}},
+                        {QStringLiteral("metallicFactor"), 0.0}, {QStringLiteral("roughnessFactor"), 0.8}};
+        if (!material.image.isEmpty() && attributes.contains(QStringLiteral("TEXCOORD_0"))) {
+            const bool png = material.image.startsWith("\x89PNG");
+            images.append(QJsonObject{{QStringLiteral("bufferView"), view(material.image, 0)},
+                                      {QStringLiteral("mimeType"), png ? QStringLiteral("image/png") : QStringLiteral("image/jpeg")}});
+            textures.append(QJsonObject{{QStringLiteral("source"), int(images.size() - 1)}});
+            pbr.insert(QStringLiteral("baseColorTexture"), QJsonObject{{QStringLiteral("index"), int(textures.size() - 1)}});
+        }
+        materialList.append(QJsonObject{{QStringLiteral("doubleSided"), true}, {QStringLiteral("pbrMetallicRoughness"), pbr}});
+        // Its triangles.
+        QByteArray indices;
+        int count = 0;
+        for (qsizetype t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+            const int of = mesh.materialOf.value(t / 3, 0);
+            if ((of < 0 ? 0 : of) != m)
+                continue;
+            for (int k = 0; k < 3; ++k) {
+                const quint32 le = qToLittleEndian(mesh.triangles[t + k]);
+                indices.append(reinterpret_cast<const char *>(&le), 4);
+            }
+            count += 3;
+        }
+        if (count == 0)
+            continue;
+        accessors.append(QJsonObject{{QStringLiteral("bufferView"), view(indices, 34963)}, {QStringLiteral("componentType"), 5125},
+                                     {QStringLiteral("count"), count}, {QStringLiteral("type"), QStringLiteral("SCALAR")}});
+        primitives.append(QJsonObject{{QStringLiteral("attributes"), attributes}, {QStringLiteral("indices"), int(accessors.size() - 1)},
+                                      {QStringLiteral("material"), int(m)}});
+    }
+    align();
+    QJsonObject gltf{
+        {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")}, {QStringLiteral("generator"), QStringLiteral("lxcad")}}},
+        {QStringLiteral("scene"), 0},
+        {QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}}},
+        {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("mesh"), 0}}}},
+        {QStringLiteral("materials"), materialList},
+        {QStringLiteral("meshes"), QJsonArray{QJsonObject{{QStringLiteral("primitives"), primitives}}}},
+        {QStringLiteral("buffers"), QJsonArray{QJsonObject{{QStringLiteral("byteLength"), int(bin.size())}}}},
+        {QStringLiteral("bufferViews"), views},
+        {QStringLiteral("accessors"), accessors},
+    };
+    if (!images.isEmpty()) {
+        gltf.insert(QStringLiteral("images"), images);
+        gltf.insert(QStringLiteral("textures"), textures);
+    }
+    QByteArray json = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
+    while (json.size() % 4)
+        json.append(' ');
+    QByteArray out;
+    const auto put = [&out](quint32 v) {
+        const quint32 le = qToLittleEndian(v);
+        out.append(reinterpret_cast<const char *>(&le), 4);
+    };
+    put(0x46546C67);
+    put(2);
+    put(quint32(12 + 8 + json.size() + 8 + bin.size()));
+    put(quint32(json.size()));
+    put(0x4E4F534A);
+    out.append(json);
+    put(quint32(bin.size()));
+    put(0x004E4942);
+    out.append(bin);
+    return out;
+}
+
 Mesh parse3ds(const QByteArray &data) {
     Mesh out;
     const auto at = [&data](qsizetype pos, auto zero) {
@@ -254,6 +366,32 @@ Mesh parse(const QByteArray &data) {
         return *count > 0 && *start + qsizetype(*count - 1) * *stride + elementSize <= bin.size();
     };
 
+    // Its materials: a colour, and a picture from the buffer or a data: URL.
+    const QJsonArray textures = doc.value(QStringLiteral("textures")).toArray();
+    const QJsonArray images = doc.value(QStringLiteral("images")).toArray();
+    for (const QJsonValue mv : doc.value(QStringLiteral("materials")).toArray()) {
+        const QJsonObject pbr = mv.toObject().value(QStringLiteral("pbrMetallicRoughness")).toObject();
+        Material material;
+        const QJsonArray f = pbr.value(QStringLiteral("baseColorFactor")).toArray();
+        if (f.size() >= 3)
+            material.color = QColor::fromRgbF(float(f[0].toDouble()), float(f[1].toDouble()), float(f[2].toDouble()));
+        if (pbr.contains(QStringLiteral("baseColorTexture"))) {
+            const int texture = pbr.value(QStringLiteral("baseColorTexture")).toObject().value(QStringLiteral("index")).toInt(-1);
+            const QJsonObject image = images.at(textures.at(texture).toObject().value(QStringLiteral("source")).toInt(-1)).toObject();
+            const QString uri = image.value(QStringLiteral("uri")).toString();
+            if (uri.startsWith(QLatin1String("data:"))) {
+                material.image = QByteArray::fromBase64(uri.mid(uri.indexOf(QLatin1Char(',')) + 1).toLatin1());
+            } else if (image.contains(QStringLiteral("bufferView"))) {
+                const QJsonObject v = views.at(image.value(QStringLiteral("bufferView")).toInt()).toObject();
+                const qsizetype at = qsizetype(v.value(QStringLiteral("byteOffset")).toDouble()), length = qsizetype(v.value(QStringLiteral("byteLength")).toDouble());
+                if (v.value(QStringLiteral("buffer")).toInt() == 0 && at >= 0 && length > 0 && at + length <= bin.size())
+                    material.image = bin.mid(at, length);
+            }
+        }
+        out.materials << material;
+    }
+    bool anyUv = false;
+
     auto addMesh = [&](int meshIndex, const QMatrix4x4 &m) {
         for (const QJsonValue pv : meshes.at(meshIndex).toObject().value(QStringLiteral("primitives")).toArray()) {
             const QJsonObject prim = pv.toObject();
@@ -273,6 +411,26 @@ Mesh parse(const QByteArray &data) {
                 std::memcpy(v, bin.constData() + start + i * stride, 12);
                 out.points.append(m.map(QVector3D(v[0], v[1], v[2])));
             }
+            // Where each point is on its material's picture.
+            const int uv = prim.value(QStringLiteral("attributes")).toObject().value(QStringLiteral("TEXCOORD_0")).toInt(-1);
+            qsizetype uvStart = 0, uvStride = 0;
+            int uvCount = 0;
+            const bool hasUv = uv >= 0 && accessors.at(uv).toObject().value(QStringLiteral("componentType")).toInt() == 5126
+                               && place(uv, 8, &uvStart, &uvStride, &uvCount) && uvCount == count;
+            out.uvs.resize(base);
+            for (int i = 0; i < count; ++i) {
+                float t[2] = {0, 0};
+                if (hasUv)
+                    std::memcpy(t, bin.constData() + uvStart + i * uvStride, 8);
+                out.uvs.append(QVector2D(t[0], t[1]));
+            }
+            anyUv = anyUv || hasUv;
+            const int material = prim.value(QStringLiteral("material")).toInt(-1);
+            const qsizetype before = out.triangles.size();
+            const auto tagged = qScopeGuard([&] {
+                for (qsizetype t = before; t + 2 < out.triangles.size(); t += 3)
+                    out.materialOf << (material < out.materials.size() ? material : -1);
+            });
             if (!prim.contains(QStringLiteral("indices"))) {
                 for (int i = 0; i + 2 < count; i += 3)
                     out.triangles << base + quint32(i) << base + quint32(i + 1) << base + quint32(i + 2);
@@ -315,6 +473,12 @@ Mesh parse(const QByteArray &data) {
     } else {
         for (int i = 0; i < meshes.size(); ++i)
             addMesh(i, QMatrix4x4());
+    }
+    if (!anyUv)
+        out.uvs.clear();
+    if (std::all_of(out.materialOf.cbegin(), out.materialOf.cend(), [](int m) { return m < 0; })) {
+        out.materialOf.clear();
+        out.materials.clear();
     }
     return out;
 }

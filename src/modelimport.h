@@ -1,5 +1,7 @@
 #pragma once
 
+#include "glb.h"
+
 #include <QList>
 #include <QString>
 #include <QVector3D>
@@ -12,6 +14,12 @@ struct Model {
     QList<QVector3D> points;   // in the file's own units and axes
     QList<quint32> triangles;  // three indices into points a triangle
     QList<qsizetype> groups;   // where each part starts (an object, a node), in triangles
+    // What its surfaces are made of: each triangle's material (an index into
+    // materials, -1 none), each triangle corner's place on that material's
+    // picture (glTF's way: from the picture's top left), when it has pictures.
+    QList<int> materialOf;
+    QList<Glb::Material> materials;
+    QList<QVector2D> uvs;
     double unitMm = 0;         // what one of its units is in mm, when the file says (0: it doesn't)
     bool yUp = false;          // its up is Y (glTF, most .obj), not Z
     QString error;             // why it can't be read, in the app's language

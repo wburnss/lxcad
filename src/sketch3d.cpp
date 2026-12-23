@@ -718,13 +718,18 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             if (t.isProp()) {
                 const PropShape &shape = Props::shape(t.propModel);
                 const PropModel *m = PropModel::find(t.propModel);
-                for (int p = 0; p < Props::PartCount; ++p) {
+                // An imported one look by look (a picture its average colour), a built one part by part.
+                const qsizetype pieces = shape.surfaces.isEmpty() ? Props::PartCount : shape.surfaces.size();
+                for (qsizetype p = 0; p < pieces; ++p) {
+                    const bool look = !shape.surfaces.isEmpty();
+                    const PropShape::Mesh &piece = look ? shape.surfaces[p] : shape.parts[size_t(p)];
                     // Fewer triangles: a sketch draws each, and the shape reads the same.
                     Glb::Mesh coarse;
-                    coarse.points = shape.parts[size_t(p)].points;
-                    coarse.triangles = shape.parts[size_t(p)].triangles;
+                    coarse.points = piece.points;
+                    coarse.triangles = piece.triangles;
                     coarse = Glb::simplify(coarse, 30);
-                    const QColor base = p == Props::Body && !t.color.isEmpty() ? QColor(t.color) : m ? m->colors[size_t(p)] : QColor(90, 90, 96);
+                    const QColor base = look ? (shape.looks[p].image.isEmpty() && !t.color.isEmpty() ? QColor(t.color) : shape.looks[p].average)
+                                      : p == Props::Body && !t.color.isEmpty() ? QColor(t.color) : m ? m->colors[size_t(p)] : QColor(90, 90, 96);
                     const QColor tone = base.lighter(150);
                     for (qsizetype i = 0; i + 2 < coarse.triangles.size(); i += 3)
                         face({Props::place(t, coarse.points[coarse.triangles[i]]), Props::place(t, coarse.points[coarse.triangles[i + 1]]),
