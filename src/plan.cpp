@@ -1,4 +1,6 @@
 #include "plan.h"
+#include "props.h"
+#include "sheetimage.h"
 #include "linearray.h"
 #include "subwoofer.h"
 #include "structure.h"
@@ -236,6 +238,8 @@ QJsonObject tapeToJson(const Tape &t) {
                 array.insert(QStringLiteral("frameKg"), t.arrayFrameKg);
             o.insert(QStringLiteral("array"), array);
         }
+        if (t.isProp())
+            o.insert(QStringLiteral("prop"), t.propModel);
         if (t.isSubBlock())
             o.insert(QStringLiteral("subs"), QJsonObject{{QStringLiteral("model"), t.subModel}, {QStringLiteral("count"), t.subCount},
                                                          {QStringLiteral("stack"), t.subStack}, {QStringLiteral("cardioid"), t.subCardioid}});
@@ -293,6 +297,8 @@ Tape tapeFromJson(const QJsonObject &o) {
             t.arrayFrameKg = array.value(QStringLiteral("frameKg")).toDouble(-1);
         }
     }
+    if (t.isBox() && t.role == QLatin1String("prop") && PropModel::find(o.value(QStringLiteral("prop")).toString()))
+        t.propModel = o.value(QStringLiteral("prop")).toString();
     if (const QJsonObject subs = o.value(QStringLiteral("subs")).toObject(); t.isBox() && t.role == QLatin1String("sub")) {
         if (const SubModel *m = SubModel::find(subs.value(QStringLiteral("model")).toString())) {
             t.subModel = m->id;
@@ -691,7 +697,7 @@ void Plan::setVenue(const QString &venue) {
 }
 
 namespace {
-const char *const kContactKeys[] = {"firstName", "lastName", "role", "company", "phone", "email"};
+const char *const kContactKeys[] = {"firstName", "lastName", "role", "company", "phone", "email", "logo"};
 QString *contactField(Plan::Contact &c, const QString &key) {
     if (key == QLatin1String("firstName")) return &c.firstName;
     if (key == QLatin1String("lastName")) return &c.lastName;
@@ -699,6 +705,7 @@ QString *contactField(Plan::Contact &c, const QString &key) {
     if (key == QLatin1String("company")) return &c.company;
     if (key == QLatin1String("phone")) return &c.phone;
     if (key == QLatin1String("email")) return &c.email;
+    if (key == QLatin1String("logo")) return &c.logo;
     return nullptr;
 }
 } // namespace
@@ -1073,6 +1080,7 @@ void Plan::paintSheetPage(QPainter &painter, const QRectF &page, double dpmm, co
         laidFlat().paintSheet(painter, page, dpmm, nullptr, QStringLiteral("top"));
     else
         paintSheet(painter, page, dpmm, nullptr, kind);
+    paintPageImages(painter, page, dpmm, kind, report);
 }
 
 void Plan::beginBlockMove() {
@@ -1262,6 +1270,14 @@ QJsonObject Plan::toFile() const {
             drawings.insert(u.data, QString::fromLatin1(m_underlayData.value(u.data).toBase64()));
     if (!drawings.isEmpty())
         json.insert(QStringLiteral("underlayData"), drawings);
+    // The imported models its props are, each once.
+    QJsonObject models;
+    for (const Tape &t : m_tapes)
+        if (t.isProp() && Props::isImported(t.propModel) && !models.contains(t.propModel))
+            models.insert(t.propModel, QJsonObject{{QStringLiteral("name"), Props::name(t.propModel)},
+                                                   {QStringLiteral("data"), QString::fromLatin1(Props::importedData(t.propModel).toBase64())}});
+    if (!models.isEmpty())
+        json.insert(QStringLiteral("propMeshes"), models);
     return json;
 }
 
@@ -1516,6 +1532,86 @@ void Plan::moveSheetNote(const QString &id, const QString &part, double x, doubl
         }
 }
 
+QString Plan::addPageImage(const QString &page, int index, const QString &data, double x, double y, double width) {
+    const QSizeF own = SheetImage::size(data);
+    if (page.isEmpty() || own.isEmpty())
+        return {};
+    // Its printed area: the paper less its 10 mm margins (as SheetView and the PDF leave them).
+    const QSizeF paper = pageSize(page, index) - QSizeF(20, 20);
+    if (width <= 0)
+        width = std::min(60.0, paper.width() / 3);
+    // Not taller than half the page either.
+    width = std::min(width, paper.height() / 2 * own.width() / own.height());
+    const double height = width * own.height() / own.width();
+    PageImage image{newUuid(), page, std::max(0, index), QRectF(x - width / 2, y - height / 2, width, height), data};
+    checkpoint();
+    m_pageImages.append(image);
+    commit();
+    return image.id;
+}
+
+QVariantMap Plan::pageImage(const QString &id) const {
+    for (const PageImage &image : m_pageImages)
+        if (image.id == id)
+            return {{QStringLiteral("id"), image.id}, {QStringLiteral("page"), image.page}, {QStringLiteral("index"), image.index},
+                    {QStringLiteral("rect"), image.rect}};
+    return {};
+}
+
+void Plan::movePageImage(const QString &id, double x, double y) {
+    for (PageImage &image : m_pageImages)
+        if (image.id == id) {
+            if (image.rect.topLeft() == QPointF(x, y))
+                return;
+            image.rect.moveTopLeft(QPointF(x, y));
+            commit();
+            return;
+        }
+}
+
+void Plan::resizePageImage(const QString &id, double width) {
+    for (PageImage &image : m_pageImages)
+        if (image.id == id) {
+            width = std::clamp(width, 3.0, 1200.0);
+            if (width == image.rect.width())
+                return;
+            image.rect.setSize(QSizeF(width, width * image.rect.height() / image.rect.width()));
+            commit();
+            return;
+        }
+}
+
+void Plan::removePageImage(const QString &id) {
+    for (qsizetype i = 0; i < m_pageImages.size(); ++i)
+        if (m_pageImages[i].id == id) {
+            checkpoint();
+            m_pageImages.removeAt(i);
+            commit();
+            return;
+        }
+}
+
+void Plan::stackPageImage(const QString &id, bool front) {
+    for (qsizetype i = 0; i < m_pageImages.size(); ++i)
+        if (m_pageImages[i].id == id) {
+            checkpoint();
+            const PageImage image = m_pageImages.takeAt(i);
+            if (front)
+                m_pageImages.append(image);
+            else
+                m_pageImages.prepend(image);
+            commit();
+            return;
+        }
+}
+
+void Plan::paintPageImages(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int index) const {
+    for (const PageImage &image : m_pageImages)
+        if (image.page == kind && image.index == index)
+            SheetImage::paint(painter, image.data,
+                              QRectF(page.topLeft() + image.rect.topLeft() * dpmm, image.rect.size() * dpmm));
+}
+
 void Plan::moveLegendEntry(const QString &key, int delta) {
     QStringList keys = legendKeys();
     const qsizetype i = keys.indexOf(key), j = i + delta;
@@ -1616,6 +1712,13 @@ QString Plan::copySheetPage(const QString &page) {
             n.page = copy;
             m_sheetNotes.append(n);
         }
+    for (qsizetype i = 0, count = m_pageImages.size(); i < count; ++i)
+        if (m_pageImages[i].page == page) {
+            PageImage image = m_pageImages[i];
+            image.id = newUuid();
+            image.page = copy;
+            m_pageImages.append(image);
+        }
     m_sheetPages.insert(at + 1, copy);
     commit();
     return copy;
@@ -1635,6 +1738,7 @@ void Plan::forgetPage(const QString &page) {
     m_sheetOffsets.remove(page);
     m_pageLooks.remove(page);
     m_sheetNotes.removeIf([&](const SheetNote &n) { return n.page == page; });
+    m_pageImages.removeIf([&](const PageImage &image) { return image.page == page; });
 }
 
 void Plan::setPageName(const QString &page, const QString &name) {
@@ -3748,6 +3852,8 @@ void Plan::setSelected(const QString &key, const QVariant &value) {
             }
             if (t.role != QLatin1String("sub"))
                 t.subModel.clear();
+            if (t.role != QLatin1String("prop"))
+                t.propModel.clear();
         } else if (key == QLatin1String("flip") && (t.isDoor() || t.isBarrier())) {
             t.flip = value.toBool();
         } else if ((key == QLatin1String("x") || key == QLatin1String("y")) && m_selection.size() == 1) {
@@ -5696,6 +5802,7 @@ void Plan::updateSelectionInfo() {
                 info.insert(QStringLiteral("role"), t->role);
                 info.insert(QStringLiteral("lineArray"), t->isLineArray());
                 info.insert(QStringLiteral("subBlock"), t->isSubBlock());
+                info.insert(QStringLiteral("propModel"), t->propModel);
                 if (t->isBarrier())
                     info.insert(QStringLiteral("flip"), t->flip);
                 info.insert(QStringLiteral("base"), qRound(t->base));
@@ -6021,6 +6128,19 @@ QJsonObject Plan::toJson() const {
              }
              return QJsonValue(list);
          }()},
+        {QStringLiteral("pageImages"), m_pageImages.isEmpty() ? QJsonValue() : [this] {
+             QJsonArray list;
+             for (const PageImage &image : m_pageImages) {
+                 QJsonObject o{{QStringLiteral("id"), image.id}, {QStringLiteral("page"), image.page},
+                               {QStringLiteral("rect"), QJsonArray{std::round(image.rect.x() * 10) / 10, std::round(image.rect.y() * 10) / 10,
+                                                                  std::round(image.rect.width() * 10) / 10, std::round(image.rect.height() * 10) / 10}},
+                               {QStringLiteral("data"), image.data}};
+                 if (image.index != 0)
+                     o.insert(QStringLiteral("index"), image.index);
+                 list.append(o);
+             }
+             return QJsonValue(list);
+         }()},
         {QStringLiteral("legendOrder"), m_legendOrder.isEmpty() ? QJsonValue() : QJsonValue(QJsonArray::fromStringList(m_legendOrder))},
         {QStringLiteral("legendTexts"), m_legendTexts.isEmpty() ? QJsonValue() : [this] {
              QJsonObject o;
@@ -6121,6 +6241,16 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
             *error = tr("This is not an LXCAD file");
         return false;
     }
+    // Its imported models, known before the props that are them are read.
+    const QJsonObject propMeshes = json.value(QStringLiteral("propMeshes")).toObject();
+    for (auto it = propMeshes.begin(); it != propMeshes.end(); ++it) {
+        const QJsonObject o = it.value().toObject();
+        if (it.key().startsWith(QLatin1String("imported-")))
+            Props::addImportedData(it.key(), o.value(QStringLiteral("name")).toString(),
+                                   QByteArray::fromBase64(o.value(QStringLiteral("data")).toString().toLatin1()));
+    }
+    if (!propMeshes.isEmpty())
+        emit propModelsChanged();
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
     m_contacts.clear();
@@ -6216,6 +6346,17 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
                         o.value(QStringLiteral("text")).toString(), std::clamp(o.value(QStringLiteral("size")).toDouble(1), 0.4, 5.0)};
             if (isDrawingPage(n.page) && at.size() == 2 && tip.size() == 2)
                 m_sheetNotes.append(n);
+        }
+        m_pageImages.clear();
+        for (const QJsonValue &v : json.value(QStringLiteral("pageImages")).toArray()) {
+            const QJsonObject o = v.toObject();
+            const QJsonArray r = o.value(QStringLiteral("rect")).toArray();
+            PageImage image{o.value(QStringLiteral("id")).toString(newUuid()), o.value(QStringLiteral("page")).toString(),
+                            std::max(0, o.value(QStringLiteral("index")).toInt()),
+                            QRectF(r.at(0).toDouble(), r.at(1).toDouble(), r.at(2).toDouble(), r.at(3).toDouble()),
+                            o.value(QStringLiteral("data")).toString()};
+            if (!image.page.isEmpty() && r.size() == 4 && image.rect.width() > 0 && image.rect.height() > 0 && !image.data.isEmpty())
+                m_pageImages.append(image);
         }
         m_legendTexts.clear();
         const QJsonObject texts = json.value(QStringLiteral("legendTexts")).toObject();
@@ -6436,6 +6577,7 @@ void Plan::clear() {
     m_pageLooks.clear();
     m_legendRotations.clear();
     m_sheetNotes.clear();
+    m_pageImages.clear();
     for (SketchView &v : m_sketchViews)
         v.portrait = false;
     m_groupNames.clear();

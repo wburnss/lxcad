@@ -251,7 +251,7 @@ ColumnLayout {
                 }
             }
 
-            Menu {
+            AppMenu {
                 id: layerMenu
                 MenuItem { text: qsTr("Rename"); onTriggered: panel.editing = row.modelData.uuid }
                 MenuItem {

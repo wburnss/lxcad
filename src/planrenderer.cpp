@@ -1,4 +1,5 @@
 #include "planrenderer.h"
+#include "props.h"
 #include "linearray.h"
 #include "subwoofer.h"
 #include "barrier.h"
@@ -185,6 +186,32 @@ void paintLineArray(QPainter &painter, const QTransform &t, const Tape &shape, c
         painter.drawText(r, Qt::AlignCenter, QStringLiteral("%1 × %2").arg(m->name).arg(shape.arrayCount));
 }
 
+// A prop from above: each of its volumes, what is higher drawn over what is
+// lower, a little ink in each, as a furniture plan draws a chair or someone.
+void paintProp(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
+    const PropShape &prop = Props::shape(shape.propModel);
+    const QVector3D size = prop.size;
+    if (size.x() <= 0 || size.y() <= 0)
+        return;
+    const QSizeF box = shape.size();
+    const QPointF c = shape.middle();
+    const QTransform local = QTransform().translate(c.x(), c.y()).rotate(shape.rotation).scale(box.width() / size.x(), box.height() / size.y()) * t;
+    const auto mix = [&](double share) {
+        const QColor b = style.background;
+        return QColor::fromRgbF(float(b.redF() + (ink.redF() - b.redF()) * share), float(b.greenF() + (ink.greenF() - b.greenF()) * share),
+                                float(b.blueF() + (ink.blueF() - b.blueF()) * share));
+    };
+    // Clothes, wood: light; skin lighter; black parts dark; an instrument, metal between.
+    const std::array<QColor, Props::PartCount> fills{mix(0.16), mix(0.08), mix(0.45), mix(0.28), mix(0.3)};
+    QPen pen(ink, style.lineWidth * 0.8);
+    pen.setJoinStyle(Qt::RoundJoin);
+    painter.setPen(pen);
+    for (const PropShape::Outline &o : prop.plan) {
+        painter.setBrush(fills[size_t(std::clamp(o.part, 0, int(Props::PartCount) - 1))]);
+        painter.drawPath(local.map(o.path));
+    }
+}
+
 // A block of subs from above: each column of them, an arrow the way each
 // fires (both ways in a column with one turned back), and what they are.
 void paintSubs(QPainter &painter, const QTransform &t, const Tape &shape, const QColor &ink, const PlanStyle &style) {
@@ -295,6 +322,11 @@ void paintShape(QPainter &painter, const QTransform &t, const Tape &shape, const
     }
     if (shape.isSubBlock()) {
         paintSubs(painter, t, shape, ink, style);
+        painter.restore();
+        return;
+    }
+    if (shape.isProp() && shape.onPlan()) {
+        paintProp(painter, t, shape, ink, style);
         painter.restore();
         return;
     }

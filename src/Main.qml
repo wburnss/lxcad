@@ -148,6 +148,8 @@ ApplicationWindow {
     property real wallTall: 4000
     property real barrierDeep: 1000
     property real barrierTall: 1200
+    // The model the Draw tool puts down with a click (Plan.propModels).
+    property string propModel: "person"
     property string subModel: "la-ks28"
     property int subStack: 1
     // A line array made from a line or an outline: whose cabinets, how many, its frame's top.
@@ -447,6 +449,19 @@ ApplicationWindow {
     Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "L"; enabled: !win.typing; onActivated: planView.showPatch = !planView.showPatch }
     Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = [2, 0, 4, 1, 3][win.mode] }
+    // Shift+Tab: through the plot's views, top, front, back, sides, then all four together.
+    Shortcut {
+        sequences: ["Backtab", "Shift+Backtab", "Shift+Tab"]
+        enabled: !win.typing
+        onActivated: {
+            const views = ["top", "front", "back", "sideLeft", "side"]
+            if (win.mode === 4) { win.plotView = "top"; win.mode = 0; return }
+            if (win.mode !== 0) { win.mode = 0; return }
+            const i = views.indexOf(win.plotView)
+            if (i === views.length - 1) win.mode = 4
+            else win.plotView = views[i + 1]
+        }
+    }
     Shortcut { sequences: ["/", StandardKey.Find]; onActivated: libraryPane.focusSearch() }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: shareDialog.open() }
     Shortcut { sequence: "I"; enabled: !win.typing; onActivated: backend.chooseGdtf() }
@@ -510,16 +525,20 @@ ApplicationWindow {
                         objectName: "plotTab"
                         text: qsTr("Plot") + " · " + (win.mode === 4 ? qsTr("All") : win.viewNames[win.plotView])
                         checked: win.mode === 0 || win.mode === 4
-                        // A click goes back to the plot as it was seen last; a right click lists its views.
-                        onClicked: win.mode = win.plotAll ? 4 : 0
+                        // A click goes back to the plot as it was seen last; on the plot
+                        // already, it lists its views, as a right click does anywhere.
+                        onClicked: {
+                            if (win.mode === 0 || win.mode === 4) plotMenu.open()
+                            else win.mode = win.plotAll ? 4 : 0
+                        }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
                             onTapped: plotMenu.open()
                         }
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
-                        ToolTip.text: qsTr("Right click for the views: top, front, back, sides or all")
-                        Menu {
+                        ToolTip.text: qsTr("Click again (or right click) for the views: top, front, back, sides or all · Shift+Tab goes through them")
+                        AppMenu {
                             id: plotMenu
                             y: plotTab.height
                             Repeater {
@@ -637,10 +656,9 @@ ApplicationWindow {
                         text: qsTr("Recent")
                         visible: backend.recentFiles.length > 0
                         onClicked: recentMenu.open()
-                        Menu {
+                        AppMenu {
                             id: recentMenu
                             y: recentButton.height
-                            width: 420
                             Material.roundedScale: theme.radius
                             Instantiator {
                                 model: backend.recentFiles
@@ -664,7 +682,7 @@ ApplicationWindow {
                         id: exportButton
                         text: qsTr("Export")
                         onClicked: exportMenu.open()
-                        Menu {
+                        AppMenu {
                             id: exportMenu
                             y: exportButton.height
                             Material.roundedScale: theme.radius
@@ -682,13 +700,42 @@ ApplicationWindow {
                         text: "⚙"
                         font.pixelSize: 16
                         onClicked: gearMenu.open()
-                        Menu {
+                        AppMenu {
                             id: gearMenu
                             objectName: "gearMenu"
                             y: gearButton.height
                             Material.roundedScale: theme.radius
                             MenuItem { objectName: "gearGuide"; text: qsTr("User guide (F1)"); onTriggered: guide.open() }
                             MenuItem { text: qsTr("Shortcuts (?)"); onTriggered: help.open() }
+                            MenuSeparator {}
+                            // The accent, from the layers' palette; none follows the Omarchy theme.
+                            AppMenu {
+                                id: accentMenu
+                                objectName: "gearAccent"
+                                title: qsTr("Accent color")
+                                Item {
+                                    implicitWidth: accentSwatches.implicitWidth + 24
+                                    implicitHeight: accentSwatches.implicitHeight + accentNote.implicitHeight + 24
+                                    Column {
+                                        x: 12; y: 8
+                                        spacing: 8
+                                        ColorSwatches {
+                                            id: accentSwatches
+                                            objectName: "accentSwatches"
+                                            width: 13 * 20 + 12 * 3
+                                            current: theme.accentChoice
+                                            noneText: qsTr("The theme's accent")
+                                            onPicked: (color) => theme.accentChoice = color
+                                        }
+                                        Label {
+                                            id: accentNote
+                                            text: theme.accentChoice === "" ? qsTr("Following the Omarchy theme") : qsTr("Crossed out: back to the theme's")
+                                            color: win.muted
+                                            font.pixelSize: 11
+                                        }
+                                    }
+                                }
+                            }
                             MenuSeparator {}
                             MenuItem {
                                 objectName: "gearGuideAuto"
@@ -786,6 +833,19 @@ ApplicationWindow {
                                 function onDrawingLaid(uuid) { fitLater.restart() }
                             }
 
+                            // A 3D model file dropped on the plan: a model, standing where it is dropped.
+                            DropArea {
+                                anchors.fill: parent
+                                keys: ["text/uri-list"]
+                                onEntered: (drag) => drag.accepted = drag.hasUrls && /\.(glb|gltf|obj|stl|dae|3ds|skp)$/i.test(drag.urls[0].toString())
+                                onDropped: (drop) => {
+                                    const id = backend.importModel(drop.urls[0].toString())
+                                    if (id === "") return
+                                    const at = planView.toPlan(drop.x, drop.y)
+                                    plan.addProp(id, at.x, at.y, 0)
+                                    drop.accept()
+                                }
+                            }
                             MouseArea {
                                 id: planArea
                                 onContainsMouseChanged: if (containsMouse) win.activeView = "top"
@@ -982,6 +1042,12 @@ ApplicationWindow {
                                         if (e.points === undefined) e = plan.underlayElementAt(pressPlan.x, pressPlan.y, tolerance)
                                         if (e.points === undefined) { banding = true; return }
                                         win.pick(e, mouse.modifiers & Qt.ShiftModifier)
+                                        return
+                                    }
+                                    // A model too, standing there facing the audience (turned in the inspector).
+                                    if (win.tool === "shape" && win.drawShape === "prop") {
+                                        const at = pipePoint(mouse.x, mouse.y, mouse.modifiers & Qt.ShiftModifier)
+                                        plan.addProp(win.propModel, at.x, at.y, 0)
                                         return
                                     }
                                     // A stand goes down with one click, where its tube stands.
@@ -1206,7 +1272,7 @@ ApplicationWindow {
                                 }
                             }
 
-                            Menu {
+                            AppMenu {
                                 id: planMenu
                                 objectName: "planMenu"
                                 property point at
@@ -1235,7 +1301,7 @@ ApplicationWindow {
                                     text: qsTr("Put the 0 here")
                                     onTriggered: win.originAt(planMenu.at)
                                 }
-                            Menu {
+                            AppMenu {
                                 title: qsTr("Align")
                                 enabled: plan.selection.length >= 2
                                 MenuItem { text: qsTr("Across (X)"); onTriggered: plan.alignSelection("x") }
@@ -1322,6 +1388,8 @@ ApplicationWindow {
                                                                      : qsTr("Click where it ends · Shift for any angle · Esc to cancel"))
                                                                   : win.drawShape === "stand"
                                                                   ? qsTr("Click where the stand goes · fixtures put on its base stand on its top · Esc to stop")
+                                                                  : win.drawShape === "prop"
+                                                                  ? qsTr("Click where it stands, facing the audience · on a stage, it stands on its top · turn it in the inspector · Esc to stop")
                                                                   : win.drawShape === "note"
                                                                   ? qsTr("Click what the note points at · click there again for no arrow · Esc to stop")
                                                                   : win.drawShape === "dimension"
@@ -1362,7 +1430,7 @@ ApplicationWindow {
                                 text: qsTr("Top")
                                 font.pixelSize: 12
                                 font.bold: true
-                                color: win.activeView === "top" ? theme.accent : win.viewMuted
+                                color: win.activeView === "top" ? theme.accentText : win.viewMuted
                             }
                             // A tilted structure: seen as it hangs, or laid flat as on the ground.
                             Row {
@@ -1436,6 +1504,7 @@ ApplicationWindow {
                                             { kind: "box", label: qsTr("Box") },
                                             { kind: "drape", label: qsTr("Drape") },
                                             { kind: "stand", label: qsTr("Stand") },
+                                            { kind: "prop", label: qsTr("Model") },
                                             { kind: "note", label: qsTr("Note") },
                                             { kind: "dimension", label: qsTr("Dimension") }
                                         ]
@@ -1445,6 +1514,14 @@ ApplicationWindow {
                                             objectName: "shape_" + modelData.kind
                                             text: modelData.label
                                             highlighted: on
+                                            // Drawn by hand: lit, Material writes it white whatever the accent.
+                                            contentItem: Label {
+                                                text: parent.text
+                                                font: parent.font
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                            }
                                             flat: !on
                                             focusPolicy: Qt.NoFocus
                                             font.pixelSize: 12
@@ -1457,6 +1534,39 @@ ApplicationWindow {
                                             onClicked: { win.drawShape = modelData.kind; planArea.pipeStarted = false; planView.pipePreview = false }
                                         }
                                     }
+                                }
+                                // Which model a click puts down: someone, a musician, furniture.
+                                ComboBox {
+                                    id: propPicker
+                                    objectName: "propPicker"
+                                    visible: win.drawShape === "prop"
+                                    Layout.preferredWidth: 338
+                                    property int known: 0
+                                    readonly property var models: { known; return plan.propModels() }
+                                    Connections { target: plan; function onPropModelsChanged() { propPicker.known++ } }
+                                    model: models.map(m => m.categoryName + " · " + m.name)
+                                    currentIndex: Math.max(0, models.findIndex(m => m.id === win.propModel))
+                                    Material.roundedScale: theme.radius
+                                    font.pixelSize: 12
+                                    onActivated: (i) => win.propModel = models[i].id
+                                }
+                                // A model from a file: SketchUp's, Blender's, a maker's (glTF, OBJ, STL, Collada, 3DS).
+                                Button {
+                                    objectName: "importModel"
+                                    visible: win.drawShape === "prop"
+                                    text: qsTr("Import a 3D Model…")
+                                    flat: true
+                                    implicitHeight: 32
+                                    topInset: 0
+                                    bottomInset: 0
+                                    font.pixelSize: 12
+                                    Material.roundedScale: theme.radius
+                                    onClicked: backend.chooseModel()
+                                }
+                                Connections {
+                                    target: backend
+                                    // The model just imported is the one a click puts down.
+                                    function onModelImported(id) { win.propModel = id; win.drawShape = "prop" }
                                 }
                             }
                         }
@@ -1733,7 +1843,7 @@ ApplicationWindow {
                                     Layout.preferredWidth: 300
                                     wrapMode: Text.WordWrap
                                     font.pixelSize: 11
-                                    color: theme.accent
+                                    color: theme.accentText
                                     text: qsTr("Click its underside, then its top, in the front or side view")
                                 }
                                 // Which side of the line walls and barriers go, shown dashed while their button is pointed at.
@@ -1990,6 +2100,14 @@ ApplicationWindow {
                                                     objectName: "maker" + (modelData || "All")
                                                     text: modelData || qsTr("All makers")
                                                     highlighted: on
+                                                    // Drawn by hand: lit, Material writes it white whatever the accent.
+                                                    contentItem: Label {
+                                                        text: parent.text
+                                                        font: parent.font
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                                    }
                                                     flat: !on
                                                     focusPolicy: Qt.NoFocus
                                                     font.pixelSize: 12
@@ -2021,6 +2139,14 @@ ApplicationWindow {
                                                     objectName: "shape" + (modelData || "All")
                                                     text: modelData ? trussPicker.shapeName(modelData) : qsTr("All shapes")
                                                     highlighted: on
+                                                    // Drawn by hand: lit, Material writes it white whatever the accent.
+                                                    contentItem: Label {
+                                                        text: parent.text
+                                                        font: parent.font
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                                    }
                                                     flat: !on
                                                     focusPolicy: Qt.NoFocus
                                                     font.pixelSize: 12
@@ -2114,7 +2240,17 @@ ApplicationWindow {
                                             focusPolicy: Qt.NoFocus
                                             font.pixelSize: 12
                                             implicitHeight: 32
-                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                            // Whole: as wide as its text, the same padding lit or not.
+                                            leftPadding: 10
+                                            rightPadding: 10
+                                            // Drawn by hand: lit, Material writes it white whatever the accent.
+                                            contentItem: Label {
+                                                text: parent.text
+                                                font: parent.font
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: parent.on ? theme.accentForeground : theme.foreground
+                                            }
                                             topInset: 0
                                             bottomInset: 0
                                             Material.roundedScale: theme.radius
@@ -2146,7 +2282,17 @@ ApplicationWindow {
                                             focusPolicy: Qt.NoFocus
                                             font.pixelSize: 12
                                             implicitHeight: 32
-                                            implicitWidth: Math.max(52, contentItem.implicitWidth + 16)
+                                            // Whole: as wide as its text, the same padding lit or not.
+                                            leftPadding: 10
+                                            rightPadding: 10
+                                            // Drawn by hand: lit, Material writes it white whatever the accent.
+                                            contentItem: Label {
+                                                text: parent.text
+                                                font: parent.font
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: parent.on ? theme.accentForeground : theme.foreground
+                                            }
                                             topInset: 0
                                             bottomInset: 0
                                             Material.roundedScale: theme.radius
@@ -2384,6 +2530,14 @@ ApplicationWindow {
                                         checkable: true
                                         checked: modelData.on
                                         highlighted: modelData.on
+                                        // Drawn by hand: lit, Material writes it white whatever the accent.
+                                        contentItem: Label {
+                                            text: parent.text
+                                            font: parent.font
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                            color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                        }
                                         flat: !modelData.on
                                         focusPolicy: Qt.NoFocus
                                         font.pixelSize: 12
@@ -2423,6 +2577,7 @@ ApplicationWindow {
                             ScrollBar.vertical: ScrollBar {}
                             SimulatorPanel {
                                 id: simPanel
+                                objectName: "simPanel"
                                 width: 300
                                 height: implicitHeight
                                 Connections {
@@ -2496,8 +2651,17 @@ ApplicationWindow {
                                 property point noteEnd
                                 property string noteId: ""
                                 property string notePart: ""
+                                // A picture of the page dragged by its middle, or by its corner to resize it.
+                                property string imageId: ""
+                                property bool imageResizing: false
+                                property point imageGrab // where it was taken, mm from its top left
+                                readonly property var hoverImage: containsMouse && plan.revision >= 0 && !win.sheetOverview
+                                                                  ? sheetView.imageAt(mouseX, mouseY) : ({})
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                                cursorShape: turning ? Qt.ClosedHandCursor : sheetView.kind === "3d" ? Qt.OpenHandCursor
+                                cursorShape: imageResizing || hoverImage.part === "corner" ? Qt.SizeFDiagCursor
+                                           : imageId !== "" ? Qt.ClosedHandCursor
+                                           : hoverImage.part === "body" ? Qt.OpenHandCursor
+                                           : turning ? Qt.ClosedHandCursor : sheetView.kind === "3d" ? Qt.OpenHandCursor
                                            : (blockResizing ? blockHandle : sheetView.drawing && containsMouse && plan.revision >= 0
                                                                ? sheetView.blockHandleAt(mouseX, mouseY) : "") === "side" ? Qt.SizeHorCursor
                                            : (blockResizing ? blockHandle : sheetView.drawing && containsMouse && plan.revision >= 0
@@ -2520,6 +2684,24 @@ ApplicationWindow {
                                 onPressed: (mouse) => {
                                     win.leaveFields() // the arrows and keys go to the plan again, not a field
                                     last = Qt.point(mouse.x, mouse.y)
+                                    // A picture put on the page lies over all of it: it comes first.
+                                    const image = sheetView.imageAt(mouse.x, mouse.y)
+                                    if (image.id !== undefined) {
+                                        if (mouse.button === Qt.RightButton) {
+                                            pageImageMenu.id = image.id
+                                            pageImageMenu.popup()
+                                            return
+                                        }
+                                        if (mouse.button === Qt.LeftButton) {
+                                            const r = plan.pageImage(image.id).rect
+                                            const p = sheetView.toPage(mouse.x, mouse.y)
+                                            imageId = image.id
+                                            imageResizing = image.part === "corner"
+                                            imageGrab = Qt.point(p.x - r.x, p.y - r.y)
+                                            plan.beginBlockMove()
+                                            return
+                                        }
+                                    }
                                     // A right click on a label: its size on the sheet.
                                     if (sheetView.drawing && mouse.button === Qt.RightButton) {
                                         const note = sheetView.noteAt(mouse.x, mouse.y)
@@ -2639,6 +2821,20 @@ ApplicationWindow {
                                         last = Qt.point(mouse.x, mouse.y)
                                         return
                                     }
+                                    if (imageId !== "") {
+                                        const p = sheetView.toPage(mouse.x, mouse.y)
+                                        const r = plan.pageImage(imageId).rect
+                                        if (imageResizing) {
+                                            // The corner follows the pointer, the proportions kept:
+                                            // whichever of its width or height asks for more.
+                                            const w = Math.max(p.x - r.x, (p.y - r.y) * r.width / r.height)
+                                            plan.resizePageImage(imageId, Math.round(w * 2) / 2)
+                                        } else {
+                                            plan.movePageImage(imageId, Math.round((p.x - imageGrab.x) * 2) / 2,
+                                                               Math.round((p.y - imageGrab.y) * 2) / 2)
+                                        }
+                                        return
+                                    }
                                     if (noting) {
                                         noteEnd = Qt.point(mouse.x, mouse.y)
                                         return
@@ -2681,6 +2877,12 @@ ApplicationWindow {
                                     last = Qt.point(mouse.x, mouse.y)
                                 }
                                 onReleased: (mouse) => {
+                                    if (imageId !== "") {
+                                        plan.endBlockMove()
+                                        imageId = ""
+                                        imageResizing = false
+                                        return
+                                    }
                                     if (noting) {
                                         noting = false
                                         // Its text where the press was; dragged: an arrow to where it ended.
@@ -2792,8 +2994,50 @@ ApplicationWindow {
                                 border.color: theme.accent
                                 border.width: 1
                             }
+                            // The picture under the pointer (or being moved): its frame and its corner's grip.
+                            Item {
+                                readonly property string id: sheetMouse.imageId !== "" ? sheetMouse.imageId : (sheetMouse.hoverImage.id || "")
+                                readonly property rect r: id !== "" && plan.revision >= 0 ? sheetView.imageRect(id) : Qt.rect(0, 0, 0, 0)
+                                visible: id !== "" && r.width > 0
+                                x: r.x; y: r.y; width: r.width; height: r.height
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: "transparent"
+                                    border.color: theme.accent
+                                    border.width: 1
+                                }
+                                Rectangle {
+                                    width: 9; height: 9
+                                    x: parent.width - 5; y: parent.height - 5
+                                    color: theme.accent
+                                }
+                            }
+                            // A picture of the page: over or under the others, or out.
+                            AppMenu {
+                                id: pageImageMenu
+                                objectName: "pageImageMenu"
+                                property string id
+                                Material.roundedScale: theme.radius
+                                MenuItem { text: qsTr("Bring to the front"); onTriggered: plan.stackPageImage(pageImageMenu.id, true) }
+                                MenuItem { text: qsTr("Send to the back"); onTriggered: plan.stackPageImage(pageImageMenu.id, false) }
+                                MenuSeparator {}
+                                MenuItem { objectName: "pageImageDelete"; text: qsTr("Delete the picture"); onTriggered: plan.removePageImage(pageImageMenu.id) }
+                            }
+                            // A picture dropped on the page goes where it was dropped.
+                            DropArea {
+                                anchors.fill: parent
+                                keys: ["text/uri-list"]
+                                onDropped: (drop) => {
+                                    if (!drop.hasUrls) return
+                                    const data = backend.imageFromFile(drop.urls[0].toString())
+                                    if (data === "") return
+                                    const p = sheetView.toPage(drop.x, drop.y)
+                                    plan.addPageImage(sheetView.kind, sheetView.reportIndex, data, p.x, p.y)
+                                    drop.accept()
+                                }
+                            }
                             // A note of the page: its text, its size, or out.
-                            Menu {
+                            AppMenu {
                                 id: sheetNoteMenu
                                 objectName: "sheetNoteMenu"
                                 property string id
@@ -2805,7 +3049,7 @@ ApplicationWindow {
                                 MenuSeparator {}
                                 MenuItem { objectName: "sheetNoteDelete"; text: qsTr("Delete the note"); onTriggered: plan.removeSheetNote(sheetNoteMenu.id) }
                             }
-                            Menu {
+                            AppMenu {
                                 id: legendMenu
                                 objectName: "legendMenu"
                                 property string key
@@ -2825,7 +3069,7 @@ ApplicationWindow {
                                 }
                             }
                             // Something drawn on a drawing page: left off that page only.
-                            Menu {
+                            AppMenu {
                                 id: pageItemMenu
                                 objectName: "pageItemMenu"
                                 property string uuid
@@ -2842,7 +3086,7 @@ ApplicationWindow {
                                 }
                             }
                             // A label's size on the sheet (with the same label of the rest of the selection).
-                            Menu {
+                            AppMenu {
                                 id: labelMenu
                                 objectName: "labelMenu"
                                 property string uuid
@@ -3031,6 +3275,14 @@ ApplicationWindow {
                                 objectName: "sheetOverview"
                                 text: qsTr("Pages")
                                 highlighted: win.sheetOverview
+                                // Drawn by hand: lit, Material writes it white whatever the accent.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                }
                                 flat: !win.sheetOverview
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -3071,6 +3323,14 @@ ApplicationWindow {
                                     visible: plan.sheetPages.indexOf(modelData.kind) >= 0
                                              && sheetView.pageCount > 0 && plan.revision >= 0 && sheetView.countOf(modelData.kind) > 0
                                     highlighted: on
+                                    // Drawn by hand: lit, Material writes it white whatever the accent.
+                                    contentItem: Label {
+                                        text: parent.text
+                                        font: parent.font
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                    }
                                     flat: !on
                                     focusPolicy: Qt.NoFocus
                                     font.pixelSize: 12
@@ -3250,6 +3510,14 @@ ApplicationWindow {
                                     objectName: "paper" + modelData
                                     text: modelData
                                     highlighted: on
+                                    // Drawn by hand: lit, Material writes it white whatever the accent.
+                                    contentItem: Label {
+                                        text: parent.text
+                                        font: parent.font
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                    }
                                     flat: !on
                                     focusPolicy: Qt.NoFocus
                                     font.pixelSize: 12
@@ -3273,6 +3541,14 @@ ApplicationWindow {
                                     visible: can
                                     text: modelData.text
                                     highlighted: on
+                                    // Drawn by hand: lit, Material writes it white whatever the accent.
+                                    contentItem: Label {
+                                        text: parent.text
+                                        font: parent.font
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                    }
                                     flat: !on
                                     focusPolicy: Qt.NoFocus
                                     font.pixelSize: 12
@@ -3293,6 +3569,14 @@ ApplicationWindow {
                                 text: sheetView.view === "top" ? qsTr("Title block on the plan") : qsTr("Title block on the drawing")
                                 readonly property bool on: plan.revision >= 0 && plan.blockOnPlan(sheetView.kind)
                                 highlighted: on
+                                // Drawn by hand: lit, Material writes it white whatever the accent.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                }
                                 flat: !on
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -3314,6 +3598,14 @@ ApplicationWindow {
                                 text: qsTr("Zoom to an area")
                                 checkable: true
                                 highlighted: checked
+                                // Drawn by hand: lit, Material writes it white whatever the accent.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                }
                                 flat: !checked
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -3334,6 +3626,14 @@ ApplicationWindow {
                                 text: qsTr("Add a note")
                                 checkable: true
                                 highlighted: checked
+                                // Drawn by hand: lit, Material writes it white whatever the accent.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                }
                                 flat: !checked
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -3346,6 +3646,31 @@ ApplicationWindow {
                                 ToolTip.text: qsTr("A note on this page only: click where it goes, or drag from there to what it points at. Drag it to move it, double click to edit, right click for more")
                                 ToolTip.delay: 600
                                 onCheckedChanged: if (checked) zoomArea.checked = false
+                            }
+                            // A picture (a logo, a photo, an SVG drawing) on this page, any page:
+                            // put in its middle, then dragged where it goes, resized by its corner.
+                            Button {
+                                objectName: "pageImageAdd"
+                                text: qsTr("Add a picture…")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                font.pixelSize: 12
+                                implicitHeight: 36
+                                topInset: 0
+                                bottomInset: 0
+                                Material.roundedScale: theme.radius
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("A PNG, JPEG or SVG on this page: drag it where it goes, by its corner to resize it, right click for more. A file dropped on the page goes where it is dropped")
+                                ToolTip.delay: 600
+                                onClicked: backend.chooseImage("page")
+                            }
+                            Connections {
+                                target: backend
+                                function onImageChosen(target, data) {
+                                    if (target !== "page") return
+                                    const p = sheetView.toPage(sheetView.width / 2, sheetView.height / 2)
+                                    plan.addPageImage(sheetView.kind, sheetView.reportIndex, data, p.x, p.y)
+                                }
                             }
                             CheckBox {
                                 readonly property bool on: plan.revision >= 0 && plan.freeScale(sheetView.kind)
@@ -3422,6 +3747,14 @@ ApplicationWindow {
                                                                                    || plan.pageLine(sheetView.kind, "structure") !== 1)
                                 text: qsTr("Line weights…")
                                 highlighted: set
+                                // Drawn by hand: lit, Material writes it white whatever the accent.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                }
                                 flat: !set
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -3513,6 +3846,14 @@ ApplicationWindow {
                                 readonly property bool layersOff: plan.revision >= 0 && plan.layers.some(l => !plan.pageLayerShown(sheetView.kind, l.uuid))
                                 text: hidden > 0 ? qsTr("Shown on this page… (%1 hidden)").arg(hidden) : qsTr("Shown on this page…")
                                 highlighted: hidden > 0 || layersOff
+                                // Drawn by hand: lit, Material writes it white whatever the accent.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                }
                                 flat: !highlighted
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -3613,6 +3954,14 @@ ApplicationWindow {
                                     checkable: true
                                     checked: on
                                     highlighted: on
+                                    // Drawn by hand: lit, Material writes it white whatever the accent.
+                                    contentItem: Label {
+                                        text: parent.text
+                                        font: parent.font
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                    }
                                     flat: !on
                                     focusPolicy: Qt.NoFocus
                                     font.pixelSize: 12
@@ -3673,7 +4022,7 @@ ApplicationWindow {
                                 bottomInset: 0
                                 Material.roundedScale: theme.radius
                                 onClicked: pdfMenu.open()
-                                Menu {
+                                AppMenu {
                                     id: pdfMenu
                                     y: pdfButton.height
                                     Material.roundedScale: theme.radius
@@ -4177,6 +4526,7 @@ ApplicationWindow {
                     { keys: "U", action: qsTr("Unpatch") },
                     { keys: "L", action: qsTr("Show or hide addresses") },
                     { keys: "Tab", action: qsTr("Plot, 3D, preview or patch list") },
+                    { keys: "Shift+Tab", action: qsTr("The plot's views in turn: top, front, back, sides, all four") },
                     { keys: "3", action: qsTr("The rig in 3D") },
                     { keys: "K", action: qsTr("Sketch look in 3D: lines, fixtures as boxes") },
                     { keys: "O", action: qsTr("Simulate: light the rig from the programmer") },
@@ -4206,10 +4556,12 @@ ApplicationWindow {
                     Label {
                         Layout.preferredWidth: 110
                         text: modelData.keys
-                        color: theme.accent
+                        color: theme.accentText
                         font.bold: true
+                        Layout.alignment: Qt.AlignTop
                     }
-                    Label { Layout.preferredWidth: 330; text: modelData.action; elide: Text.ElideRight }
+                    // Whole, on as many lines as it takes.
+                    Label { Layout.preferredWidth: 330; text: modelData.action; wrapMode: Text.Wrap }
                 }
             }
         }

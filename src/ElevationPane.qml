@@ -313,7 +313,7 @@ Item {
         text: pane.title
         font.pixelSize: 12
         font.bold: true
-        color: win.activeView === pane.view ? theme.accent : win.viewMuted
+        color: win.activeView === pane.view ? theme.accentText : win.viewMuted
     }
     Label {
         visible: pane.turned
@@ -322,7 +322,7 @@ Item {
         anchors.margins: 8
         text: (pane.turnApplied > 0 ? "+" : "") + pane.turnApplied + "°"
         font.pixelSize: 13
-        color: theme.accent
+        color: theme.accentText
     }
     // What a click does while drawing.
     Rectangle {

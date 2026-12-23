@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <cmath>
 
@@ -105,7 +106,23 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     if (!events.isEmpty())
         m_events.connectToServer(events, QIODevice::ReadOnly);
     refreshRounding();
+    m_settings = directory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/ui.ini")
+                                     : directory + QStringLiteral("/lxcad-ui.ini");
+    m_accentChoice = QColor(QSettings(m_settings, QSettings::IniFormat).value(QStringLiteral("Look/accent")).toString());
     reload();
+}
+
+void Theme::setAccentChoice(const QString &color) {
+    const QColor c(color);
+    if (c.isValid() ? c == m_accentChoice : !m_accentChoice.isValid())
+        return;
+    m_accentChoice = c.isValid() ? c : QColor();
+    QSettings settings(m_settings, QSettings::IniFormat);
+    if (c.isValid())
+        settings.setValue(QStringLiteral("Look/accent"), c.name());
+    else
+        settings.remove(QStringLiteral("Look/accent"));
+    emit changed();
 }
 
 Theme::~Theme() {
@@ -178,7 +195,24 @@ QVariantMap Theme::colors() const {
         colors.insert(it.key(), it.value());
     for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
         colors.insert(it.key(), it.value());
+    colors.insert(QStringLiteral("accent"), accent());
     return colors;
+}
+
+QColor Theme::accentText() const {
+    const QColor a = accent(), bg = background(), fg = foreground();
+    const auto contrast = [](const QColor &x, const QColor &y) {
+        const double l1 = luminance(x), l2 = luminance(y);
+        return (std::max(l1, l2) + .05) / (std::min(l1, l2) + .05);
+    };
+    for (int step = 0; step <= 10; ++step) {
+        const double k = step / 10.0;
+        const QColor c = QColor::fromRgbF(float(a.redF() * (1 - k) + fg.redF() * k), float(a.greenF() * (1 - k) + fg.greenF() * k),
+                                          float(a.blueF() * (1 - k) + fg.blueF() * k));
+        if (contrast(c, bg) >= 4.5)
+            return c;
+    }
+    return fg;
 }
 
 // Black or white, whichever reads on the accent (WCAG relative luminance).

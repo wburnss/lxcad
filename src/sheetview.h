@@ -65,6 +65,13 @@ public:
     // On a drawing page: its note at (x, y), {id, part} with part "text" or
     // "tip" (its arrow's end), or empty.
     Q_INVOKABLE QVariantMap noteAt(double x, double y) const;
+    // A picture put on this page (Plan::PageImage) at (x, y): {id, part} with
+    // part "corner" (its bottom right, to resize it) or "body", or empty;
+    // one's place in pixels; and a point of the page in mm from its printed
+    // area's top left, y down (where pictures are put).
+    Q_INVOKABLE QVariantMap imageAt(double x, double y) const;
+    Q_INVOKABLE QRectF imageRect(const QString &id) const;
+    Q_INVOKABLE QPointF toPage(double x, double y) const;
     Q_INVOKABLE QPointF toPlan(double x, double y) const;
     // A point on the paper, mm, +y up: what a label on the sheet moves by.
     Q_INVOKABLE QPointF toPaper(double x, double y) const;

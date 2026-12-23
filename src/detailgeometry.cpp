@@ -3,6 +3,7 @@
 #include "linearray.h"
 #include "subwoofer.h"
 #include "barrier.h"
+#include "props.h"
 #include "plan.h"
 
 #include <QtMath>
@@ -185,6 +186,25 @@ void DetailGeometry::rebuild() {
     }
     if (tape && tape->isBarrier()) {
         buildBarrier(*tape);
+        return;
+    }
+    if (tape && tape->isProp()) {
+        // A prop: its volumes of this part, where its box puts them, smooth.
+        const int part = Props::partIndex(m_part);
+        Mesh mesh;
+        if (part >= 0) {
+            const PropShape::Mesh &m = Props::shape(tape->propModel).parts[size_t(part)];
+            for (const quint32 i : m.triangles) {
+                const QVector3D p = scene(Props::place(*tape, m.points[i]));
+                const QVector3D w = Props::placeNormal(*tape, m.normals[i]);
+                const QVector3D n(w.x(), w.z(), -w.y());
+                const float v[6] = {p.x(), p.y(), p.z(), n.x(), n.y(), n.z()};
+                mesh.vertices.append(reinterpret_cast<const char *>(v), sizeof v);
+                mesh.lo = QVector3D(std::min(mesh.lo.x(), p.x()), std::min(mesh.lo.y(), p.y()), std::min(mesh.lo.z(), p.z()));
+                mesh.hi = QVector3D(std::max(mesh.hi.x(), p.x()), std::max(mesh.hi.y(), p.y()), std::max(mesh.hi.z(), p.z()));
+            }
+        }
+        finish(mesh.vertices, mesh.lo, mesh.hi);
         return;
     }
     const ArrayModel *m = tape ? ArrayModel::find(tape->arrayModel) : nullptr;

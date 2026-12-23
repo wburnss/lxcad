@@ -20,6 +20,7 @@
 
 #include "library.h"
 #include "plan.h"
+#include "sheetimage.h"
 #include "truss.h"
 #include "planrenderer.h"
 
@@ -265,6 +266,14 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
             const Contact &c = shown[i];
             if (i > 0)
                 y += 1.5 * mm;
+            // Its logo first, as on a letterhead: up to 12 mm high, on the left.
+            if (SheetImage::isValid(c.logo)) {
+                const QRectF box(x, y, std::min(w, 45 * mm), 12 * mm);
+                const QRectF r = SheetImage::fitted(c.logo, box, Qt::AlignLeft | Qt::AlignTop);
+                if (draw)
+                    SheetImage::paint(painter, c.logo, box, Qt::AlignLeft | Qt::AlignTop);
+                y += r.height() + 1.5 * mm;
+            }
             const QString name = QStringList{c.firstName, c.lastName.toUpper()}.join(QLatin1Char(' ')).trimmed();
             if (!name.isEmpty())
                 write(name, 3.6, true);

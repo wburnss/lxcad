@@ -131,7 +131,7 @@ Popup {
                         elide: Text.ElideRight
                         font.pixelSize: 13
                         font.bold: guide.current === modelData
-                        color: guide.current === modelData ? theme.accent : theme.foreground
+                        color: guide.current === modelData ? theme.accentText : theme.foreground
                         verticalAlignment: Text.AlignVCenter
                     }
                     onClicked: guide.showSection(modelData)

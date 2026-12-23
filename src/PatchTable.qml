@@ -208,6 +208,14 @@ Item {
                     text: address > 0 ? qsTr("Next free: %1").arg(universeBox.value + "." + String(address).padStart(3, "0"))
                                       : qsTr("Universe %1 is full").arg(universeBox.value)
                     highlighted: true
+                    // Drawn by hand: Material writes it white whatever the accent.
+                    contentItem: Label {
+                        text: parent.text
+                        font: parent.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: parent.enabled ? theme.accentForeground : parent.Material.hintTextColor
+                    }
                     focusPolicy: Qt.NoFocus
                     font.pixelSize: 12
                     implicitHeight: 34

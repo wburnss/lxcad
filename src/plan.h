@@ -165,10 +165,15 @@ struct Tape {
     bool isSubBlock() const { return isBox() && role == QLatin1String("sub") && !subModel.isEmpty(); }
     bool isSpeaker() const { return isLineArray() || isSubBlock(); }
     bool isBarrier() const { return isBox() && role == QLatin1String("barrier"); }
+    // A prop (props.h): someone, a musician, a piece of furniture, its model
+    // `propModel` stretched to the box. No model: a plain volume.
+    QString propModel;
+    bool isProp() const { return isBox() && role == QLatin1String("prop") && !propModel.isEmpty(); }
     // Drawn in detail in 3D, not as a plain box.
-    bool isDetailed() const { return isSpeaker() || isBarrier(); }
+    bool isDetailed() const { return isSpeaker() || isBarrier() || isProp(); }
     static bool knownRole(const QString &r) {
-        return r == QLatin1String("wall") || r == QLatin1String("barrier") || r == QLatin1String("sub") || r == QLatin1String("array");
+        return r == QLatin1String("wall") || r == QLatin1String("barrier") || r == QLatin1String("sub") || r == QLatin1String("array")
+            || r == QLatin1String("prop");
     }
     // A door: the opening from a (its hinge) to b, `tall` high; its leaf
     // swings to the left of a→b, or to the right when flipped.
@@ -415,15 +420,18 @@ public:
     void setVenue(const QString &venue);
     struct Contact {
         QString firstName, lastName, role, company, phone, email;
+        QString logo; // a picture (SheetImage's data URL), over the name in the title block
         bool isEmpty() const {
-            return firstName.isEmpty() && lastName.isEmpty() && role.isEmpty() && company.isEmpty() && phone.isEmpty() && email.isEmpty();
+            return firstName.isEmpty() && lastName.isEmpty() && role.isEmpty() && company.isEmpty() && phone.isEmpty() && email.isEmpty()
+                   && logo.isEmpty();
         }
     };
     QVariantList contacts() const;
     bool contactsShown() const { return m_contactsShown; }
     void setContactsShown(bool shown);
     // Another, empty, at the end (and shown); one taken out; one's
-    // "firstName", "lastName", "role", "company", "phone" or "email".
+    // "firstName", "lastName", "role", "company", "phone", "email" or "logo"
+    // (a picture's data URL, SheetImage::fromFile; empty takes it off).
     Q_INVOKABLE int addContact();
     Q_INVOKABLE void removeContact(int index);
     Q_INVOKABLE void setContact(int index, const QString &key, const QString &value);
@@ -680,6 +688,18 @@ public:
     // Subs over what was picked on a drawing (each pick a list of points): a
     // block for each group of picks that touch, as many side by side as fill it.
     Q_INVOKABLE QStringList addSubsOver(const QVariantList &picks, const QString &model, int stack);
+    // Props (props.h): people, musicians, furniture, as { id, category,
+    // categoryName, name, width, depth, height }.
+    Q_INVOKABLE QVariantList propModels() const;
+    // One of `model` standing at (x, y), on the stage there if any, facing
+    // the way `rotation` turns -Y (degrees, anticlockwise), at its own size.
+    Q_INVOKABLE QString addProp(const QString &model, double x, double y, double rotation = 0);
+    // Another model for a prop, at that model's own size; "" a plain volume.
+    Q_INVOKABLE void setPropModel(const QString &uuid, const QString &model);
+    // A 3D model from a file (glTF, OBJ, STL, Collada, 3DS) made a model to put
+    // down: its id, or empty (and why, through failed). In mm per its unit
+    // when given (> 0), else as the file says, else as big as it looks.
+    Q_INVOKABLE QString importModel(const QString &path, double unitMm = 0);
     // Sets a sub block's "model" (empty: a plain volume), "count", "stack" or "cardioid".
     Q_INVOKABLE void setSubs(const QString &uuid, const QString &key, const QVariant &value);
     // A sub block: its model, how many, its weight; { model: "" } for a plain volume.
@@ -1207,6 +1227,25 @@ public:
     // went: its id, its frame and its arrow's tip, device pixels.
     struct NoteBox { QString id; QRectF frame; QPointF tip; bool arrow = false; };
     QList<NoteBox> paintSheetNotes(QPainter &painter, const QTransform &t, const PlanStyle &style, const QString &page) const;
+    // Pictures put on a page of the sheet (any page, a report's too: `index`
+    // says which of its kind), where they are on the paper: `rect` in mm
+    // from the top left of the page's printed area, y down. `data` is a
+    // SheetImage data URL (PNG, JPEG or SVG), kept in the plan.
+    struct PageImage { QString id, page; int index = 0; QRectF rect; QString data; };
+    const QList<PageImage> &pageImages() const { return m_pageImages; }
+    // A new one centred on (x, y) mm, `width` mm wide (0: a third of the
+    // page's width at most 60 mm), its proportions kept; its id.
+    Q_INVOKABLE QString addPageImage(const QString &page, int index, const QString &data, double x, double y, double width = 0);
+    Q_INVOKABLE QVariantMap pageImage(const QString &id) const;
+    // Its top left moved to (x, y) mm; between beginBlockMove and endBlockMove.
+    Q_INVOKABLE void movePageImage(const QString &id, double x, double y);
+    // As wide as `width` mm (its height follows); between beginBlockMove and endBlockMove.
+    Q_INVOKABLE void resizePageImage(const QString &id, double width);
+    Q_INVOKABLE void removePageImage(const QString &id);
+    // Put over the others of its page, or under them.
+    Q_INVOKABLE void stackPageImage(const QString &id, bool front);
+    // Draws a page's pictures over it, `page` being its printed area.
+    void paintPageImages(QPainter &painter, const QRectF &page, double dpmm, const QString &kind, int index) const;
     // Where the plan goes on the sheet's `page` (inside its margins): the
     // drawing's frame, plan mm to device pixels, and the scale (1:scale).
     // The sheet's scale bar and its ruler of distances upstage, on `drawing`.
@@ -1410,6 +1449,7 @@ public:
 
 signals:
     void changed();
+    void propModelsChanged();
     // A preview's 3D camera moved, nothing else: only the pages showing it are drawn again.
     void sketchCameraMoved();
     void filePathChanged();
@@ -1581,6 +1621,7 @@ private:
     QHash<QString, QVariantMap> m_legendTexts; // by fixture type file: its legend's fields written by hand
     QHash<QString, double> m_legendRotations; // by fixture type file: its symbol turned, degrees; only those turned
     QList<SheetNote> m_sheetNotes;
+    QList<PageImage> m_pageImages;
     QList<SketchView> m_sketchViews{SketchView{}}; // one at least
     QList<Shot> m_shots;
     // The shots' pictures by id, PNG or JPEG, kept through undo and redo.

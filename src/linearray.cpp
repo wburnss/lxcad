@@ -1,6 +1,7 @@
 // Line arrays: L-Acoustics and d&b cabinets, hung in a curve from their
 // frame, as a box on the plan of role "array" with a model.
 #include "linearray.h"
+#include "props.h"
 
 #include "plan.h"
 
@@ -495,7 +496,24 @@ QVariantList Plan::detailed(int) const {
     QVariantList out;
     for (const Tape &t : m_tapes)
         if (t.isDetailed() && isVisible(t))
-            out << QVariantMap{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.role}, {QStringLiteral("color"), colorOf(t)}, {QStringLiteral("selected"), isSelected(t.uuid)},
-                               {QStringLiteral("ownColor"), t.color}};
+        {
+            QVariantMap d{{QStringLiteral("uuid"), t.uuid}, {QStringLiteral("kind"), t.role}, {QStringLiteral("color"), colorOf(t)}, {QStringLiteral("selected"), isSelected(t.uuid)},
+                          {QStringLiteral("ownColor"), t.color}};
+            // A prop's parts, each its color (its own for its clothes or wood, if given) and finish.
+            if (const PropModel *m = t.isProp() ? PropModel::find(t.propModel) : nullptr) {
+                QVariantList parts;
+                const PropShape &shape = Props::shape(t.propModel);
+                for (int i = 0; i < Props::PartCount; ++i) {
+                    if (shape.parts[size_t(i)].triangles.isEmpty())
+                        continue;
+                    const auto [roughness, metalness] = Props::finish(i);
+                    parts << QVariantMap{{QStringLiteral("part"), Props::partName(i)},
+                                         {QStringLiteral("color"), i == Props::Body && !t.color.isEmpty() ? t.color : m->colors[size_t(i)].name()},
+                                         {QStringLiteral("roughness"), roughness}, {QStringLiteral("metalness"), metalness}};
+                }
+                d.insert(QStringLiteral("parts"), parts);
+            }
+            out << d;
+        }
     return out;
 }

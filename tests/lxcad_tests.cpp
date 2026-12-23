@@ -27,6 +27,8 @@
 #include <tuple>
 #include "glb.h"
 #include <QPainter>
+#include <QElapsedTimer>
+#include <QQuickItemGrabResult>
 #include <QPdfWriter>
 #include <QStyleHints>
 #include <QImage>
@@ -38,6 +40,7 @@
 #include "plan.h"
 #include "linearray.h"
 #include "subwoofer.h"
+#include "props.h"
 #include "barrier.h"
 #include "structure.h"
 #include "truss.h"
@@ -50,6 +53,7 @@
 #include <QStandardPaths>
 #include "recovery.h"
 #include "simulator.h"
+#include "sheetimage.h"
 #include "thumbnails.h"
 #include "translator.h"
 #include "ziparchive.h"
@@ -1150,17 +1154,19 @@ private slots:
         QVERIFY(beam.value("color").value<QColor>().redF() > 0.9);
         QVERIFY(beam.value("color").value<QColor>().greenF() < 0.1);
         QVERIFY(std::abs(beam.value("angle").toDouble() - 10) < 0.2);
-        // Hung straight down: its beam reaches the floor below the lens.
+        // Hung straight down: its beam reaches the floor below the lens; its
+        // cone a little past, for its edge to spill (the floor hides the rest).
         const double z = plan.fixtures().first().z;
-        QVERIFY2(std::abs(beam.value("length").toDouble() - (z - 100 - 250 - 150) / 10.0) < 1,
-                 qPrintable(QString("%1 at %2").arg(beam.value("length").toDouble()).arg(z)));
+        QVERIFY2(std::abs(beam.value("throw").toDouble() - (z - 100 - 250 - 150) / 10.0) < 1,
+                 qPrintable(QString("%1 at %2").arg(beam.value("throw").toDouble()).arg(z)));
+        QVERIFY(beam.value("length").toDouble() >= beam.value("throw").toDouble());
 
         // Over a 1 m stage, it stops on the stage's top, and its pool lies there.
         const QString deck = plan.addShape("box", -2000, -2000, 2000, 2000);
         QVERIFY(!deck.isEmpty());
         beam = sim.pose(uuid, sim.revision()).value("beams").toList().first().toMap();
-        QVERIFY2(std::abs(beam.value("length").toDouble() - (z - 1000 - 100 - 250 - 150) / 10.0) < 1,
-                 qPrintable(QString::number(beam.value("length").toDouble())));
+        QVERIFY2(std::abs(beam.value("throw").toDouble() - (z - 1000 - 100 - 250 - 150) / 10.0) < 1,
+                 qPrintable(QString::number(beam.value("throw").toDouble())));
         QVERIFY(std::abs(sim.spots(sim.revision()).first().toMap().value("position").value<QVector3D>().y() - 100.6f) < 0.1f);
         plan.undo();
         plan.select(uuid);
@@ -1673,6 +1679,93 @@ private slots:
         QVERIFY(!f.plan.hasSheetArea(copy) && f.plan.pageName(copy).isEmpty() && !f.plan.sheetLabelShown(copy, "heights"));
         f.plan.undo();
         QVERIFY(f.plan.sheetPages().contains(copy) && f.plan.pageName(copy) == "Stage right");
+    }
+
+    void pagesTakePicturesAndContactsALogo() {
+        Fixture_ f;
+        f.plan.addPipe(-5000, 3000, 5000, 3000, 6000, "LX1");
+        QTemporaryDir dir;
+        // An SVG (a red square, twice as wide as tall) and a PNG.
+        const QString svg = dir.path() + "/logo.svg";
+        {
+            QFile file(svg);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'><rect width='200' height='100' fill='#ff0000'/></svg>");
+        }
+        const QString png = dir.path() + "/photo.png";
+        QImage blue(300, 300, QImage::Format_RGB32);
+        blue.fill(Qt::blue);
+        QVERIFY(blue.save(png));
+        const QString svgData = SheetImage::fromFile(svg), pngData = SheetImage::fromFile(png);
+        QVERIFY(svgData.startsWith("data:image/svg+xml;base64,"));
+        QVERIFY(pngData.startsWith("data:image/png;base64,"));
+        QCOMPARE(SheetImage::size(svgData), QSizeF(200, 100));
+        QString error;
+        QVERIFY(SheetImage::fromFile(dir.path() + "/none.png", &error).isEmpty() && !error.isEmpty());
+
+        const auto ink = [&](const QString &page, int index = 0) {
+            QImage image(1200, 850, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            f.plan.paintSheetPage(painter, QRectF(0, 0, 1200, 850), 3, page, index);
+            painter.end();
+            return image;
+        };
+        // On the plan's page, centred on (100, 80) mm, 40 mm wide: 20 high, red there.
+        const QString id = f.plan.addPageImage("top", 0, svgData, 100, 80, 40);
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(f.plan.pageImage(id).value("rect").toRectF(), QRectF(80, 70, 40, 20));
+        QCOMPARE(ink("top").pixelColor(300, 240), QColor(Qt::red));
+        // Moved and resized (proportions kept), in one undo step each.
+        f.plan.beginBlockMove();
+        f.plan.movePageImage(id, 10, 10);
+        f.plan.endBlockMove();
+        f.plan.beginBlockMove();
+        f.plan.resizePageImage(id, 60);
+        f.plan.endBlockMove();
+        QCOMPARE(f.plan.pageImage(id).value("rect").toRectF(), QRectF(10, 10, 60, 30));
+        QCOMPARE(ink("top").pixelColor(int(40 * 3), int(25 * 3)), QColor(Qt::red));
+        f.plan.undo();
+        QCOMPARE(f.plan.pageImage(id).value("rect").toRectF(), QRectF(10, 10, 40, 20));
+        // On a report page too, its own; a photo over the SVG.
+        const QString photo = f.plan.addPageImage("report", 0, pngData, 20, 20, 20);
+        QVERIFY(!photo.isEmpty());
+        QCOMPARE(ink("report").pixelColor(60, 60), QColor(Qt::blue));
+        QVERIFY(ink("top").pixelColor(60, 60) != QColor(Qt::blue));
+        // Copied with its page, kept through a save, gone with a delete.
+        const QString copy = f.plan.copySheetPage("top");
+        QCOMPARE(f.plan.pageImages().size(), 3);
+        QCOMPARE(ink(copy).pixelColor(60, 45), QColor(Qt::red));
+        f.plan.removeSheetPage(int(f.plan.sheetPageList().indexOf(copy)));
+        QCOMPARE(f.plan.pageImages().size(), 2);
+        Plan again(&f.library);
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.pageImages().size(), 2);
+        QCOMPARE(again.pageImage(id).value("rect").toRectF(), QRectF(10, 10, 40, 20));
+        f.plan.removePageImage(photo);
+        QCOMPARE(f.plan.pageImages().size(), 1);
+
+        // A contact's logo, over its name in the title block.
+        f.plan.setContactsShown(true);
+        f.plan.setContact(0, "firstName", "Ada");
+        const QImage plain = ink("top");
+        f.plan.setContact(0, "logo", pngData);
+        QCOMPARE(f.plan.contacts().first().toMap().value("logo").toString(), pngData);
+        const QImage logo = ink("top");
+        QVERIFY(logo != plain);
+        int blues = 0;
+        for (int y = 0; y < logo.height(); y += 2)
+            for (int x = 0; x < logo.width(); x += 2)
+                blues += logo.pixelColor(x, y) == QColor(Qt::blue);
+        QVERIFY2(blues > 100, qPrintable(QString::number(blues)));
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.contacts().first().toMap().value("logo").toString(), pngData);
+        // A contact with only a logo still counts.
+        f.plan.setContact(0, "firstName", "");
+        QVERIFY(again.fromJson(f.plan.toJson()));
+        QCOMPARE(again.contacts().size(), 1);
+        f.plan.setContact(0, "logo", "");
+        QCOMPARE(ink("top") == plain, false); // the name is gone too
     }
 
     void sheetPagesTakeNotesAndLegendSymbolsTurn() {
@@ -6253,6 +6346,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.addImageProvider("gobo", new GoboImages(library));
         engine.load(QUrl("qrc:/Main.qml"));
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window);
@@ -6276,11 +6370,107 @@ private slots:
             // A black drape behind, to tell the arrays from in a sketch.
             plan->addShape("drape", -9000, 2000, 9000, 2000);
             plan->clearSelection();
+        } else if (qEnvironmentVariable("LXCAD_PLAN_SHOT") == "gobo") {
+            // Three spots in haze through a gobo, simulated (LXCAD_SHOT_TYPE=a library file).
+            const QString type = qEnvironmentVariable("LXCAD_SHOT_TYPE");
+            plan->addPipe(-4000, 0, 4000, 0, qEnvironmentVariable("LXCAD_SHOT_HEIGHT", "7000").toDouble(), "LX1");
+            // Something to fall on besides the floor: a drape behind, a riser on the right.
+            plan->addShape("drape", -8000, 4000, 8000, 4000);
+            if (qEnvironmentVariableIsEmpty("LXCAD_SHOT_STAGE")) {
+                plan->addShape("box", 1500, -3000, 4500, -500);
+            } else {
+                // A stage in two levels, the back one higher, beside the rig.
+                for (const auto &[y0, y1, tall] : {std::tuple{-6000.0, -2000.0, 800.0}, std::tuple{-2000.0, 1000.0, 1400.0}}) {
+                    const QString box = plan->addShape("box", -9000, y0, -2000, y1);
+                    plan->select(box);
+                    plan->setSelected("tall", tall);
+                }
+                plan->clearSelection();
+            }
+            // Something in the beam: LXCAD_SHOT_BOX=x0,y0,x1,y1,tall (mm).
+            if (const QStringList b = qEnvironmentVariable("LXCAD_SHOT_BOX").split(','); b.size() == 5) {
+                const QString box = plan->addShape("box", b[0].toDouble(), b[1].toDouble(), b[2].toDouble(), b[3].toDouble());
+                plan->select(box);
+                plan->setSelected("tall", b[4].toDouble());
+                plan->clearSelection();
+            }
+            // Models standing in the light: LXCAD_SHOT_PROPS=1.
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PROPS")) {
+                const QStringList models{"person", "guitarist", "drummer", "singer", "keyboardist", "lectern", "chair", "person-seated",
+                                         "table", "round-table", "high-table", "music-stand", "armchair", "stool", "person-mic"};
+                for (int i = 0; i < models.size(); ++i)
+                    plan->addProp(models[i], (i % 5 - 2) * 1800.0, -1500.0 - (i / 5) * 1800.0, 0);
+                plan->clearSelection();
+            }
+            // A model from a file, in the middle: LXCAD_SHOT_MODEL=<path>.
+            if (const QString file = qEnvironmentVariable("LXCAD_SHOT_MODEL"); !file.isEmpty()) {
+                const QString id = plan->importModel(file);
+                QVERIFY2(!id.isEmpty(), qPrintable(file));
+                const QVector3D size = Props::size(id);
+                qInfo("MODEL %s %.0f x %.0f x %.0f mm", qPrintable(id), size.x(), size.y(), size.z());
+                plan->addProp(id, 0, -1500, 0);
+                plan->clearSelection();
+            }
+            QStringList spots;
+            const int count = std::max(1, qEnvironmentVariableIntValue("LXCAD_SHOT_COUNT") ?: 3);
+            for (int i = 0; i < count; ++i) {
+                const QString uuid = plan->addFixture(type, QString(), (i - (count - 1) / 2.0) * (count > 3 ? 7000.0 / (count - 1) : 3000), 0);
+                QVERIFY2(!uuid.isEmpty(), qPrintable(type));
+                spots << uuid;
+            }
+            window->setProperty("mode", 2);
+            backend.simulator()->setActive(true);
+            plan->clearSelection(); // the last one added is selected, and a click with Shift would take it out
+            for (const QString &uuid : spots)
+                plan->select(uuid, true);
+            backend.simulator()->set("dimmer", 1.0);
+            backend.simulator()->set("tilt", qEnvironmentVariable("LXCAD_SHOT_TILT", "25").toDouble());
+            backend.simulator()->set("gobo", qEnvironmentVariableIntValue("LXCAD_SHOT_GOBO") ?: 3);
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_ZOOM"))
+                backend.simulator()->set("zoom", qEnvironmentVariable("LXCAD_SHOT_ZOOM").toDouble());
+            // Aimed at a point of the scene, LXCAD_SHOT_AIM=x,y,z (centimetres, Y up).
+            if (const QStringList aim = qEnvironmentVariable("LXCAD_SHOT_AIM").split(','); aim.size() == 3)
+                QVERIFY(backend.simulator()->aimAt(QVector3D(aim[0].toFloat(), aim[1].toFloat(), aim[2].toFloat())));
+            plan->clearSelection();
         } else {
             QVERIFY(plan->load(qEnvironmentVariable("LXCAD_PLAN_SHOT")));
         }
         window->setProperty("mode", 2);
         QTest::qWait(1500);
+        // How fast it draws, simulated: LXCAD_SHOT_PERF=part of a type's name,
+        // those fixtures lit through a gobo, the camera turning; frames a second
+        // with LXCAD_SHOT_SHADOWS beams shadowed (16 unless set).
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PERF")) {
+            QStringList lit;
+            for (const Fixture &f : plan->fixtures())
+                if (f.type.contains(qEnvironmentVariable("LXCAD_SHOT_PERF"), Qt::CaseInsensitive))
+                    lit << f.uuid;
+            backend.simulator()->setActive(true);
+            plan->selectFixtures(lit);
+            backend.simulator()->set("dimmer", 1.0);
+            backend.simulator()->set("gobo", qEnvironmentVariableIntValue("LXCAD_SHOT_GOBO") ?: 3);
+            plan->clearSelection();
+            if (auto *atlas = window->findChild<QObject *>("shadowAtlas"); atlas && qEnvironmentVariableIsSet("LXCAD_SHOT_SHADOWS"))
+                atlas->setProperty("most", qEnvironmentVariableIntValue("LXCAD_SHOT_SHADOWS"));
+            QTest::qWait(1500);
+            auto *camera = window->findChild<QObject *>("camera3d");
+            QVERIFY(camera);
+            int frames = 0;
+            QObject::connect(window, &QQuickWindow::frameSwapped, window, [&] { ++frames; });
+            QElapsedTimer clock;
+            clock.start();
+            const QVector3D turn = camera->property("eulerRotation").value<QVector3D>();
+            for (int i = 0; i < 120; ++i) {
+                camera->setProperty("eulerRotation", QVariant::fromValue(turn + QVector3D(0, (i % 2) * 0.05f, 0)));
+                const int before = frames;
+                window->update();
+                QTest::qWaitFor([&] { return frames > before; }, 2000);
+            }
+            qDebug("PERF %d fixtures lit, %d frames in %lld ms: %.1f fps", int(lit.size()), frames, clock.elapsed(),
+                   frames * 1000.0 / std::max<qint64>(1, clock.elapsed()));
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/perf.png");
+            return;
+        }
         window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d.png");
         window->setProperty("sketch3d", true);
         QTest::qWait(800);
@@ -6297,7 +6487,29 @@ private slots:
             window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near-sketch.png");
             window->setProperty("sketch3d", false);
             QTest::qWait(600);
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near.png");
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_FLIP"))
+                if (QObject *view3d = window->findChild<QObject *>("view3d"))
+                    view3d->parent()->setProperty("shadowFlip", qEnvironmentVariable("LXCAD_SHOT_FLIP").toDouble());
+            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-window.png");
+            // The plan too, from above: LXCAD_SHOT_PLAN=1.
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PLAN")) {
+                window->setProperty("mode", 0);
+                QTest::qWait(800);
+                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan2d.png");
+                window->setProperty("mode", 2);
+                QTest::qWait(800);
+            }
+            // The 3D view alone, the programmer out of the way.
+            if (QObject *panel = window->findChild<QObject *>("simPanel"))
+                panel->setProperty("visible", false);
+            QTest::qWait(300);
+            {
+                auto *view3d = window->findChild<QQuickItem *>("view3d");
+                const QRectF r = view3d ? view3d->mapRectToScene(view3d->boundingRect()) : QRectF();
+                const qreal dpr = window->devicePixelRatio();
+                window->grabWindow().copy(QRectF(r.topLeft() * dpr, r.size() * dpr).toRect())
+                    .save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near.png");
+            }
         }
         plan->clearSelection();
     }
@@ -6511,6 +6723,169 @@ private slots:
         QVERIFY(straight > 0);
         // Its J reaches back as far again as it is deep, and more.
         QVERIFY2(curved > straight * 1.5, qPrintable(QString("%1 vs %2").arg(curved).arg(straight)));
+    }
+
+    void propsStandAndTravel() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        // A 1 m stage; someone on it, a chair beside it.
+        const QString deck = plan.addShape("box", -3000, -2000, 3000, 2000);
+        plan.select(deck);
+        plan.setSelected("stage", true);
+        const QString someone = plan.addProp("person", 0, 0, 0);
+        const QString chair = plan.addProp("chair", 5000, -4000, 90);
+        QVERIFY(!someone.isEmpty() && !chair.isEmpty());
+        QVERIFY(plan.addProp("nothing", 0, 0).isEmpty());
+        const auto find = [&](const Plan &p, const QString &uuid) {
+            return *std::find_if(p.tapes().cbegin(), p.tapes().cend(), [&](const Tape &t) { return t.uuid == uuid; });
+        };
+        const Tape person = find(plan, someone);
+        QVERIFY(person.isProp() && person.isDetailed());
+        QCOMPARE(person.base, 1000.0);
+        QVERIFY(person.tall > 1650 && person.tall < 1850);
+        QVERIFY(std::abs(find(plan, chair).rotation - 90) < 0.01);
+        // Every model has a shape, the right way up, facing the audience.
+        QVERIFY(plan.propModels().size() >= PropModel::all().size());
+        for (const PropModel &m : PropModel::all()) {
+            const PropShape &s = Props::shape(m.id);
+            qsizetype triangles = 0;
+            for (const PropShape::Mesh &part : s.parts) {
+                triangles += part.triangles.size();
+                QCOMPARE(part.normals.size(), part.points.size());
+            }
+            QVERIFY2(triangles > 0 && !s.plan.isEmpty(), qPrintable(m.id));
+            QVERIFY2(s.size.x() > 100 && s.size.y() > 100 && s.size.z() > 300, qPrintable(m.id));
+        }
+        // In the 3D view in detail, with its colors.
+        const QVariantList detailed = plan.detailed(plan.revision());
+        QCOMPARE(detailed.size(), 2);
+        QCOMPARE(detailed.first().toMap().value("kind").toString(), QString("prop"));
+        QVERIFY(detailed.first().toMap().value("parts").toList().size() >= 3);
+        // Another model: its own size, where it stood.
+        plan.setPropModel(someone, "drummer");
+        QVERIFY(find(plan, someone).size().width() > 1200);
+        QVERIFY(find(plan, someone).middle().manhattanLength() < 1);
+        // Kept in the file and in MVR, the same model, size, place and turn.
+        QVERIFY(plan.save(dir.path() + "/props.lxcad"));
+        Plan again(&library);
+        QVERIFY(again.load(dir.path() + "/props.lxcad"));
+        QCOMPARE(find(again, someone).propModel, QString("drummer"));
+        const QString mvr = dir.path() + "/props.mvr";
+        QVERIFY(plan.exportMvr(mvr));
+        Plan back(&library);
+        QVERIFY(back.importMvr(mvr));
+        for (const QString &uuid : {someone, chair}) {
+            const Tape a = find(plan, uuid), b = find(back, uuid);
+            QCOMPARE(b.propModel, a.propModel);
+            QVERIFY(std::abs(b.size().width() - a.size().width()) < 1.5);
+            QVERIFY(std::abs(b.tall - a.tall) < 1.5);
+            QVERIFY(std::abs(b.base - a.base) < 1);
+            QVERIFY(QLineF(b.middle(), a.middle()).length() < 1);
+            QVERIFY(std::abs(std::remainder(b.rotation - a.rotation, 360.0)) < 0.1);
+        }
+        // Drawn on the plan and in a sketch without fault.
+        QImage image(800, 600, QImage::Format_ARGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        plan.paintSketch3d(painter, QRectF(0, 0, 800, 600), 4);
+        painter.end();
+    }
+
+    void modelsImportFromFiles() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        const auto write = [&](const QString &name, const QByteArray &data) {
+            QFile f(dir.path() + "/" + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        const auto find = [](const Plan &p, const QString &uuid) {
+            return *std::find_if(p.tapes().cbegin(), p.tapes().cend(), [&](const Tape &t) { return t.uuid == uuid; });
+        };
+        const auto sizeOf = [](const QString &id) { return Props::size(id); };
+        // A 0.5 × 0.4 m table 0.75 m high in OBJ, metres and Y up, two objects.
+        write("table.obj",
+              "o top\nv -0.25 0.70 -0.2\nv 0.25 0.70 -0.2\nv 0.25 0.75 -0.2\nv -0.25 0.75 -0.2\n"
+              "v -0.25 0.70 0.2\nv 0.25 0.70 0.2\nv 0.25 0.75 0.2\nv -0.25 0.75 0.2\n"
+              "f 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 4 8 5 1\n"
+              "o leg\nv -0.02 0 -0.02\nv 0.02 0 -0.02\nv 0 0.7 0.02\nf 9/1 10/1 11/1\n");
+        const QString obj = plan.importModel(dir.path() + "/table.obj");
+        QVERIFY(!obj.isEmpty());
+        QVERIFY(std::abs(sizeOf(obj).x() - 500) < 1 && std::abs(sizeOf(obj).y() - 400) < 1 && std::abs(sizeOf(obj).z() - 750) < 1);
+        QCOMPARE(Props::name(obj), QString("table"));
+        QVERIFY(Props::shape(obj).plan.size() == 2);
+        // The same, imported twice: one model.
+        QCOMPARE(plan.importModel(dir.path() + "/table.obj"), obj);
+        // Binary STL, in mm, Z up: one triangle standing 900 high.
+        {
+            QByteArray stl(80, '\0');
+            const quint32 n = 1;
+            stl.append(reinterpret_cast<const char *>(&n), 4);
+            const float v[12] = {0, 0, 1, 0, 0, 0, 500, 0, 0, 100, 0, 900};
+            stl.append(reinterpret_cast<const char *>(v), 48);
+            stl.append(2, '\0');
+            write("tri.stl", stl);
+        }
+        const QString stl = plan.importModel(dir.path() + "/tri.stl");
+        QVERIFY(!stl.isEmpty());
+        QVERIFY(std::abs(sizeOf(stl).x() - 500) < 1 && std::abs(sizeOf(stl).z() - 900) < 1);
+        // Collada as SketchUp writes it: inches, Z up, a node moving its geometry.
+        write("chair.dae",
+              "<?xml version=\"1.0\"?>\n"
+              "<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n"
+              " <asset><unit meter=\"0.0254\" name=\"inch\"/><up_axis>Z_UP</up_axis></asset>\n"
+              " <library_geometries><geometry id=\"g\"><mesh>\n"
+              "  <source id=\"g-pos\"><float_array id=\"g-arr\" count=\"12\">0 0 0 10 0 0 10 10 0 0 0 30</float_array>\n"
+              "   <technique_common><accessor source=\"#g-arr\" count=\"4\" stride=\"3\"/></technique_common></source>\n"
+              "  <vertices id=\"g-v\"><input semantic=\"POSITION\" source=\"#g-pos\"/></vertices>\n"
+              "  <triangles count=\"2\"><input semantic=\"VERTEX\" source=\"#g-v\" offset=\"0\"/><input semantic=\"NORMAL\" source=\"#g-v\" offset=\"1\"/><p>0 0 1 1 2 2 0 0 1 1 3 3</p></triangles>\n"
+              " </mesh></geometry></library_geometries>\n"
+              " <library_visual_scenes><visual_scene id=\"s\"><node><translate>5 0 0</translate><instance_geometry url=\"#g\"/></node></visual_scene></library_visual_scenes>\n"
+              " <scene><instance_visual_scene url=\"#s\"/></scene>\n"
+              "</COLLADA>\n");
+        const QString dae = plan.importModel(dir.path() + "/chair.dae");
+        QVERIFY(!dae.isEmpty());
+        QVERIFY(std::abs(sizeOf(dae).x() - 254) < 1 && std::abs(sizeOf(dae).y() - 254) < 1 && std::abs(sizeOf(dae).z() - 762) < 1);
+        // glTF binary, metres, Y up.
+        {
+            Glb::Mesh m;
+            m.points = {QVector3D(0, 0, 0), QVector3D(1, 0, 0), QVector3D(0, 2, 0)};
+            m.triangles = {0, 1, 2};
+            write("thing.glb", Glb::write(m, Qt::gray));
+        }
+        const QString glb = plan.importModel(dir.path() + "/thing.glb");
+        QVERIFY(!glb.isEmpty());
+        QVERIFY(std::abs(sizeOf(glb).x() - 1000) < 1 && std::abs(sizeOf(glb).z() - 2000) < 1);
+        // What can't be read, said.
+        write("model.skp", "SketchUp");
+        QSignalSpy failed(&plan, &Plan::failed);
+        QVERIFY(plan.importModel(dir.path() + "/model.skp").isEmpty());
+        QVERIFY(failed.count() == 1 && failed.first().first().toString().contains("Collada"));
+        // Listed with the others, put down, kept in the file and in MVR.
+        const QVariantList models = plan.propModels();
+        QVERIFY(std::any_of(models.cbegin(), models.cend(), [&](const QVariant &v) { return v.toMap().value("id") == obj; }));
+        const QString uuid = plan.addProp(obj, 2000, 1000, 0);
+        QVERIFY(!uuid.isEmpty());
+        QVERIFY(std::abs(find(plan, uuid).tall - 750) < 1);
+        QVERIFY(plan.save(dir.path() + "/imported.lxcad"));
+        QFile saved(dir.path() + "/imported.lxcad");
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QJsonObject meshes = QJsonDocument::fromJson(saved.readAll()).object().value("propMeshes").toObject();
+        QCOMPARE(meshes.keys(), QStringList{obj});
+        // Its data makes the same shape again under another id.
+        QVERIFY(Props::addImportedData("imported-again", "again", Props::importedData(obj)));
+        QVERIFY((Props::size("imported-again") - sizeOf(obj)).length() < 0.5f);
+        Plan again(&library);
+        QVERIFY(again.load(dir.path() + "/imported.lxcad"));
+        QCOMPARE(find(again, uuid).propModel, obj);
+        QVERIFY(plan.exportMvr(dir.path() + "/imported.mvr"));
+        Plan back(&library);
+        QVERIFY(back.importMvr(dir.path() + "/imported.mvr"));
+        QCOMPARE(find(back, uuid).propModel, obj);
+        QVERIFY(std::abs(find(back, uuid).tall - 750) < 1.5);
+        QCOMPARE(plan.detailed(plan.revision()).first().toMap().value("kind").toString(), QString("prop"));
     }
 
     void subsStandAndWeigh() {

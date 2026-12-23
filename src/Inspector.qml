@@ -485,6 +485,42 @@ Rectangle {
                                 onClicked: plan.removeContact(contactCard.index)
                             }
                         }
+                        // Its logo, over its name in the title block.
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Rectangle {
+                                visible: !!contactCard.modelData.logo
+                                Layout.preferredWidth: 72
+                                Layout.preferredHeight: 36
+                                color: "white"
+                                radius: 3
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.margins: 3
+                                    source: contactCard.modelData.logo || ""
+                                    fillMode: Image.PreserveAspectFit
+                                    sourceSize: Qt.size(144, 72)
+                                    asynchronous: true
+                                }
+                            }
+                            Button {
+                                objectName: "contactLogo" + contactCard.index
+                                text: contactCard.modelData.logo ? qsTr("Change the logo…") : qsTr("Add a logo…")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                Material.roundedScale: theme.radius
+                                onClicked: backend.chooseImage("logo:" + contactCard.index)
+                            }
+                            ToolButton {
+                                visible: !!contactCard.modelData.logo
+                                text: "✕"
+                                focusPolicy: Qt.NoFocus
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Remove the logo")
+                                onClicked: plan.setContact(contactCard.index, "logo", "")
+                            }
+                        }
                         GridLayout {
                             Layout.fillWidth: true
                             columns: 2
@@ -504,6 +540,12 @@ Rectangle {
                                 }
                             }
                         }
+                    }
+                }
+                Connections {
+                    target: backend
+                    function onImageChosen(target, data) {
+                        if (target.startsWith("logo:")) plan.setContact(Number(target.slice(5)), "logo", data)
                     }
                 }
                 Button {
@@ -1072,6 +1114,14 @@ Rectangle {
                                 Layout.fillWidth: true
                                 text: modelData.text
                                 highlighted: on
+                                // Drawn by hand: lit, Material writes it white whatever the accent.
+                                contentItem: Label {
+                                    text: parent.text
+                                    font: parent.font
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                                }
                                 flat: !on
                                 focusPolicy: Qt.NoFocus
                                 font.pixelSize: 12
@@ -1307,8 +1357,8 @@ Rectangle {
                     ComboBox {
                         objectName: "boxRole"
                         Layout.fillWidth: true
-                        readonly property var roles: ["", "wall", "barrier", "sub", "array"]
-                        model: [qsTr("A box"), qsTr("Wall"), qsTr("Crash barrier"), qsTr("Sub"), qsTr("Line array")]
+                        readonly property var roles: ["", "wall", "barrier", "sub", "array", "prop"]
+                        model: [qsTr("A box"), qsTr("Wall"), qsTr("Crash barrier"), qsTr("Sub"), qsTr("Line array"), qsTr("A model")]
                         currentIndex: Math.max(0, roles.indexOf(inspector.info.role || ""))
                         Material.roundedScale: theme.radius
                         onActivated: (i) => plan.setSelected("role", roles[i])
@@ -1321,6 +1371,24 @@ Rectangle {
                     text: qsTr("Audience on the other side")
                     checked: inspector.info.flip === true
                     onToggled: plan.setSelected("flip", checked)
+                }
+                // A model: someone, a musician, a piece of furniture, stretched to the box.
+                ColumnLayout {
+                    id: propBlock
+                    objectName: "propSection"
+                    Layout.fillWidth: true
+                    visible: inspector.info.tapes === 1 && parent.shape === "box" && inspector.info.role === "prop"
+                    spacing: 2
+                    readonly property var models: plan.propModels()
+                    Label { text: qsTr("Model"); font.pixelSize: 11; color: win.muted }
+                    ComboBox {
+                        objectName: "propModel"
+                        Layout.fillWidth: true
+                        model: [qsTr("A plain volume")].concat(propBlock.models.map(m => m.categoryName + " · " + m.name))
+                        currentIndex: propBlock.models.findIndex(m => m.id === (inspector.info.propModel || "")) + 1
+                        Material.roundedScale: theme.radius
+                        onActivated: (i) => plan.setPropModel(plan.selection[0], i === 0 ? "" : propBlock.models[i - 1].id)
+                    }
                 }
                 // Subs: the maker's cabinets, how many side by side and high, some turned back.
                 ColumnLayout {

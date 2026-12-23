@@ -12,10 +12,15 @@
         <file alias="Stage3D.qml">Stage3D.qml</file>
         <file alias="SimulatorPanel.qml">SimulatorPanel.qml</file>
         <file alias="sketch.frag">sketch.frag</file>
+        <file alias="gobobeam.vert">gobobeam.vert</file>
+        <file alias="gobobeam.frag">gobobeam.frag</file>
+        <file alias="gobolight.frag">gobolight.frag</file>
+        <file alias="shadowdepth.frag">shadowdepth.frag</file>
         <file alias="spot.png">spot.png</file>
         <file alias="ElevationPane.qml">ElevationPane.qml</file>
         <file alias="LayersPanel.qml">LayersPanel.qml</file>
         <file alias="ColorSwatches.qml">ColorSwatches.qml</file>
+        <file alias="AppMenu.qml">AppMenu.qml</file>
         <file alias="DrawingPanel.qml">DrawingPanel.qml</file>
         <file alias="lxcad.svg">../share/lxcad.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>

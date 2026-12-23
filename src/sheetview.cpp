@@ -196,6 +196,46 @@ QVariantMap SheetView::noteAt(double x, double y) const {
     return {};
 }
 
+QVariantMap SheetView::imageAt(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (page.isEmpty() || !m_plan)
+        return {};
+    const QList<Plan::PageImage> &images = m_plan->pageImages();
+    const double grip = std::max(8.0, dpmm * 2);
+    // The last drawn lies on top.
+    for (int i = int(images.size()) - 1; i >= 0; --i) {
+        const Plan::PageImage &image = images[i];
+        if (image.page != kind() || image.index != reportIndex())
+            continue;
+        const QRectF r(page.topLeft() + image.rect.topLeft() * dpmm, image.rect.size() * dpmm);
+        if (QLineF(r.bottomRight(), QPointF(x, y)).length() <= grip)
+            return {{QStringLiteral("id"), image.id}, {QStringLiteral("part"), QStringLiteral("corner")}};
+        if (r.contains(QPointF(x, y)))
+            return {{QStringLiteral("id"), image.id}, {QStringLiteral("part"), QStringLiteral("body")}};
+    }
+    return {};
+}
+
+QRectF SheetView::imageRect(const QString &id) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (page.isEmpty() || !m_plan)
+        return {};
+    for (const Plan::PageImage &image : m_plan->pageImages())
+        if (image.id == id && image.page == kind() && image.index == reportIndex())
+            return QRectF(page.topLeft() + image.rect.topLeft() * dpmm, image.rect.size() * dpmm);
+    return {};
+}
+
+QPointF SheetView::toPage(double x, double y) const {
+    double dpmm = 1;
+    const QRectF page = content(&dpmm);
+    if (page.isEmpty())
+        return {};
+    return (QPointF(x, y) - page.topLeft()) / dpmm;
+}
+
 QString SheetView::itemAt(double x, double y) const {
     double dpmm = 1;
     const QRectF page = content(&dpmm);

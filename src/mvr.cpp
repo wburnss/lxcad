@@ -1,4 +1,5 @@
 #include "mvr.h"
+#include "props.h"
 
 #include <QColor>
 #include <QCryptographicHash>
@@ -233,6 +234,23 @@ QByteArray boxGlb(double width, double depth, double tall, bool stage) {
     MeshOut mesh;
     mesh.cuboid(QVector3D(-float(width / 2), -float(depth / 2), 0), QVector3D(float(width / 2), float(depth / 2), float(tall)));
     return meshGlb(mesh, stage ? QColor(70, 66, 60) : QColor(120, 116, 110));
+}
+
+// A prop at its box's size: about its middle, up from its feet, facing -Y.
+QByteArray propGlb(const QString &model, double width, double depth, double tall) {
+    const PropShape &shape = Props::shape(model);
+    const PropModel *m = PropModel::find(model);
+    MeshOut mesh;
+    const QVector3D s = shape.size;
+    const QVector3D k(s.x() > 0 ? float(width / s.x()) : 1, s.y() > 0 ? float(depth / s.y()) : 1, s.z() > 0 ? float(tall / s.z()) : 1);
+    for (const PropShape::Mesh &part : shape.parts) {
+        const quint32 first = quint32(mesh.points.size());
+        for (const QVector3D &p : part.points)
+            mesh.points.append(p * k);
+        for (const quint32 i : part.triangles)
+            mesh.triangles.append(first + i);
+    }
+    return meshGlb(mesh, m ? m->colors[Props::Body] : QColor(90, 90, 96));
 }
 
 // A drape in its folds: across x about its middle, up from its hem.
@@ -498,10 +516,11 @@ struct Reader {
         static const QRegularExpression drape(QStringLiteral("^(?:lxcad|rigplan)_drape_(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
         const QString file = e.firstChildElement(QStringLiteral("Geometries")).firstChildElement(QStringLiteral("Geometry3D"))
                                  .attribute(QStringLiteral("fileName"));
-        const QRegularExpressionMatch b = box.match(file), d = drape.match(file);
+        static const QRegularExpression prop(QStringLiteral("^lxcad_prop_([a-z0-9-]+)_(\\d+)x(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
+        const QRegularExpressionMatch b = box.match(file), d = drape.match(file), pm = prop.match(file);
         QVector3D dir = at.u;
         dir.setZ(0);
-        if ((!b.hasMatch() && !d.hasMatch()) || dir.length() < 1e-6f)
+        if ((!b.hasMatch() && !d.hasMatch() && !pm.hasMatch()) || dir.length() < 1e-6f)
             return false;
         dir.normalize();
         Tape t;
@@ -510,7 +529,27 @@ struct Reader {
         t.group = group;
         t.base = at.o.z();
         const QPointF c(at.o.x(), at.o.y()), along(dir.x(), dir.y()), across(-dir.y(), dir.x());
-        if (b.hasMatch()) {
+        if (pm.hasMatch()) {
+            // One of our props: as it was, or a plain volume for a model this LXCAD lacks.
+            t.kind = QStringLiteral("box");
+            t.role = QStringLiteral("prop");
+            // An imported one this LXCAD hasn't met: its shape from the scene's own file.
+            if (!PropModel::find(pm.captured(1)) && pm.captured(1).startsWith(QLatin1String("imported-"))) {
+                const Glb::Mesh mesh = Glb::parse(Zip::read(path, file));
+                QList<QVector3D> points;
+                for (const QVector3D &p : mesh.points)
+                    points << QVector3D(p.x(), -p.z(), p.y()) * 1000; // glTF (x, z, -y) in m is MVR (x, y, z) in mm
+                Props::addImported(pm.captured(1), e.attribute(QStringLiteral("name"), pm.captured(1)), points, mesh.triangles, {0});
+            }
+            if (PropModel::find(pm.captured(1)))
+                t.propModel = pm.captured(1);
+            t.heightHidden = true;
+            t.tall = pm.captured(4).toDouble();
+            t.rotation = qRadiansToDegrees(std::atan2(dir.y(), dir.x()));
+            const QPointF half = along * pm.captured(2).toDouble() / 2 + across * pm.captured(3).toDouble() / 2;
+            t.a = c - half;
+            t.b = c + half;
+        } else if (b.hasMatch()) {
             t.kind = QStringLiteral("box");
             t.stage = !b.captured(4).isEmpty();
             t.tall = b.captured(3).toDouble();
@@ -810,7 +849,22 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             QString &xml = t.group.isEmpty() ? loose : grouped[t.group];
             QString key, name;
             QVector3D u, v, o;
-            if (t.isBox()) {
+            if (t.isProp()) {
+                // A prop: its own shape, at its size, named so LXCAD reads it back as one.
+                const QSizeF size = t.size();
+                if (size.width() <= 0 || size.height() <= 0)
+                    continue;
+                key = QStringLiteral("lxcad_prop_%1_%2x%3x%4").arg(t.propModel).arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall));
+                if (!models.contains(key))
+                    models.insert(key, store(key, propGlb(t.propModel, size.width(), size.height(), t.tall)));
+                const double r = qDegreesToRadians(t.rotation);
+                u = QVector3D(float(std::cos(r)), float(std::sin(r)), 0);
+                v = QVector3D(-u.y(), u.x(), 0);
+                const QPointF c = t.middle();
+                o = QVector3D(float(c.x()), float(c.y()), float(t.base));
+                const PropModel *m = PropModel::find(t.propModel);
+                name = m ? Props::name(m->id) : Plan::tr("Box %1").arg(++boxes);
+            } else if (t.isBox()) {
                 const QSizeF size = t.size();
                 if (size.width() <= 0 || size.height() <= 0)
                     continue;

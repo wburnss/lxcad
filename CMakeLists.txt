@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Quick3D QuickControls2 Xml Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Quick3D QuickControls2 Svg Xml Test)
 # The desktop portal's file picker and libsecret's keyring on Linux; Qt
 # Widgets' dialogs and the Keychain on macOS, or the Credential Manager on
 # Windows. Archives through libarchive, or on Windows Qt's own zip code.
@@ -44,7 +44,7 @@ endif()
 add_library(lxcad_core STATIC ${lxcad_sources})
 target_include_directories(lxcad_core PUBLIC src src/platform)
 target_link_libraries(lxcad_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Xml)
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::QuickControls2 Qt6::Svg Qt6::Xml)
 if(WIN32)
   target_link_libraries(lxcad_core PUBLIC Qt6::Widgets Qt6::CorePrivate advapi32)
 else()

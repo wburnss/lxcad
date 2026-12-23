@@ -51,7 +51,7 @@ Rectangle {
     Binding { target: backend.externalFilter; property: "openBrands"; value: pane.openBrands; when: backend.externalFilter !== null }
 
     // A fixture type's own menu, from a right click on it in the list.
-    Menu {
+    AppMenu {
         id: typeMenu
         objectName: "libraryTypeMenu"
         property string fileName: ""
@@ -143,7 +143,7 @@ Rectangle {
                 ToolTip.text: qsTr("Library folder: %1").arg(backend.library.folder)
                 ToolTip.delay: 600
                 onClicked: libraryMenu.popup()
-                Menu {
+                AppMenu {
                     id: libraryMenu
                     MenuItem { text: qsTr("Library folder…"); onTriggered: backend.chooseLibraryFolder() }
                     MenuItem {
@@ -186,6 +186,14 @@ Rectangle {
                     implicitHeight: 32
                     flat: !on
                     highlighted: on
+                    // Drawn by hand: lit, Material writes it white whatever the accent.
+                    contentItem: Label {
+                        text: parent.text
+                        font: parent.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                    }
                     Material.roundedScale: theme.radius
                     Material.foreground: on ? theme.accentForeground : theme.foreground
                     focusPolicy: Qt.NoFocus

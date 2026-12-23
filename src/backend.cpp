@@ -1,4 +1,7 @@
+#include "modelimport.h"
+#include "props.h"
 #include "backend.h"
+#include "sheetimage.h"
 
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -296,6 +299,41 @@ void Backend::chooseDrawing() {
                    {{tr("DWG, DXF and PDF drawings"), {QStringLiteral("*.dwg"), QStringLiteral("*.dxf"), QStringLiteral("*.pdf"), QStringLiteral("*.DWG"), QStringLiteral("*.DXF"), QStringLiteral("*.PDF")}}}, false);
 }
 
+void Backend::chooseImage(const QString &target) {
+    m_picker->open(QStringLiteral("image:") + target, tr("Choose a Picture"),
+                   {{tr("Pictures and SVG drawings"), {QStringLiteral("*.png"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"),
+                                                       QStringLiteral("*.svg"), QStringLiteral("*.webp"), QStringLiteral("*.bmp"),
+                                                       QStringLiteral("*.gif"), QStringLiteral("*.PNG"), QStringLiteral("*.JPG"),
+                                                       QStringLiteral("*.JPEG"), QStringLiteral("*.SVG")}}},
+                   false);
+}
+
+void Backend::chooseModel() {
+    m_picker->open(QStringLiteral("model"), tr("Import a 3D Model"),
+                   {{tr("3D models (glTF, OBJ, STL, Collada, 3DS)"), ModelImport::patterns()}}, false);
+}
+
+QString Backend::importModel(const QString &pathOrUrl) {
+    const QUrl url(pathOrUrl);
+    const QString path = url.isLocalFile() ? url.toLocalFile() : pathOrUrl;
+    const QString id = m_plan->importModel(path);
+    if (!id.isEmpty()) {
+        say(tr("%1 is a model now: click where it goes").arg(Props::name(id)));
+        emit modelImported(id);
+    }
+    return id;
+}
+
+QString Backend::imageFromFile(const QString &pathOrUrl) {
+    const QUrl url(pathOrUrl);
+    const QString path = url.isLocalFile() ? url.toLocalFile() : pathOrUrl;
+    QString error;
+    const QString data = SheetImage::fromFile(path, &error);
+    if (data.isEmpty())
+        say(error, true);
+    return data;
+}
+
 void Backend::chooseGdtf() {
     m_picker->open(QStringLiteral("gdtf"), tr("Add Fixture Types"),
                    {{tr("GDTF fixture types"), {QStringLiteral("*.gdtf")}}}, true);
@@ -351,6 +389,11 @@ void Backend::onOpened(const QString &purpose, const QList<QUrl> &urls) {
         moveLibrary(urls.first().toLocalFile(), true);
     } else if (purpose == QLatin1String("externalFolder")) {
         setExternalFolder(urls.first().toLocalFile());
+    } else if (purpose == QLatin1String("model")) {
+        importModel(urls.first().toLocalFile());
+    } else if (purpose.startsWith(QLatin1String("image:"))) {
+        if (const QString data = imageFromFile(urls.first().toLocalFile()); !data.isEmpty())
+            emit imageChosen(purpose.mid(6), data);
     }
 }
 

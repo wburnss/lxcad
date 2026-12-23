@@ -4,7 +4,7 @@ import QtQuick.Controls.Material
 
 // Unpatching what was clicked: the fixture itself, its sub-group, its group
 // (each with how many of its fixtures are patched), or the whole selection.
-Menu {
+AppMenu {
     id: menu
     title: qsTr("Unpatch")
     // The fixture (or anything in a group) it is for.

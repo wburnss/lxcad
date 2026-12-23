@@ -143,5 +143,6 @@ This guide walks through the app. The **?** key lists every shortcut.
 | 4 · F | Four views · fit |
 | O · W | Simulate · aim with a click |
 | Tab | Next tab |
+| Shift+Tab | Next plot view (top, front, back, sides, all) |
 | Esc | Back to selecting; in a page, back to Pages |
 | F1 | This guide |

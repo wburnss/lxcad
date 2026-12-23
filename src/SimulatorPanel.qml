@@ -171,6 +171,14 @@ Rectangle {
                 checkable: true
                 checked: panel.aiming
                 highlighted: panel.aiming
+                // Drawn by hand: lit, Material writes it white whatever the accent.
+                contentItem: Label {
+                    text: parent.text
+                    font: parent.font
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: !parent.enabled ? parent.Material.hintTextColor : parent.highlighted ? theme.accentForeground : parent.Material.foreground
+                }
                 focusPolicy: Qt.NoFocus
                 font.pixelSize: 12
                 implicitHeight: 32
@@ -364,6 +372,14 @@ Rectangle {
                 text: qsTr("Store")
                 enabled: snapshotName.text.trim() !== "" && panel.sim.programmed > 0
                 highlighted: true
+                // Drawn by hand: Material writes it white whatever the accent.
+                contentItem: Label {
+                    text: parent.text
+                    font: parent.font
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: parent.enabled ? theme.accentForeground : parent.Material.hintTextColor
+                }
                 focusPolicy: Qt.NoFocus
                 font.pixelSize: 12
                 implicitHeight: 36

@@ -12,6 +12,7 @@
 #include <QVector3D>
 
 #include "gdtf.h"
+#include "gobodata.h"
 
 class Library;
 class Plan;
@@ -36,6 +37,10 @@ class Simulator : public QObject {
     Q_PROPERTY(QVariantMap values READ values NOTIFY valuesChanged)
     // How many fixtures the programmer holds values for.
     Q_PROPERTY(int programmed READ programmed NOTIFY valuesChanged)
+    // The beams casting a gobo, for the 3D view's effect (see GoboData), and
+    // the pictures they cast, each beam naming its slot here (8 at most).
+    Q_PROPERTY(GoboData *goboData READ goboData CONSTANT)
+    Q_PROPERTY(QStringList goboImages READ goboImages NOTIFY goboImagesChanged)
 
 public:
     Simulator(Plan *plan, Library *library, QObject *parent = nullptr);
@@ -55,6 +60,17 @@ public:
     // Where the beams meet the floor: [{ position, rotation, scale, color, intensity }],
     // intensity as the pool looks (dimmer the wider it spreads).
     Q_INVOKABLE QVariantList spots(int revision);
+    // Fills goboData for now; how many beams it holds.
+    Q_INVOKABLE int gobos(int revision);
+    // The shadow cameras, one per beam that casts shadows (the first
+    // kShadowTiles): [{ tile, position, rotation, fov }] in the scene (cm,
+    // Y up); each renders its distances into its tile of the shadow atlas.
+    Q_INVOKABLE QVariantList shadowCameras(int revision);
+    // A beam's row in goboData (-1 when it casts no gobo), for its cone.
+    Q_INVOKABLE int goboRow(const QString &uuid, int beam, int revision);
+    static constexpr int kShadowTiles = 16;
+    GoboData *goboData() const { return m_goboData; }
+    QStringList goboImages() const { return m_goboImages; }
 
     // The programmer, on the selected fixtures: "dimmer" (0 to 1), "pan" and
     // "tilt" (degrees), "color" ("#rrggbb"), "zoom" (degrees), "strobe" (Hz, 0 open).
@@ -115,6 +131,7 @@ signals:
     void revisionChanged();
     void selectionChanged();
     void valuesChanged();
+    void goboImagesChanged();
 
 private:
     struct BeamState {
@@ -130,7 +147,8 @@ private:
         QMatrix4x4 world;           // the fixture in the plan, meters
     };
     QByteArray encode(const Fixture &f, const Rig &rig) const;
-    double reach(const QVector3D &origin, const QVector3D &direction) const;
+    double reach(const QVector3D &origin, const QVector3D &direction, bool *onUpright = nullptr, QVector3D *normal = nullptr) const;
+    double farReach(const QVector3D &origin, const QVector3D &direction, const QVector3D &across, double tanHalf, double lens) const;
     FixtureState evaluate(const Fixture &f);
     static QList<QMatrix4x4> deltas(const Rig &rig, const QList<double> &pan, const QList<double> &tilt);
     const Fixture *fixture(const QString &uuid) const;
@@ -138,6 +156,13 @@ private:
 
     Plan *m_plan;
     Library *m_library;
+    GoboData *m_goboData = nullptr;
+    QStringList m_goboImages;
+    int m_gobosRevision = -1;
+    bool m_gobosActive = false;
+    int m_goboCount = 0;
+    QVariantList m_shadowCameras;
+    QHash<QString, int> m_goboRows; // "uuid/beam" → row
     bool m_active = false;
     int m_revision = 0;
     QTimer m_tick;          // gathers changes into one redraw, and runs strobes

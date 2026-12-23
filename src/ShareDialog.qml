@@ -149,6 +149,14 @@ Popup {
                     text: dialog.share.updating ? qsTr("Updating…") : qsTr("Update")
                     enabled: dialog.share.signedIn && !dialog.share.updating && dialog.share.queueTotal === 0
                     highlighted: true
+                    // Drawn by hand: Material writes it white whatever the accent.
+                    contentItem: Label {
+                        text: parent.text
+                        font: parent.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: parent.enabled ? theme.accentForeground : parent.Material.hintTextColor
+                    }
                     focusPolicy: Qt.NoFocus
                     Material.roundedScale: theme.radius
                     Material.foreground: theme.accentForeground
@@ -275,6 +283,14 @@ Popup {
                 enabled: dialog.share.signedIn && dialog.share.downloading === "" && !dialog.share.updating
                 text: qsTr("Download %Ln", "", dialog.share.checkedCount)
                 highlighted: true
+                // Drawn by hand: Material writes it white whatever the accent.
+                contentItem: Label {
+                    text: parent.text
+                    font: parent.font
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: parent.enabled ? theme.accentForeground : parent.Material.hintTextColor
+                }
                 Material.roundedScale: theme.radius
                 Material.foreground: theme.accentForeground
                 focusPolicy: Qt.NoFocus

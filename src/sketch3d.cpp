@@ -27,6 +27,7 @@
 #include "plan.h"
 #include "linearray.h"
 #include "subwoofer.h"
+#include "props.h"
 #include "truss.h"
 
 namespace sketch {
@@ -711,6 +712,25 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                         const int n = std::max(1, int(std::ceil((z1 - z0) / kTile)));
                         line(at(i, z0 + (z1 - z0) * k / n), at(i, z0 + (z1 - z0) * (k + 1) / n));
                     }
+                continue;
+            }
+            // A prop: its triangles, its body in its own color or the model's.
+            if (t.isProp()) {
+                const PropShape &shape = Props::shape(t.propModel);
+                const PropModel *m = PropModel::find(t.propModel);
+                for (int p = 0; p < Props::PartCount; ++p) {
+                    // Fewer triangles: a sketch draws each, and the shape reads the same.
+                    Glb::Mesh coarse;
+                    coarse.points = shape.parts[size_t(p)].points;
+                    coarse.triangles = shape.parts[size_t(p)].triangles;
+                    coarse = Glb::simplify(coarse, 30);
+                    const QColor base = p == Props::Body && !t.color.isEmpty() ? QColor(t.color) : m ? m->colors[size_t(p)] : QColor(90, 90, 96);
+                    const QColor tone = base.lighter(150);
+                    for (qsizetype i = 0; i + 2 < coarse.triangles.size(); i += 3)
+                        face({Props::place(t, coarse.points[coarse.triangles[i]]), Props::place(t, coarse.points[coarse.triangles[i + 1]]),
+                              Props::place(t, coarse.points[coarse.triangles[i + 2]])},
+                             tone, nullptr, false);
+                }
                 continue;
             }
             // Line arrays and subs: each cabinet (and a line array's frame) as it hangs or stands.

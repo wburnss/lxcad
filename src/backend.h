@@ -86,6 +86,13 @@ public:
     Q_INVOKABLE void chooseGdtf();
     // A DWG or DXF to lay under the plan.
     Q_INVOKABLE void chooseDrawing();
+    // A picture (PNG, JPEG, SVG…) for `target` (the caller's own word: "logo:0",
+    // "page"…); it comes back through imageChosen as a SheetImage data URL.
+    Q_INVOKABLE void chooseImage(const QString &target);
+    // A 3D model file to make a model of (Plan.importModel); it comes back through modelImported.
+    Q_INVOKABLE void chooseModel();
+    Q_INVOKABLE QString importModel(const QString &pathOrUrl);
+    Q_INVOKABLE QString imageFromFile(const QString &pathOrUrl);
     // Picks another folder for the library, kept for the next start.
     Q_INVOKABLE void chooseLibraryFolder();
     // Back to the folder LXCAD uses when none is chosen.
@@ -120,6 +127,8 @@ signals:
     void altReleased();
     // Alt+G or AltGr+G (Shift: up a level): through groups of groups.
     void groupStep(bool up);
+    void imageChosen(const QString &target, const QString &data);
+    void modelImported(const QString &id);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

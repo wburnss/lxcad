@@ -12,6 +12,8 @@ import Lxcad
 Item {
     id: stage
     property bool showBeams: true
+    // Which way up the shadow atlas reads (texture rows run down or up).
+    property real shadowFlip: -0.5
     readonly property var simulator: backend.simulator
     // Clicks aim the selected fixtures, rather than pick and move.
     property bool aiming: false
@@ -100,7 +102,96 @@ Item {
             // The sketch draws its own lines from the depth: no need to smooth twice.
             antialiasingMode: stage.sketch ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
             antialiasingQuality: SceneEnvironment.High
-            effects: stage.sketch ? [sketchEffect] : []
+            effects: stage.sketch ? [sketchEffect] : goboLight.count > 0 ? [goboLight] : []
+        }
+
+        // Gobos cast on whatever their beams meet, from the depth (gobolight.frag);
+        // the beams come from the simulator, a row of texels each.
+        Effect {
+            id: goboLight
+            readonly property var images: stage.simulator.goboImages
+            property real count: stage.simulator.active && stage.showBeams ? stage.simulator.gobos(stage.simulator.revision) : 0
+            property real shadowFlip: stage.shadowFlip
+            property TextureInput shadows: TextureInput {
+                texture: Texture {
+                    sourceItem: shadowAtlas
+                    minFilter: Texture.Nearest
+                    magFilter: Texture.Nearest
+                    mipFilter: Texture.None
+                    generateMipmaps: false
+                }
+            }
+            property TextureInput beams: TextureInput {
+                texture: Texture {
+                    textureData: stage.simulator.goboData
+                    minFilter: Texture.Nearest
+                    magFilter: Texture.Nearest
+                    mipFilter: Texture.None
+                    generateMipmaps: false
+                }
+            }
+            property TextureInput map0: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[0] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            property TextureInput map1: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[1] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            property TextureInput map2: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[2] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            property TextureInput map3: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[3] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            property TextureInput map4: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[4] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            property TextureInput map5: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[5] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            property TextureInput map6: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[6] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            property TextureInput map7: TextureInput {
+                texture: Texture {
+                    sourceItem: Image { source: goboLight.images[7] || ""; sourceSize: Qt.size(256, 256) }
+                    tilingModeHorizontal: Texture.ClampToEdge
+                    tilingModeVertical: Texture.ClampToEdge
+                }
+            }
+            passes: Pass {
+                shaders: Shader {
+                    stage: Shader.Fragment
+                    shader: "qrc:/gobolight.frag"
+                }
+            }
         }
 
         Effect {
@@ -134,6 +225,8 @@ Item {
             PerspectiveCamera {
                 id: camera
                 objectName: "camera3d"
+                // The scene (layer 0) and the beams (layer 1).
+                layers: ContentLayer.Layer0 | ContentLayer.Layer1
                 clipNear: 10
                 clipFar: 50000
                 fieldOfView: 45
@@ -273,9 +366,13 @@ Item {
                 required property var modelData
                 readonly property bool lit: modelData.selected && stage.marking
                 readonly property bool steel: modelData.kind === "barrier"
+                readonly property bool prop: modelData.kind === "prop"
                 readonly property bool sketched: stage.sketch || (shooter.active && shooter.style === "sketch")
                 Repeater3D {
-                    model: detailed.steel ? [
+                    // A prop's parts: clothes or wood, skin, black, an instrument, metal (light greys in a sketch).
+                    model: detailed.prop ? detailed.modelData.parts.map(p => detailed.sketched
+                                               ? { part: p.part, color: p.part === "dark" ? "#7d8087" : "#b4b7bd", roughness: 0.9, metalness: 0 } : p)
+                         : detailed.steel ? [
                         { part: "body", color: "#8d9399", roughness: 0.4, metalness: 0.75 },
                         { part: "grille", color: "#6f757c", roughness: 0.6, metalness: 0.6 },
                         { part: "metal", color: "#a7adb3", roughness: 0.6, metalness: 0.5 }
@@ -297,12 +394,12 @@ Item {
                         }
                         pickable: true
                         // A sketch would ink every slat of a grille: there it is one plate, what is behind it unseen.
-                        visible: detailed.steel || (detailed.sketched ? modelData.part !== "grille" && modelData.part !== "driver"
+                        visible: detailed.steel || detailed.prop || (detailed.sketched ? modelData.part !== "grille" && modelData.part !== "driver"
                                                                       : modelData.part !== "plate")
                         property string uuid: detailed.modelData.uuid
                         materials: PrincipledMaterial {
                             baseColor: detailed.lit ? theme.accent
-                                     : (detailed.modelData.color || "") !== "" && modelData.part === "body" ? detailed.modelData.color
+                                     : !detailed.prop && (detailed.modelData.color || "") !== "" && modelData.part === "body" ? detailed.modelData.color
                                      : modelData.color
                             roughness: modelData.roughness
                             metalness: detailed.lit ? 0 : modelData.metalness
@@ -532,8 +629,15 @@ Item {
                             // To the floor, from the fixture's own height.
                             readonly property real length: live ? live.length : Math.max(50, fixtureNode.f.z / 10 + modelData.position.y)
                             readonly property real spread: Math.tan(Math.min(80, live ? live.angle : modelData.angle) / 2 * Math.PI / 180) * length + modelData.radius
+                            // Its width where its axis lands, for how bright it is: the far
+                            // edge of a beam at a slant doesn't thin the rest of it.
+                            readonly property real landing: Math.tan(Math.min(80, live ? live.angle : modelData.angle) / 2 * Math.PI / 180)
+                                                            * (live && live.throw ? live.throw : length) + modelData.radius
                             Model {
+                                id: cone
                                 source: "#Cone"
+                                // Out of the shadow cameras' sight (they see layer 0 only).
+                                layers: ContentLayer.Layer1
                                 // The cone's base sits at its origin and its tip 100 above:
                                 // lowered by its length, the tip is at the lens and the
                                 // base on the floor.
@@ -542,14 +646,66 @@ Item {
                                 pickable: false
                                 castsShadows: false
                                 receivesShadows: false
-                                materials: PrincipledMaterial {
+                                // Through a gobo, its pattern is projected along the beam.
+                                readonly property string gobo: beam.live && beam.live.gobo ? beam.live.gobo : ""
+                                materials: gobo !== "" ? [goboMaterial] : [plainMaterial]
+                                CustomMaterial {
+                                    id: goboMaterial
+                                    shadingMode: CustomMaterial.Unshaded
+                                    vertexShader: "qrc:/gobobeam.vert"
+                                    fragmentShader: "qrc:/gobobeam.frag"
+                                    // Both faces: the shader keeps those the ray starts from.
+                                    cullMode: Material.NoCulling
+                                    depthDrawMode: Material.NeverDepthDraw
+                                    // Screen, as the plain beam.
+                                    sourceBlend: CustomMaterial.One
+                                    destinationBlend: CustomMaterial.OneMinusSrcColor
+                                    // Its row in the simulator's gobo beams, for its shadows (-1: none).
+                                    property real row: cone.gobo !== "" ? stage.simulator.goboRow(fixtureNode.f.uuid, beam.modelData.index, stage.simulator.revision) : -1
+                                    property real shadowFlip: stage.shadowFlip
+                                    property TextureInput beams: TextureInput {
+                                        texture: Texture {
+                                            textureData: stage.simulator.goboData
+                                            minFilter: Texture.Nearest
+                                            magFilter: Texture.Nearest
+                                            mipFilter: Texture.None
+                                            generateMipmaps: false
+                                        }
+                                    }
+                                    property TextureInput shadows: TextureInput {
+                                        texture: Texture {
+                                            sourceItem: shadowAtlas
+                                            minFilter: Texture.Nearest
+                                            magFilter: Texture.Nearest
+                                            mipFilter: Texture.None
+                                            generateMipmaps: false
+                                        }
+                                    }
+                                    property color tint: beam.live ? beam.live.color : "white"
+                                    property real strength: beam.live
+                                        ? Math.min(3, (0.5 + 1.6 * beam.live.intensity) * (beam.live.punch || 1) / (1 + beam.landing / 600))
+                                          / Math.sqrt(Math.max(1, (fixtureNode.scene.beams || []).length))
+                                        : 0
+                                    property TextureInput gobo: TextureInput {
+                                        texture: Texture {
+                                            sourceItem: Image {
+                                                source: cone.gobo
+                                                sourceSize: Qt.size(256, 256)
+                                            }
+                                            tilingModeHorizontal: Texture.ClampToEdge
+                                            tilingModeVertical: Texture.ClampToEdge
+                                        }
+                                    }
+                                }
+                                PrincipledMaterial {
+                                    id: plainMaterial
                                     lighting: PrincipledMaterial.NoLighting
                                     baseColor: beam.live ? beam.live.color
                                              : fixtureNode.selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 1)
                                              : fixtureNode.colored ? fixtureNode.f.color : "#fff6d8"
                                     // Many-celled fixtures overlap their beams; together they stay as bright as one.
                                     // Simulated, a wide beam spreads its light thinner, a strong lamp less so.
-                                opacity: (beam.live ? (0.06 + 0.16 * beam.live.intensity) * (beam.live.punch || 1) / (1 + beam.spread / 300)
+                                opacity: (beam.live ? (0.06 + 0.16 * beam.live.intensity) * (beam.live.punch || 1) / (1 + beam.landing / 300)
                                               : fixtureNode.colored || fixtureNode.selected ? 0.15 : 0.09)
                                              / Math.sqrt(Math.max(1, (fixtureNode.scene.beams || []).length))
                                     alphaMode: PrincipledMaterial.Blend
@@ -570,6 +726,8 @@ Item {
             model: stage.simulator.active && stage.showBeams ? stage.simulator.spots(stage.simulator.revision) : []
             delegate: Model {
                 required property var modelData
+                // A gobo's pool is cast by the gobo effect, on the floor as on anything else.
+                visible: !modelData.gobo || stage.sketch
                 source: "#Rectangle"
                 position: modelData.position
                 rotation: modelData.rotation
@@ -595,6 +753,97 @@ Item {
                     cullMode: Material.NoCulling
                     depthDrawMode: Material.NeverDepthDraw
                 }
+            }
+        }
+    }
+
+    // What each gobo beam's lens sees, for its shadows: a camera at the lens
+    // per beam (Simulator::shadowCameras), its distances packed in a tile of
+    // a 4 × 4 atlas (shadowdepth.frag). Never shown: it is only a texture,
+    // drawn in a clipped empty box. Captured once when the beams or the scene
+    // change (a few times a second at most), not at every frame: the lenses
+    // don't move as the camera turns. The beams are left out of what they see
+    // (layer 1), which also keeps them from reading the atlas being drawn.
+    Item {
+        width: 0
+        height: 0
+        clip: true
+        Item {
+            id: shadowViews
+            width: 4 * shadowAtlas.tile
+            height: 4 * shadowAtlas.tile
+            visible: shadowAtlas.capturing
+            Repeater {
+                model: shadowAtlas.capturing ? shadowAtlas.cameras : []
+                View3D {
+                    required property var modelData
+                    x: modelData.tile % 4 * shadowAtlas.tile
+                    y: Math.floor(modelData.tile / 4) * shadowAtlas.tile
+                    width: shadowAtlas.tile
+                    height: shadowAtlas.tile
+                    renderMode: View3D.Offscreen
+                    importScene: view.scene
+                    camera: PerspectiveCamera {
+                        position: modelData.position
+                        rotation: modelData.rotation
+                        fieldOfView: modelData.fov
+                        clipNear: 5
+                        clipFar: 50000
+                        layers: ContentLayer.Layer0
+                    }
+                    environment: SceneEnvironment {
+                        backgroundMode: SceneEnvironment.Color
+                        clearColor: "white"
+                        antialiasingMode: SceneEnvironment.NoAA
+                        // The packed distances as they are: no tone mapping, no gamma.
+                        tonemapMode: SceneEnvironment.TonemapModeNone
+                        effects: [depthPacker]
+                    }
+                    Effect {
+                        id: depthPacker
+                        passes: Pass {
+                            shaders: Shader {
+                                stage: Shader.Fragment
+                                shader: "qrc:/shadowdepth.frag"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ShaderEffectSource {
+            id: shadowAtlas
+            objectName: "shadowAtlas"
+            readonly property int tile: 512 // the shaders count on it
+            // How many beams get shadows at most (a measure for tests).
+            property int most: 16
+            readonly property var cameras: stage.simulator.active && stage.showBeams && !stage.sketch
+                                            ? stage.simulator.shadowCameras(stage.simulator.revision).slice(0, most) : []
+            property bool capturing: false
+            width: shadowViews.width
+            height: shadowViews.height
+            sourceItem: shadowViews
+            hideSource: true
+            live: false
+            smooth: false
+            textureSize: Qt.size(width, height)
+            // A capture: the views shown, a moment for them to draw, the atlas
+            // taken from them, then they go.
+            onCamerasChanged: if (cameras.length > 0 && !wait.running && !capturing) wait.start()
+            Timer {
+                id: wait
+                interval: 150
+                onTriggered: { shadowAtlas.capturing = true; draw.start() }
+            }
+            Timer {
+                id: draw
+                interval: 100
+                onTriggered: { shadowAtlas.scheduleUpdate(); taken.start() }
+            }
+            Timer {
+                id: taken
+                interval: 100
+                onTriggered: shadowAtlas.capturing = false
             }
         }
     }
@@ -750,6 +999,7 @@ Item {
             // The view's camera (`camera` alone here is this view's own).
             PerspectiveCamera {
                 id: shotCamera
+                layers: ContentLayer.Layer0 | ContentLayer.Layer1
                 position: view.camera.scenePosition
                 rotation: view.camera.sceneRotation
                 fieldOfView: view.camera.fieldOfView

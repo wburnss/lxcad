@@ -143,5 +143,6 @@ Ce guide fait le tour de l'application. La touche **?** liste tous les raccourci
 | 4 · F | Quatre vues · cadrer |
 | O · W | Simuler · pointer d'un clic |
 | Tab | Onglet suivant |
+| Shift+Tab | Vue de plot suivante (dessus, face, dos, côtés, toutes) |
 | Échap | Retour à la sélection ; dans une page, retour aux Pages |
 | F1 | Ce guide |

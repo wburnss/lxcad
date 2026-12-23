@@ -10,3 +10,9 @@ Terminal=false
 Categories=Graphics;Engineering;
 Keywords=lighting;plot;gdtf;mvr;dmx;patch;
 StartupWMClass=lxcad
+Actions=nvidia;
+
+[Desktop Action nvidia]
+Name=Run on the NVIDIA card
+Name[fr]=Lancer sur la carte NVIDIA
+Exec=env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json __VK_LAYER_NV_optimus=NVIDIA_only lxcad %f

@@ -4,6 +4,7 @@
 #include "plan.h"
 
 #include <QJsonArray>
+#include <QQmlEngine>
 #include <QJsonObject>
 #include <QQuaternion>
 #include <QRegularExpression>
@@ -217,6 +218,8 @@ QVariantMap range(double lo, double hi) {
 
 Simulator::Simulator(Plan *plan, Library *library, QObject *parent)
     : QObject(parent), m_plan(plan), m_library(library) {
+    m_goboData = new GoboData;
+    QQmlEngine::setObjectOwnership(m_goboData, QQmlEngine::CppOwnership);
     m_clock.start();
     // Changes gathered into one redraw a frame, and strobes kept flashing.
     m_tick.setInterval(33);
@@ -242,7 +245,7 @@ Simulator::Simulator(Plan *plan, Library *library, QObject *parent)
     connect(m_library, &Library::countChanged, this, forget);
 }
 
-Simulator::~Simulator() = default;
+Simulator::~Simulator() { delete m_goboData; }
 
 void Simulator::setActive(bool active) {
     if (active == m_active)
@@ -644,10 +647,11 @@ Simulator::FixtureState Simulator::evaluate(const Fixture &f) {
 // How far along a ray (meters, plan axes) it meets what light falls on: the
 // top of a box on the plan (a stage, a riser) or else the floor; -1 when it
 // meets neither.
-double Simulator::reach(const QVector3D &o, const QVector3D &d) const {
+double Simulator::reach(const QVector3D &o, const QVector3D &d, bool *onUpright, QVector3D *normal) const {
     double best = d.z() < -1e-4 && o.z() > 0 ? -o.z() / d.z() : -1;
+    // Props (people, furniture) aside: their shadows show where they stand.
     for (const Tape &t : m_plan->tapes()) {
-        if (!t.isBox() || !t.onPlan())
+        if (!t.isBox() || !t.onPlan() || t.isProp())
             continue;
         const double top = (t.base + t.tall) / 1000;
         if (d.z() > -1e-4 || o.z() <= top)
@@ -660,7 +664,73 @@ double Simulator::reach(const QVector3D &o, const QVector3D &d) const {
         if (t.outline().containsPoint(at, Qt::OddEvenFill))
             best = k;
     }
+    const double flat = best;
+    QVector3D face(0, 0, 1);
+    // Upright faces: a drape (along its line), a box's sides (a wall's, a riser's).
+    // A beam stops on the first; a gobo cast on it then lights nothing behind.
+    auto upright = [&](const QPointF &p, const QPointF &q, double low, double high) {
+        const QVector2D a(float(p.x() / 1000), float(p.y() / 1000)), e(float((q.x() - p.x()) / 1000), float((q.y() - p.y()) / 1000));
+        const QVector2D o2(o.x(), o.y()), d2(d.x(), d.y());
+        const float den = d2.x() * e.y() - d2.y() * e.x();
+        if (std::abs(den) < 1e-6f)
+            return;
+        const QVector2D w = a - o2;
+        const double k = (w.x() * e.y() - w.y() * e.x()) / den;   // along the beam
+        const double s = (w.x() * d2.y() - w.y() * d2.x()) / den; // along the face
+        if (k <= 0.05 || s < 0 || s > 1 || (best >= 0 && k >= best))
+            return;
+        const double z = o.z() + d.z() * k;
+        if (z >= low / 1000 && z <= high / 1000) {
+            best = k;
+            face = QVector3D(e.y(), -e.x(), 0).normalized();
+        }
+    };
+    for (const Tape &t : m_plan->tapes()) {
+        if (!t.onPlan() || t.isProp())
+            continue;
+        if (t.kind == QLatin1String("drape")) {
+            upright(t.a, t.b, t.base, t.base + t.tall);
+        } else if (t.isBox()) {
+            const QPolygonF ring = t.outline();
+            for (int i = 0; i < ring.size(); ++i)
+                if (ring[i] != ring[(i + 1) % ring.size()])
+                    upright(ring[i], ring[(i + 1) % ring.size()], t.base, t.base + t.tall);
+        }
+    }
+    if (onUpright)
+        *onUpright = best != flat;
+    if (normal)
+        *normal = face;
     return best;
+}
+
+// How far along a beam it still lights: as far as the farthest thing its rays
+// meet, the axis and rays round the cone, at its edge and half way (a wide beam
+// at a slant meets the floor near on one side, a stage far off on the other; a
+// column in its middle leaves the rest of it going on); a little past, onto what
+// the pool spills on. Rays meeting nothing are left out: -1 when all do.
+double Simulator::farReach(const QVector3D &o, const QVector3D &d, const QVector3D &across, double tanHalf, double lens) const
+{
+    const QVector3D up = QVector3D::crossProduct(d, across);
+    double farthest = -1;
+    for (int k = 0; k < 17; ++k) {
+        QVector3D from = o, dir = d;
+        if (k > 0) {
+            const double turn = (k - 1) % 8 * kPi / 4, edge = k <= 8 ? 0.98 : 0.5;
+            const QVector3D side = across * float(std::cos(turn)) + up * float(std::sin(turn));
+            from = o + side * float(lens * edge);
+            dir = (d + side * float(tanHalf * edge)).normalized();
+        }
+        bool upright = false;
+        QVector3D normal(0, 0, 1);
+        const double hit = reach(from, dir, &upright, &normal);
+        if (hit < 0)
+            continue;
+        const double along = QVector3D::dotProduct(from + dir * float(hit) - o, d);
+        // Past it: on a floor or a stage's top, its edge's spill to the floor below.
+        farthest = std::max(farthest, along + (upright ? 0.05 : 1.5));
+    }
+    return farthest;
 }
 
 QVariantMap Simulator::pose(const QString &uuid, int) {
@@ -693,16 +763,25 @@ QVariantMap Simulator::pose(const QString &uuid, int) {
         const BeamState &b = s.beams[i];
         const QMatrix4x4 m = s.world * s.deltas.value(r.beams[i].joint) * r.beams[i].rest;
         const QVector3D o = m.map(QVector3D()), d = m.mapVector(QVector3D(0, 0, -1)).normalized();
-        // To the floor or a stage, or 12 m out when it misses them.
-        const double hit = reach(o, d);
-        const double t = hit >= 0 ? std::min(40.0, hit) : 12.0;
+        // To the farthest its light goes, or 12 m out when it misses all:
+        // what is nearer (a column in it, the floor under one side) hides the
+        // rest of it, drawn after the scene.
+        QVector3D across = m.mapVector(QVector3D(1, 0, 0));
+        across = (across - d * QVector3D::dotProduct(across, d)).normalized();
+        const double hit = farReach(o, d, across, std::tan(std::min(80.0, b.angle) / 2 * kPi / 180), r.beams[i].radius);
+        const double t = hit >= 0 ? std::min(41.5, hit) : 12.0;
+        // Its throw, along its axis: how far its light spreads, for its brightness.
+        const double axis = reach(o, d);
+        const double thrown = axis >= 0 ? std::min(t, axis) : t;
         beams.append(QVariantMap{
             {QStringLiteral("on"), b.intensity > 0.01},
             {QStringLiteral("color"), b.color},
             {QStringLiteral("intensity"), b.intensity},
             {QStringLiteral("angle"), b.angle},
             {QStringLiteral("length"), std::max(0.5, t) * 100},
+            {QStringLiteral("throw"), std::max(0.5, thrown) * 100},
             {QStringLiteral("punch"), r.punch},
+            {QStringLiteral("gobo"), b.gobo},
         });
     }
     return {{QStringLiteral("joints"), joints}, {QStringLiteral("beams"), beams}};
@@ -728,8 +807,10 @@ QVariantList Simulator::spots(int revision) {
             const QVector3D o = m.map(QVector3D()), d = m.mapVector(QVector3D(0, 0, -1)).normalized();
             if (d.z() > -0.05)
                 continue;
-            const double t = reach(o, d);
-            if (t < 0 || t > 40)
+            bool upright = false;
+            const double t = reach(o, d, &upright);
+            // A pool lies on a floor or a stage's top; on a drape or a wall, only a gobo is cast.
+            if (t < 0 || t > 40 || upright)
                 continue;
             const QVector3D hit = o + d * float(t);
             const double radius = std::tan(b.angle / 2 * kPi / 180) * t + r.beams[i].radius;
@@ -755,6 +836,96 @@ QVariantList Simulator::spots(int revision) {
         }
     }
     return out;
+}
+
+int Simulator::goboRow(const QString &uuid, int beam, int revision) {
+    gobos(revision);
+    return m_goboRows.value(uuid + QLatin1Char('/') + QString::number(beam), -1);
+}
+
+QVariantList Simulator::shadowCameras(int revision) {
+    gobos(revision);
+    return m_shadowCameras;
+}
+
+int Simulator::gobos(int revision) {
+    // Once a revision: the effect, the cones and the shadow cameras all ask.
+    if (revision == m_gobosRevision && m_active == m_gobosActive)
+        return m_goboCount;
+    m_gobosRevision = revision;
+    m_gobosActive = m_active;
+    QList<GoboData::Beam> beams;
+    QStringList images;
+    m_shadowCameras.clear();
+    m_goboRows.clear();
+    if (m_active) {
+        // Plan metres to the scene's centimetres, Y up, the audience at +Z.
+        const auto scene = [](const QVector3D &v) { return QVector3D(v.x(), v.z(), -v.y()); };
+        for (const Fixture &f : m_plan->fixtures()) {
+            pose(f.uuid, revision);
+            const auto it = m_states.constFind(f.uuid);
+            if (it == m_states.constEnd())
+                continue;
+            const Rig &r = rig(f.type, f.mode);
+            const int n = int(std::min(it->beams.size(), r.beams.size()));
+            for (int i = 0; i < n && beams.size() < 256; ++i) {
+                const BeamState &b = it->beams[i];
+                if (b.gobo.isEmpty() || b.intensity <= 0.02)
+                    continue;
+                int slot = int(images.indexOf(b.gobo));
+                if (slot < 0) {
+                    if (images.size() >= 8)
+                        continue;
+                    slot = int(images.size());
+                    images.append(b.gobo);
+                }
+                const QMatrix4x4 m = it->world * it->deltas.value(r.beams[i].joint) * r.beams[i].rest;
+                const QVector3D o = m.map(QVector3D()), d = m.mapVector(QVector3D(0, 0, -1)).normalized();
+                const double tanHalf = std::tan(std::min(80.0, b.angle) / 2 * kPi / 180);
+                QVector3D across = m.mapVector(QVector3D(1, 0, 0));
+                across = (across - d * QVector3D::dotProduct(across, d)).normalized();
+                const QVector3D up = QVector3D::crossProduct(d, across);
+                const double lens = r.beams[i].radius;
+                const double farthest = farReach(o, d, across, tanHalf, lens);
+                const double t = farthest >= 0 ? std::min(41.5, farthest) : 40.0;
+                const double strength = std::min(1.2, 3.5 * r.punch * b.intensity) / std::sqrt(std::max(1.0, double(it->beams.size())));
+                GoboData::Beam g;
+                g.origin = scene(o) * 100;
+                g.direction = scene(d);
+                g.across = scene(across);
+                g.tanHalf = float(tanHalf);
+                g.lensRadius = float(r.beams[i].radius * 100);
+                g.reach = float(t * 100);
+                g.tint = QVector4D(float(b.color.redF() * strength), float(b.color.greenF() * strength),
+                                   float(b.color.blueF() * strength), float(slot));
+                // Its shadows: a camera at the lens looking down the beam, a little
+                // wider than it, across to the right and up (across × direction) up.
+                if (m_shadowCameras.size() < kShadowTiles) {
+                    const double half = std::atan(tanHalf + lens / std::max(0.5, t)) * 1.08;
+                    g.shadowTan = float(std::tan(half));
+                    g.shadowTile = float(m_shadowCameras.size());
+                    // Its shadows stop it where something is in the way: no need to cut it short.
+                    g.reach = 50000;
+                    const QVector3D x = scene(across), z = -scene(d), y = QVector3D::crossProduct(z, x);
+                    m_shadowCameras.append(QVariantMap{
+                        {QStringLiteral("tile"), int(m_shadowCameras.size())},
+                        {QStringLiteral("position"), scene(o) * 100},
+                        {QStringLiteral("rotation"), QQuaternion::fromAxes(x, y, z)},
+                        {QStringLiteral("fov"), half * 2 * 180 / kPi},
+                    });
+                }
+                m_goboRows.insert(f.uuid + QLatin1Char('/') + QString::number(i), int(beams.size()));
+                beams.append(g);
+            }
+        }
+    }
+    m_goboData->setBeams(beams);
+    if (images != m_goboImages) {
+        m_goboImages = images;
+        emit goboImagesChanged();
+    }
+    m_goboCount = int(beams.size());
+    return m_goboCount;
 }
 
 // ---- The programmer --------------------------------------------------------
