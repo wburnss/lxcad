@@ -32,5 +32,7 @@
         <file alias="conventional/Generic@Blinder_4-lite_DWE@Rig_Plan_1.gdtf">../resources/conventional/Generic@Blinder_4-lite_DWE@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@Profile_614@Rig_Plan_1.gdtf">../resources/conventional/Generic@Profile_614@Rig_Plan_1.gdtf</file>
         <file alias="conventional/Generic@Profile_714@Rig_Plan_1.gdtf">../resources/conventional/Generic@Profile_714@Rig_Plan_1.gdtf</file>
+        <file alias="conventional/Oxo@ColorZoom_180_W@LXCAD_1.gdtf">../resources/conventional/Oxo@ColorZoom_180_W@LXCAD_1.gdtf</file>
+        <file alias="conventional/Cameo@Flat_Pro_Flood_IP65_Tri@LXCAD_1.gdtf">../resources/conventional/Cameo@Flat_Pro_Flood_IP65_Tri@LXCAD_1.gdtf</file>
     </qresource>
 </RCC>

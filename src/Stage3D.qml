@@ -219,6 +219,25 @@ Item {
                     width: Math.max(10, boxModel.modelData.width)
                     height: Math.max(10, boxModel.modelData.height)
                 }
+                // In a sketch, a line down the hollow of each fold, on the side the camera sees.
+                Model {
+                    id: hollowLines
+                    visible: boxModel.drape && (stage.sketch || (shooter.active && shooter.style === "sketch"))
+                    readonly property real turn: boxModel.eulerRotation.y * Math.PI / 180
+                    readonly property vector3d toCamera: camera.scenePosition.minus(boxModel.scenePosition)
+                    geometry: DrapeGeometry {
+                        width: Math.max(10, boxModel.modelData.width)
+                        height: Math.max(10, boxModel.modelData.height)
+                        hollows: hollowLines.visible ? (hollowLines.toCamera.x * Math.sin(hollowLines.turn) + hollowLines.toCamera.z * Math.cos(hollowLines.turn) >= 0 ? 1 : -1) : 0
+                    }
+                    pickable: false
+                    materials: PrincipledMaterial {
+                        // Lighter than the outlines' ink: a fold, not an edge.
+                        baseColor: "#1a1b1f"
+                        lighting: PrincipledMaterial.NoLighting
+                        lineWidth: Math.max(1, Screen.devicePixelRatio)
+                    }
+                }
                 PrismGeometry {
                     id: prismBlock
                     points: boxModel.prism ? boxModel.modelData.points : []
@@ -235,7 +254,10 @@ Item {
                     // Black cloth and grey decks, unless given a color, their own or their layer's.
                     baseColor: boxModel.modelData.selected && stage.marking ? theme.accent
                              : (boxModel.modelData.color || "") !== "" ? boxModel.modelData.color
-                             : boxModel.drape ? "#18181c" : "#5a5a60"
+                             // In a sketch, cloth a dark grey, not black: on black the folds' light and
+                             // shadow are washed into one flat tone, and the cloth loses its relief.
+                             : boxModel.drape ? (stage.sketch || (shooter.active && shooter.style === "sketch") ? "#2a2c31" : "#18181c")
+                             : "#5a5a60"
                     roughness: boxModel.drape ? 1 : 0.7
                     cullMode: boxModel.drape ? Material.NoCulling : Material.BackFaceCulling
                 }
@@ -425,7 +447,9 @@ Item {
                         id: joint
                         required property var modelData
                         required property int index
-                        readonly property var turn: fixtureNode.pose && fixtureNode.pose.joints ? fixtureNode.pose.joints[index] : null
+                        // As the simulator turns it; else the body a hand tilts on its yoke.
+                        readonly property var turn: fixtureNode.pose && fixtureNode.pose.joints ? fixtureNode.pose.joints[index]
+                                                  : index === fixtureNode.f.bodyJoint ? fixtureNode.f.bodyTurn : null
                         position: turn ? turn.position : Qt.vector3d(0, 0, 0)
                         rotation: turn ? turn.rotation : Qt.quaternion(1, 0, 0, 0)
 

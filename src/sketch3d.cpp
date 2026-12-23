@@ -51,6 +51,10 @@ struct Prim {
     bool hasAxis = false;
     double behind = 0;   // and that much farther: a pipe's fixtures hang right under it
     int part = 0;        // what it belongs to: 1 a fixture, 2 the structure (its own line weight), 0 the rest
+    // A line down the hollow of a drape's fold, drawn lighter, seen only from
+    // the side it is a hollow from (seenFrom).
+    bool fold = false;
+    QVector3D seenFrom;
     // Filled in by the projection.
     QPolygonF shape;
     double depth = 0;
@@ -394,16 +398,19 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                 continue;
             const QColor color(colorOf(f));
             const QColor fill = color.isValid() ? color : QColor(246, 246, 246);
-            const QQuaternion q = f.orientation();
+            const GdtfType *type = m_library ? m_library->visual(f.type) : nullptr;
+            // Its body tilted on its yoke, or the whole of it.
+            const FixturePose pose = poseOf(f, type);
+            const QQuaternion q = pose.frame;
             const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
             auto world = [&](const QVector3D &local) { return origin + q.rotatedVector(local * 1000); };
-            const GdtfType *type = m_library ? m_library->visual(f.type) : nullptr;
             bool drawn = false;
             // Each part's model where the file has one (glTF's Y up is GDTF's Z), else its box.
             const QVariantList models = type ? m_library->scene3d(f.type).value(QStringLiteral("parts")).toList() : QVariantList();
             if (type)
                 for (int i = 0; i < type->parts.size(); ++i) {
                     const GdtfPart &part = type->parts[i];
+                    const QMatrix4x4 placed = pose.of(part.joint) * part.world;
                     const QUrl url = models.value(i).toMap().value(QStringLiteral("model")).toUrl();
                     static const Glb::Mesh none;
                     const QString modelPath = url.isLocalFile() ? url.toLocalFile() : QString();
@@ -420,7 +427,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                         QList<QVector3D> points;
                         points.reserve(mesh.points.size());
                         for (const QVector3D &g : mesh.points)
-                            points.append(world(part.world.map(QVector3D(g.x(), -g.z(), g.y()) * unit)));
+                            points.append(world(placed.map(QVector3D(g.x(), -g.z(), g.y()) * unit)));
                         // Its triangles, and its edges: each with the triangles on either side.
                         QHash<QPair<int, int>, QList<int>> edges;
                         QHash<QPair<qint64, qint64>, int> ids;
@@ -468,7 +475,7 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                         continue;
                     const QVector3D s = part.size / 2;
                     box([&](double x, double y, double z) {
-                        return world(part.world.map(QVector3D(float(x) * s.x(), float(y) * s.y(), float(z) * s.z())));
+                        return world(placed.map(QVector3D(float(x) * s.x(), float(y) * s.y(), float(z) * s.z())));
                     }, fill);
                     drawn = true;
                 }
@@ -679,6 +686,21 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
                     edge.border = true;
                     prims.append(edge);
                 };
+                // A line down each fold's hollow, from either side: the camera keeps one side's.
+                if (perFold)
+                    for (int side : {1, -1})
+                        for (double x : DrapeGeometry::hollowsAt(width, side)) {
+                            const QVector3D base = a + along * float(x) + out * float(DrapeGeometry::swing(x));
+                            const int n = std::max(1, int(std::ceil((z1 - z0) / kTile)));
+                            for (int k = 0; k < n; ++k) {
+                                Prim fold;
+                                fold.points = {base + QVector3D(0, 0, z0 + (z1 - z0) * k / n), base + QVector3D(0, 0, z0 + (z1 - z0) * (k + 1) / n)};
+                                fold.border = true;
+                                fold.fold = true;
+                                fold.seenFrom = out * float(side);
+                                prims.append(fold);
+                            }
+                        }
                 for (int i = 0; i < strips; ++i) {
                     face({at(i, z0), at(i + 1, z0), at(i + 1, z1), at(i, z1)}, fill, nullptr, false);
                     line(at(i, z0), at(i + 1, z0));
@@ -787,6 +809,8 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
     // Project, cull the faces turned away, and find how big it all is: on
     // every core, a run of the pieces each.
     auto process = [&](Prim &prim) -> bool {
+        if (prim.fold && QVector3D::dotProduct(prim.seenFrom, ortho ? -forward : eye - prim.points[0]) <= 0)
+            return false;
         if (prim.border && prim.closed) {
             // A solid's outline shows with its face, toward the eye.
             QVector3D n = prim.faceNormal;
@@ -822,6 +846,8 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
         prim.depth = depth / prim.points.size();
         if (prim.edge || prim.border) {
             prim.depth -= 3; // over the faces it bounds
+            if (prim.fold)
+                prim.depth -= 30; // over the strips either side of its hollow, under the folds nearer
         } else if (prim.facet) {
             QVector3D normal = QVector3D::crossProduct(prim.points[1] - prim.points[0], prim.points[2] - prim.points[0]);
             if (QVector3D::dotProduct(normal, eye - prim.points[0]) < 0)
@@ -908,6 +934,12 @@ void Plan::drawSketch3d(QPainter *painter, const QRectF &area, double dpmm, cons
             continue;
         const QPolygonF &shape = prim.shape;
         const double outline = weights[std::clamp(prim.part, 0, 2)];
+        if (prim.fold) {
+            // Lighter and finer than an outline: a fold, not an edge.
+            painter.setPen(QPen(QColor(0x5a, 0x5c, 0x62), outline * 0.5, Qt::SolidLine, Qt::RoundCap));
+            painter.drawLine(shape[0], shape[1]);
+            continue;
+        }
         if (prim.edge || prim.border) {
             painter.setPen(QPen(line, outline, Qt::SolidLine, Qt::RoundCap));
             painter.drawLine(shape[0], shape[1]);

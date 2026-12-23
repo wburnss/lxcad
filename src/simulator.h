@@ -91,6 +91,8 @@ public:
             QList<Use> pan, tilt;
         };
         QList<Joint> joints;
+        // The body a hand tilts on its yoke (GdtfType::tiltJoint), 0 for none.
+        int bodyJoint = 0;
         struct Beam {
             QMatrix4x4 rest;
             int joint = 0;

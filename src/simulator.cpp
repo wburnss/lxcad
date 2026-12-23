@@ -348,6 +348,7 @@ const Simulator::Rig &Simulator::rig(const QString &type, const QString &modeNam
         }
         if (r.joints.isEmpty())
             r.joints.append(Rig::Joint());
+        r.bodyJoint = v->tiltJoint < r.joints.size() ? v->tiltJoint : 0;
         for (const GdtfBeam &b : v->beams) {
             Rig::Beam beam{b.world, b.joint, b.angle, b.radius, {}};
             for (int c = 0; c < r.channels.size(); ++c) {
@@ -546,8 +547,9 @@ QList<QMatrix4x4> Simulator::deltas(const Rig &rig, const QList<double> &pan, co
 Simulator::FixtureState Simulator::evaluate(const Fixture &f) {
     FixtureState state;
     state.world.translate(float(f.pos.x() / 1000), float(f.pos.y() / 1000), float(f.z / 1000));
-    state.world.rotate(f.orientation());
     const Rig &r = rig(f.type, f.mode);
+    // A body a hand tilts on its yoke turns alone; any other fixture whole.
+    state.world.rotate(r.bodyJoint > 0 ? f.orientationUntilted() : f.orientation());
     if (!r.valid)
         return state;
     const QByteArray frame = encode(f, r);
@@ -558,6 +560,8 @@ Simulator::FixtureState Simulator::evaluate(const Fixture &f) {
         if (!r.joints[j].tilt.isEmpty())
             tilt[j] = angleOf(r.channels[r.joints[j].tilt.first().channel], frame, r.joints[j].tilt.first().bytes, QStringLiteral("Tilt"));
     }
+    if (r.bodyJoint > 0)
+        tilt[r.bodyJoint] = f.tilt;
     state.deltas = deltas(r, pan, tilt);
     const double now = m_clock.elapsed() / 1000.0;
     for (const Rig::Beam &b : r.beams) {

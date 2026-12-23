@@ -388,6 +388,23 @@ QQuaternion Fixture::orientation() const {
     return standing ? q * kStand : q;
 }
 
+QQuaternion Fixture::orientationUntilted() const {
+    const QQuaternion q = QQuaternion::fromAxisAndAngle(0, 0, 1, float(rotation)) * QQuaternion::fromAxisAndAngle(0, 1, 0, float(roll));
+    return standing ? q * kStand : q;
+}
+
+Plan::FixturePose Plan::poseOf(const Fixture &f, const GdtfType *type) {
+    FixturePose pose;
+    if (type && type->tiltJoint > 0) {
+        pose.frame = f.orientationUntilted();
+        pose.body = type->tiltTurn(f.tilt);
+        pose.bodyJoint = type->tiltJoint;
+    } else {
+        pose.frame = f.orientation();
+    }
+    return pose;
+}
+
 // Back to rotation · tilt · roll: Rz(a) Rx(b) Ry(c).
 void Fixture::setOrientation(const QQuaternion &orientation) {
     const QQuaternion q = (standing ? orientation * kStand.inverted() : orientation).normalized();
@@ -1370,7 +1387,7 @@ QVariantMap Plan::legendText(const QString &key) const {
             break;
         }
     out.insert(QStringLiteral("ownChannels"), QString::number(footprint));
-    out.insert(QStringLiteral("ownBeam"), t && t->beamAngle > 0 ? QLocale().toString(t->beamAngle, 'g', 3) : QString());
+    out.insert(QStringLiteral("ownBeam"), t ? t->beamText() : QString());
     return out;
 }
 
@@ -1863,14 +1880,25 @@ QVariantMap Plan::fixtureAt(int index, int revision) const {
     if (index < 0 || index >= m_fixtures.size())
         return {};
     const Fixture &f = m_fixtures[index];
+    // Its body tilted on its yoke, or the whole of it.
+    const FixturePose pose = poseOf(f, m_library ? m_library->visual(f.type) : nullptr);
     return {
         {QStringLiteral("uuid"), f.uuid}, {QStringLiteral("type"), f.type},
         {QStringLiteral("x"), f.pos.x()}, {QStringLiteral("y"), f.pos.y()}, {QStringLiteral("z"), f.z},
         {QStringLiteral("rotation"), f.rotation}, {QStringLiteral("fixtureId"), f.fixtureId},
         // In the 3D scene's axes: x across, y up, z toward the audience.
         {QStringLiteral("orientation"), [&] {
-             const QQuaternion q = f.orientation();
+             const QQuaternion q = pose.frame;
              return QVariant::fromValue(QQuaternion(q.scalar(), q.x(), q.z(), -q.y()));
+         }()},
+        // The joint of the body tilted on its yoke (-1 for none) and its turn, as
+        // the simulator gives a joint's (scene axes, centimetres).
+        {QStringLiteral("bodyJoint"), pose.bodyJoint},
+        {QStringLiteral("bodyTurn"), [&] {
+             const QMatrix4x4 p(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
+             const QMatrix4x4 m = p * pose.body * p.transposed();
+             return QVariantMap{{QStringLiteral("position"), QVector3D(m(0, 3), m(1, 3), m(2, 3)) * 100},
+                                {QStringLiteral("rotation"), QQuaternion::fromRotationMatrix(m.toGenericMatrix<3, 3>())}};
          }()},
         {QStringLiteral("selected"), m_selection.contains(f.uuid)},
         {QStringLiteral("conflict"), m_conflicting.contains(f.uuid)},
@@ -7080,29 +7108,33 @@ bool Plan::isTipped(const Fixture &f) {
 QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLineF *beam, double *beamSpread, QPainterPath *outline) const {
     auto project = [&](const QVector3D &v) { return Plan::project(view, v); };
     const QVector3D toward = viewAxes(view).toward;
-    const QQuaternion q = f.orientation();
+    const GdtfType *type = m_library ? m_library->visual(f.type) : nullptr;
+    // Its body tilted on its yoke, or the whole of it.
+    const FixturePose pose = poseOf(f, type);
+    const QQuaternion q = pose.frame;
     const QVector3D origin(float(f.pos.x()), float(f.pos.y()), float(f.z));
     auto world = [&](const QVector3D &local) { return origin + q.rotatedVector(local * 1000); };
-    const GdtfType *type = m_library ? m_library->visual(f.type) : nullptr;
     QList<QPair<double, QPolygonF>> parts;
     // Parts with a 3D model: their shape as the view sees it, traced once for
     // this type, view and orientation, then moved to where the fixture is.
     if (type && std::any_of(type->parts.cbegin(), type->parts.cend(), [](const GdtfPart &p) { return !p.mesh.isEmpty(); })) {
-        const QString key = QStringLiteral("%1|%2|%3,%4,%5,%6").arg(type->path, view).arg(q.scalar(), 0, 'f', 4)
-                                .arg(q.x(), 0, 'f', 4).arg(q.y(), 0, 'f', 4).arg(q.z(), 0, 'f', 4);
+        const QString key = QStringLiteral("%1|%2|%3,%4,%5,%6|%7").arg(type->path, view).arg(q.scalar(), 0, 'f', 4)
+                                .arg(q.x(), 0, 'f', 4).arg(q.y(), 0, 'f', 4).arg(q.z(), 0, 'f', 4)
+                                .arg(pose.bodyJoint > 0 ? f.tilt : 0.0, 0, 'f', 3);
         auto it = m_modelOutlines.constFind(key);
         if (it == m_modelOutlines.constEnd()) {
             ModelOutline traced;
             for (const GdtfPart &part : type->parts) {
                 if (part.size.isNull())
                     continue;
-                const double depth = QVector3D::dotProduct(q.rotatedVector(part.world.map(QVector3D())), toward);
+                const QMatrix4x4 placed = pose.of(part.joint) * part.world;
+                const double depth = QVector3D::dotProduct(q.rotatedVector(placed.map(QVector3D())), toward);
                 QList<QPolygonF> polys;
                 if (!part.mesh.isEmpty()) {
                     QList<QPointF> flat;
                     flat.reserve(part.mesh.size());
                     for (const QVector3D &v : part.mesh)
-                        flat.append(Plan::project(view, q.rotatedVector(part.world.map(v)))); // meters
+                        flat.append(Plan::project(view, q.rotatedVector(placed.map(v)))); // meters
                     QTransform mm;
                     mm.scale(1000, 1000);
                     for (const QPolygonF &poly : Gdtf::outlineOf(flat).toFillPolygons())
@@ -7112,7 +7144,7 @@ QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLi
                     QList<QPointF> points;
                     const QVector3D s = part.size / 2;
                     for (int i = 0; i < 8; ++i)
-                        points.append(Plan::project(view, q.rotatedVector(part.world.map(QVector3D(
+                        points.append(Plan::project(view, q.rotatedVector(placed.map(QVector3D(
                                                               i & 1 ? s.x() : -s.x(), i & 2 ? s.y() : -s.y(), i & 4 ? s.z() : -s.z())) * 1000)));
                     polys.append(convexHull(points));
                 }
@@ -7138,12 +7170,13 @@ QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLi
         for (const GdtfPart &part : type->parts) {
             if (part.size.isNull())
                 continue;
+            const QMatrix4x4 placed = pose.of(part.joint) * part.world;
             QList<QPointF> points;
             const QVector3D s = part.size / 2;
             for (int i = 0; i < 8; ++i)
-                points.append(project(world(part.world.map(QVector3D(i & 1 ? s.x() : -s.x(), i & 2 ? s.y() : -s.y(),
-                                                                      i & 4 ? s.z() : -s.z())))));
-            parts.append({double(QVector3D::dotProduct(world(part.world.map(QVector3D())), toward)), convexHull(points)});
+                points.append(project(world(placed.map(QVector3D(i & 1 ? s.x() : -s.x(), i & 2 ? s.y() : -s.y(),
+                                                                  i & 4 ? s.z() : -s.z())))));
+            parts.append({double(QVector3D::dotProduct(world(placed.map(QVector3D())), toward)), convexHull(points)});
         }
     if (parts.isEmpty()) {
         // No parts: a 30 cm box under its clamp.
@@ -7161,9 +7194,10 @@ QList<QPolygonF> Plan::fixtureOutline(const Fixture &f, const QString &view, QLi
     if (type && !type->beams.isEmpty() && beam) {
         QVector3D from;
         for (const GdtfBeam &b : type->beams)
-            from += b.world.map(QVector3D());
+            from += (pose.of(b.joint) * b.world).map(QVector3D());
         from /= float(type->beams.size());
-        const QVector3D dir = q.rotatedVector(type->beams.first().world.mapVector(QVector3D(0, 0, -1)).normalized());
+        const QVector3D dir = q.rotatedVector(
+            (pose.of(type->beams.first().joint) * type->beams.first().world).mapVector(QVector3D(0, 0, -1)).normalized());
         const double length = 1500;
         const QVector3D a = world(from);
         *beam = QLineF(project(a), project(a + dir * float(length)));

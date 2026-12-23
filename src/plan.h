@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <memory>
 #include <QLineF>
+#include <QMatrix4x4>
 #include <QHash>
 #include <QMap>
 #include <QSet>
@@ -23,6 +24,7 @@
 #include <QVariantMap>
 
 class Library;
+struct GdtfType;
 class QPainter;
 struct CadDrawing;
 struct PlanStyle;
@@ -302,6 +304,9 @@ struct Fixture {
     bool fixedAim = false;
     // Its whole orientation, in the plan's axes (X right, Y upstage, Z up).
     QQuaternion orientation() const;
+    // The same without its tilt: how the yoke hangs of a fixture whose tilt
+    // turns its body alone (see Plan::poseOf).
+    QQuaternion orientationUntilted() const;
     void setOrientation(const QQuaternion &q);
     int fixtureId = 0;   // 0 is none
     int unit = 0;
@@ -876,6 +881,17 @@ public:
     // Tipped off the vertical (tilted, rolled, or on a truss turned so): the
     // plan then draws it as it is seen from above, not by its flat symbol.
     static bool isTipped(const Fixture &f);
+    // Where a fixture's parts are about its origin: all turned by `frame`,
+    // and the body a hand tilts on its yoke (a fixture with no pan or tilt of
+    // its own: GdtfType::tiltJoint) first turned by `body` about its pivot,
+    // the yoke still hanging. Without such a body, the whole fixture tilts.
+    struct FixturePose {
+        QQuaternion frame;
+        QMatrix4x4 body;      // in the fixture, meters
+        int bodyJoint = -1;
+        QMatrix4x4 of(int joint) const { return joint == bodyJoint ? body : QMatrix4x4(); }
+    };
+    static FixturePose poseOf(const Fixture &f, const GdtfType *type);
     // One tube of a truss as a view shows it: its line, how thick, how near the eye.
     struct TubeLine {
         QLineF line;

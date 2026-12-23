@@ -62,6 +62,9 @@ void MAIN()
     // to dark grey (wash), or a black drape would be a black block.
     float saturation = max(max(color.r, color.g), color.b) - min(min(color.r, color.g), color.b);
     float keep = mix(wash, 1.0, smoothstep(0.08, 0.35, saturation));
+    // The darkest (black cloth) keep a little more: a dark grey, its folds
+    // told by their lines, not the 20 % of paper that makes it mid grey.
+    keep = max(keep, mix(0.9, wash, smoothstep(0.02, 0.08, s)));
     vec3 washed = mix(paper.rgb, rich, keep) * mix(0.62, 1.0, s);
     FRAGCOLOR = vec4(mix(washed, ink.rgb, edge * inkAmount), 1.0);
 }

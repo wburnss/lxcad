@@ -432,7 +432,7 @@ void Backend::moveLibrary(const QString &folder, bool chosen) {
     }
     Library::setChosenFolder(chosen ? m_library->folder() : QString());
     emit m_library->folderChanged();
-    // The conventional fixtures it comes with, wherever it is.
+    // The fixtures it comes with, wherever it is.
     m_library->addMissing(QStringLiteral(":/conventional"));
     m_library->reload();
     say(copied > 0 ? tr("Library in %1 · %Ln fixture types copied there", "", copied).arg(m_library->folder())

@@ -4,6 +4,7 @@
 #include <QDomDocument>
 #include <QFileInfo>
 #include <QHash>
+#include <QLocale>
 #include <QPainter>
 #include <QImage>
 #include <QMatrix4x4>
@@ -61,7 +62,7 @@ constexpr int kMaxParts = 400;
 class TopView {
 public:
     TopView(const QDomElement &geometries, const QHash<QString, Model> &models, GdtfType &type)
-        : m_models(models), m_type(type) {
+        : m_geometries(geometries), m_models(models), m_type(type) {
         for (QDomElement g = geometries.firstChildElement(); !g.isNull(); g = g.nextSiblingElement())
             m_topLevel.insert(g.attribute(QStringLiteral("Name")), g);
     }
@@ -71,11 +72,57 @@ public:
         if (g.isNull() && !m_topLevel.isEmpty())
             g = m_topLevel.begin().value();
         m_type.joints.append({g.isNull() ? QString() : g.attribute(QStringLiteral("Name")), -1, QMatrix4x4()});
-        if (!g.isNull())
+        if (!g.isNull()) {
+            m_body = handTiltedBody(g);
             visit(g, QMatrix4x4(), QMatrix4x4(), false, 0, {0, {}, -1, 0});
+        }
     }
 
 private:
+    bool hasModel(const QDomElement &g) const {
+        const auto model = m_models.constFind(g.attribute(QStringLiteral("Model")));
+        return model != m_models.constEnd() && model->length > 0 && model->width > 0;
+    }
+
+    // A model in it or under it.
+    bool holdsModel(const QDomElement &g, int depth = 0) const {
+        if (hasModel(g))
+            return true;
+        if (depth > 32)
+            return false;
+        for (QDomElement c = g.firstChildElement(); !c.isNull(); c = c.nextSiblingElement())
+            if (c.tagName() == QLatin1String("Geometry") && holdsModel(c, depth + 1))
+                return true;
+        return false;
+    }
+
+    // The body a hand tilts on its yoke: in a fixture with no axis and no pan
+    // or tilt channel, whose root (the yoke) has a model, the one geometry
+    // with a model in it or under it that the root holds (a geometry on the
+    // knobs' axis, the pivot, the body's model under it; or the body itself,
+    // turned about its origin). None when it holds several or references (the
+    // cells of a bar).
+    QDomElement handTiltedBody(const QDomElement &root) const {
+        if (!m_geometries.elementsByTagName(QStringLiteral("Axis")).isEmpty() || !hasModel(root))
+            return {};
+        for (const GdtfMode &mode : std::as_const(m_type.modes))
+            for (const GdtfChannel &c : mode.channels)
+                for (const GdtfFunction &fn : c.functions)
+                    if (fn.attribute.startsWith(QLatin1String("Pan")) || fn.attribute.startsWith(QLatin1String("Tilt")))
+                        return {};
+        QDomElement body;
+        for (QDomElement c = root.firstChildElement(); !c.isNull(); c = c.nextSiblingElement()) {
+            if (c.tagName() == QLatin1String("GeometryReference"))
+                return {};
+            if (c.tagName() != QLatin1String("Geometry") || !holdsModel(c))
+                continue; // its beam, its wiring and the like
+            if (!body.isNull())
+                return {};
+            body = c;
+        }
+        return body;
+    }
+
     // A part tipped about its X axis by a focus angle (not a square quarter
     // turn, which is how a model is stood up): the same straightened about
     // its own origin, where it stays.
@@ -115,6 +162,11 @@ private:
         const QString kind = g.tagName();
         if (kind != QLatin1String("GeometryReference"))
             context.chain.append(g.attribute(QStringLiteral("Name")));
+        if (!m_body.isNull() && g == m_body && m_type.joints.size() < kMaxParts) {
+            m_type.joints.append({g.attribute(QStringLiteral("Name")), context.joint, world, context.referenceOffset, false});
+            context.joint = int(m_type.joints.size()) - 1;
+            m_type.tiltJoint = context.joint;
+        }
         if (kind == QLatin1String("Axis")) {
             m_type.moving = true;
             if (m_type.joints.size() < kMaxParts) {
@@ -196,6 +248,8 @@ private:
                 visit(c, world, plan, levelled, depth + 1, context);
     }
 
+    QDomElement m_geometries;
+    QDomElement m_body;
     const QHash<QString, Model> &m_models;
     GdtfType &m_type;
     QHash<QString, QDomElement> m_topLevel;
@@ -411,6 +465,35 @@ GdtfType parseDescription(const QByteArray &xml, QString *error) {
     }
 
     TopView(geometries, models, type).draw(rootGeometry);
+
+    // The zoom's reach: every Zoom function of every mode, narrowest to
+    // widest. Virtual channels too (no DMX address): a zoom turned by hand
+    // is told so.
+    for (QDomElement m = modeList.firstChildElement(QStringLiteral("DMXMode")); !m.isNull();
+         m = m.nextSiblingElement(QStringLiteral("DMXMode"))) {
+        const QDomElement channels = m.firstChildElement(QStringLiteral("DMXChannels"));
+        for (QDomElement ch = channels.firstChildElement(QStringLiteral("DMXChannel")); !ch.isNull();
+             ch = ch.nextSiblingElement(QStringLiteral("DMXChannel")))
+            for (QDomElement lc = ch.firstChildElement(QStringLiteral("LogicalChannel")); !lc.isNull();
+                 lc = lc.nextSiblingElement(QStringLiteral("LogicalChannel")))
+                for (QDomElement cf = lc.firstChildElement(QStringLiteral("ChannelFunction")); !cf.isNull();
+                     cf = cf.nextSiblingElement(QStringLiteral("ChannelFunction"))) {
+                    if (cf.attribute(QStringLiteral("Attribute"), lc.attribute(QStringLiteral("Attribute"))) != QLatin1String("Zoom"))
+                        continue;
+                    const double from = cf.attribute(QStringLiteral("PhysicalFrom"), QStringLiteral("0")).toDouble();
+                    const double to = cf.attribute(QStringLiteral("PhysicalTo"), QStringLiteral("1")).toDouble();
+                    if (std::abs(to - from) <= 0.5)
+                        continue;
+                    const double lo = std::min(from, to), hi = std::max(from, to);
+                    if (!type.hasZoom()) {
+                        type.zoomFrom = lo;
+                        type.zoomTo = hi;
+                    } else {
+                        type.zoomFrom = std::min(type.zoomFrom, lo);
+                        type.zoomTo = std::max(type.zoomTo, hi);
+                    }
+                }
+    }
 
     const QDomElement wheels = ft.firstChildElement(QStringLiteral("Wheels"));
     for (QDomElement w = wheels.firstChildElement(QStringLiteral("Wheel")); !w.isNull();
@@ -891,6 +974,8 @@ GdtfType light(const GdtfType &t) {
     kept.weight = t.weight;
     kept.power = t.power;
     kept.beamAngle = t.beamAngle;
+    kept.zoomFrom = t.zoomFrom;
+    kept.zoomTo = t.zoomTo;
     kept.beamType = t.beamType;
     kept.sizeGuessed = t.sizeGuessed;
     kept.connectors = t.connectors;
@@ -930,3 +1015,19 @@ QPainterPath outlineOf(const QList<QPointF> &corners) {
     return outlineOfCorners(corners);
 }
 } // namespace Gdtf
+
+QString GdtfType::beamText() const {
+    const QLocale locale;
+    if (hasZoom())
+        return locale.toString(zoomFrom, 'g', 3) + QChar(0x2013) + locale.toString(zoomTo, 'g', 3);
+    return beamAngle > 0 ? locale.toString(beamAngle, 'g', 3) : QString();
+}
+
+QMatrix4x4 GdtfType::tiltTurn(double degrees) const {
+    if (tiltJoint <= 0 || tiltJoint >= joints.size() || degrees == 0)
+        return {};
+    const QMatrix4x4 &rest = joints[tiltJoint].rest;
+    QMatrix4x4 turn;
+    turn.rotate(float(degrees), 1, 0, 0);
+    return rest * turn * rest.inverted();
+}

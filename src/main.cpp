@@ -109,7 +109,7 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     auto *library = new Library;
-    // The conventional fixtures (PAR 64s, profiles, PCs) it comes with.
+    // The fixtures it comes with: conventionals (PAR 64s, profiles, PCs) and a few LED ones.
     library->addMissing(QStringLiteral(":/conventional"));
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     Backend backend(new DialogFilePicker, library);

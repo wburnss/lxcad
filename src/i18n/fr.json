@@ -1154,5 +1154,7 @@
   "A note on this page only: click where it goes, or drag from there to what it points at. Drag it to move it, double click to edit, right click for more": "Une note sur cette page seulement : cliquer où elle va, ou glisser de là jusqu’à ce qu’elle désigne. La glisser pour la déplacer, double-clic pour la modifier, clic droit pour le reste",
   "A note on this page": "Une note sur cette page",
   "The note's text": "Texte de la note",
-  "Its text; Enter for a new line": "Son texte ; Entrée pour une nouvelle ligne"
+  "Its text; Enter for a new line": "Son texte ; Entrée pour une nouvelle ligne",
+  "Zoom %1°": "Zoom %1°",
+  "zoom %1°": "zoom %1°"
 }

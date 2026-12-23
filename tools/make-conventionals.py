@@ -5,10 +5,15 @@ resources/conventional/.
 
 Each has 3D models built here from cylinders and boxes (the can of a PAR,
 the lamp house, shutters and zoom barrel of a profile, the lens of a PC, the
-yoke and clamp of them all), as glTF binaries in the archive, so the 3D view,
+yoke of them all), as glTF binaries in the archive, so the 3D view,
 the PDF's 3D page and the plan symbol show its real shape. It is one dimmer
 channel with its weight, power and beam, hung from its yoke with its body
 tipped 45 degrees toward the front (-Y), the way it is usually focused.
+
+The origin is the pipe's axis, the yoke's strap against the underside of the
+48 mm tube (no clamp: the simulation has no use for one). Between the yoke
+and the body a "Pivot" geometry without a model sits on the knobs' axis, so
+a fixture's tilt in LXCAD turns the body there, the yoke still hanging.
 
 Run it again after changing it; the files are committed.
 """
@@ -101,16 +106,17 @@ def frame(cy, size, bar, thick):
             .add(box(-h + bar / 2, cy, 0, bar, thick, size)).add(box(h - bar / 2, cy, 0, bar, thick, size)))
 
 
+STRAP = -0.024  # the top of the yoke's strap: under the 48 mm tube whose axis is the origin
+
+
 def yoke(half_width, drop):
-    """From the clamp on the pipe (the origin) down to the pivots, `drop` under it."""
+    """The yoke under the pipe (the origin), down to the pivots, `drop` under its strap."""
     w = half_width
-    m = box(0, 0, 0.045, 0.05, 0.07, 0.05)                         # the clamp's body
-    m.add(frustum("y", -0.05, 0.05, 0.008, 0.008, 0.0, 0.07))       # its bolt, through
-    m.add(frustum("x", -0.03, 0.03, 0.012, 0.012, 0.0, 0.015))      # the hanging bolt
-    m.add(box(0, 0, 0.0, 2 * w + 0.012, 0.035, 0.012))              # the strap across
+    m = Mesh()
+    m.add(box(0, 0, STRAP - 0.006, 2 * w + 0.012, 0.035, 0.012))   # the strap across
     for s in (-1, 1):
-        m.add(box(s * w, 0, -drop / 2, 0.012, 0.035, drop + 0.012))  # its arms
-        m.add(frustum("x", s * (w + 0.006), s * (w + 0.04), 0.028, 0.028, 0.0, -drop))  # the locking knobs
+        m.add(box(s * w, 0, STRAP - drop / 2, 0.012, 0.035, drop + 0.012))  # its arms
+        m.add(frustum("x", s * (w + 0.006), s * (w + 0.04), 0.028, 0.028, 0.0, STRAP - drop))  # the locking knobs
     return m
 
 
@@ -208,6 +214,27 @@ FIXTURES = [
     ("Blinder 4-lite DWE", "4-lite blinder (molefay), 4 x 650 W PAR36 DWE", 2600, 6.5, 45, 65, "Wash", lambda: blinder(2, 2)),
 ]
 
+# Zoomed by hand, narrowest to widest, degrees (their long names say so too).
+ZOOM = {"Profile 614": (16, 35), "Profile 714": (15, 40), "PC 1 kW": (8, 60), "PC 2 kW": (7, 55)}
+
+
+def manual_zoom(reach, geometry):
+    """A zoom turned by hand, as GDTF tells one: its feature group, its
+    attribute and a virtual channel (no DMX address) holding its reach in
+    degrees, for the legend. Empty without one."""
+    if not reach:
+        return "", "", ""
+    lo, hi = reach
+    return ('\n        <FeatureGroup Name="Focus" Pretty="Focus"><Feature Name="Focus"/></FeatureGroup>',
+            '\n        <Attribute Name="Zoom" Pretty="Zoom" Feature="Focus.Focus" PhysicalUnit="Angle"/>',
+            f"""
+          <DMXChannel DMXBreak="1" Offset="" Highlight="None" Geometry="{geometry}">
+            <LogicalChannel Attribute="Zoom" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="Zoom" Attribute="Zoom" OriginalAttribute="" DMXFrom="0/1" Default="128/1" PhysicalFrom="{lo}" PhysicalTo="{hi}" RealFade="0" RealAcceleration="0"/>
+            </LogicalChannel>
+          </DMXChannel>""")
+
+
 # ---------------------------------------------------------------- glTF
 
 
@@ -298,9 +325,11 @@ def build(f):
     yoke_mesh, yc, ys = centred(yoke(half_width, drop))
     body_mesh, bc, bs = centred(body)
     lens_mesh, lc, ls = centred(lens)
-    # Clamp at the origin; the body turns about the pivots, under it.
+    # The pipe's axis at the origin; the body turns about the pivots (a
+    # geometry of their own, on the knobs' axis), under it.
     yoke_at = T(*yc)
-    body_at = mul(mul(mul(T(-yc[0], -yc[1], -yc[2]), T(0, 0, -drop)), Rx(tip)), T(*bc))
+    pivot_at = mul(mul(T(-yc[0], -yc[1], -yc[2]), T(0, 0, STRAP - drop)), Rx(tip))
+    body_at = T(*bc)
     lens_at = mul(T(-bc[0], -bc[1], -bc[2]), T(*lc))
     # A beam out of each lamp: one, or one a cell.
     cells = more.get("cells", [(0, 0)])
@@ -308,9 +337,10 @@ def build(f):
     radius = more.get("radius", 0.1 if "PAR" in name else 0.085)
     each = watts // len(cells)
     beam_xml = "\n".join(
-        f'            <Beam Name="Beam{"" if len(cells) == 1 else " " + str(k + 1)}" Model="" Position="{text(m)}" LampType="Tungsten" PowerConsumption="{each}" LuminousFlux="{each * 20}" ColorTemperature="3200" BeamAngle="{beam}" FieldAngle="{field}" BeamRadius="{radius}" BeamType="{beam_type}" ColorRenderingIndex="100"/>'
+        f'              <Beam Name="Beam{"" if len(cells) == 1 else " " + str(k + 1)}" Model="" Position="{text(m)}" LampType="Tungsten" PowerConsumption="{each}" LuminousFlux="{each * 20}" ColorTemperature="3200" BeamAngle="{beam}" FieldAngle="{field}" BeamRadius="{radius}" BeamType="{beam_type}" ColorRenderingIndex="100"/>'
         for k, m in enumerate(beams_at))
     channel_geometry = "Beam" if len(cells) == 1 else "Lens"
+    zoom_group, zoom_attribute, zoom_channel = manual_zoom(ZOOM.get(name), channel_geometry)
     files = {
         "yoke": glb(yoke_mesh, (0.12, 0.12, 0.13)),
         "body": glb(body_mesh, (0.1, 0.1, 0.11)),
@@ -324,10 +354,10 @@ def build(f):
     <AttributeDefinitions>
       <ActivationGroups/>
       <FeatureGroups>
-        <FeatureGroup Name="Dimmer" Pretty="Dimmer"><Feature Name="Dimmer"/></FeatureGroup>
+        <FeatureGroup Name="Dimmer" Pretty="Dimmer"><Feature Name="Dimmer"/></FeatureGroup>{zoom_group}
       </FeatureGroups>
       <Attributes>
-        <Attribute Name="Dimmer" Pretty="Dim" Feature="Dimmer.Dimmer" PhysicalUnit="LuminousIntensity"/>
+        <Attribute Name="Dimmer" Pretty="Dim" Feature="Dimmer.Dimmer" PhysicalUnit="LuminousIntensity"/>{zoom_attribute}
       </Attributes>
     </AttributeDefinitions>
     <Wheels/>
@@ -348,9 +378,11 @@ def build(f):
     </Models>
     <Geometries>
       <Geometry Name="Yoke" Model="Yoke" Position="{text(yoke_at)}">
-        <Geometry Name="Body" Model="Body" Position="{text(body_at)}">
-          <Geometry Name="Lens" Model="Lens" Position="{text(lens_at)}">
+        <Geometry Name="Pivot" Position="{text(pivot_at)}">
+          <Geometry Name="Body" Model="Body" Position="{text(body_at)}">
+            <Geometry Name="Lens" Model="Lens" Position="{text(lens_at)}">
 {beam_xml}
+            </Geometry>
           </Geometry>
         </Geometry>
       </Geometry>
@@ -366,7 +398,7 @@ def build(f):
                 <ChannelSet Name="Open" DMXFrom="255/1" WheelSlotIndex="0"/>
               </ChannelFunction>
             </LogicalChannel>
-          </DMXChannel>
+          </DMXChannel>{zoom_channel}
         </DMXChannels>
         <Relations/>
         <FTMacros/>
@@ -380,7 +412,7 @@ def build(f):
 """
     # Where each mesh is in the fixture, for the thumbnail.
     yoke_w = yoke_at
-    body_w = mul(yoke_w, body_at)
+    body_w = mul(mul(yoke_w, pivot_at), body_at)
     lens_w = mul(body_w, lens_at)
     placed = [(yoke_mesh, yoke_w), (body_mesh, body_w), (lens_mesh, lens_w)]
     return xml, files, placed

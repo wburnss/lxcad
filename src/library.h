@@ -136,7 +136,7 @@ private:
         qint64 size = 0;
         qint64 modified = 0;
     };
-    static constexpr int kCacheVersion = 1;
+    static constexpr int kCacheVersion = 3; // 2: the zoom's reach; 3: a hand zoom's too
     QString cachePath() const;
     QHash<QString, CachedType> readCache() const;
     void writeCache() const;

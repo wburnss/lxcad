@@ -124,6 +124,13 @@ struct GdtfType {
     double power = 0;      // W
     double beamAngle = 0;  // degrees
     double fieldAngle = 0;
+    // Its zoom's reach, degrees, from its Zoom channel (the widest of its
+    // modes); both 0 when it has no zoom.
+    double zoomFrom = 0, zoomTo = 0;
+    bool hasZoom() const { return zoomTo - zoomFrom > 0.5; }
+    // Its beam for a legend, in degrees, without the sign: "10–53" for a zoom,
+    // else "25"; empty when the file gives none.
+    QString beamText() const;
     QString beamType;
     double luminousFlux = 0;
     bool moving = false;   // has a pan or tilt axis
@@ -139,6 +146,14 @@ struct GdtfType {
     QList<GdtfBeam> beams;
     // Joint 0 is the body; the others turn on pan and tilt.
     QList<GdtfJoint> joints;
+    // A fixture with no pan or tilt of its own, its body on a yoke (a PAR, a
+    // profile, an LED wash on its bracket): the body's joint, which a hand
+    // tilts about its origin (a pivot geometry on the knobs' axis, or the body
+    // itself) while the yoke still hangs; 0 for any other, tilted whole.
+    int tiltJoint = 0;
+    // That body tilted `degrees` (about its X, as a fixture's tilt), in the
+    // fixture, meters: the identity for a fixture without one.
+    QMatrix4x4 tiltTurn(double degrees) const;
     // Color wheels' slots (1 on) and LEDs, as sRGB.
     QHash<QString, QList<QColor>> wheels;
     // The same slots' names and images (wheels/<media>.png in the file; empty

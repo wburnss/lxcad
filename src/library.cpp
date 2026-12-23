@@ -580,6 +580,8 @@ QHash<QString, Library::CachedType> Library::readCache() const {
         t.weight = o.value(QStringLiteral("weight")).toDouble();
         t.power = o.value(QStringLiteral("power")).toDouble();
         t.beamAngle = o.value(QStringLiteral("beamAngle")).toDouble();
+        t.zoomFrom = o.value(QStringLiteral("zoomFrom")).toDouble();
+        t.zoomTo = o.value(QStringLiteral("zoomTo")).toDouble();
         t.beamType = o.value(QStringLiteral("beamType")).toString();
         t.sizeGuessed = o.value(QStringLiteral("sizeGuessed")).toBool();
         for (const QJsonValue &c2 : o.value(QStringLiteral("connectors")).toArray())
@@ -616,6 +618,8 @@ void Library::writeCache() const {
             {QStringLiteral("weight"), t.weight},
             {QStringLiteral("power"), t.power},
             {QStringLiteral("beamAngle"), t.beamAngle},
+            {QStringLiteral("zoomFrom"), t.zoomFrom},
+            {QStringLiteral("zoomTo"), t.zoomTo},
             {QStringLiteral("beamType"), t.beamType},
             {QStringLiteral("sizeGuessed"), t.sizeGuessed},
             {QStringLiteral("connectors"), QJsonArray::fromStringList(t.connectors)},
@@ -764,6 +768,7 @@ QVariantMap Library::info(const QString &fileName) const {
     for (auto it = roles.cbegin(); it != roles.cend(); ++it)
         map.insert(QString::fromLatin1(it.value()), data(index(row), it.key()));
     map.insert(QStringLiteral("beamType"), t->beamType);
+    map.insert(QStringLiteral("beamText"), t->beamText());
     map.insert(QStringLiteral("description"), t->description);
     map.insert(QStringLiteral("connectors"), t->connectors);
     return map;

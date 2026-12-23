@@ -197,6 +197,8 @@ Rectangle {
                     Rectangle {
                         id: swatch
                         required property string modelData
+                        required property int index
+                        objectName: "simColor_" + index
                         readonly property bool current: (panel.values.color || "") === modelData
                         width: 20
                         height: 20
@@ -205,7 +207,13 @@ Rectangle {
                         border.width: current ? 3 : 1
                         border.color: current ? theme.foreground : win.line
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: panel.sim.set("color", swatch.modelData) }
+                        // Its own, as a button's: a passive tap goes on to the 3D view
+                        // under the panel, which takes it for a click on nothing and
+                        // clears the selection.
+                        TapHandler {
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: panel.sim.set("color", swatch.modelData)
+                        }
                     }
                 }
             }
@@ -245,7 +253,10 @@ Rectangle {
                         ToolTip.visible: goboHover.hovered
                         ToolTip.text: gobo.modelData.name || qsTr("No gobo")
                         ToolTip.delay: 400
-                        TapHandler { onTapped: panel.sim.set("gobo", gobo.modelData.slot) }
+                        TapHandler {
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: panel.sim.set("gobo", gobo.modelData.slot)
+                        }
                     }
                 }
             }

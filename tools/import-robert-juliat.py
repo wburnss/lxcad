@@ -2,7 +2,11 @@
 """Makes GDTF files for Robert Juliat's tungsten profiles and Fresnels from the
 3D models in Robert Juliat's own CAD kit, for your LXCAD library.
 
-    tools/import-robert-juliat.py RJ_CAD_Files.zip [library folder]
+    tools/import-robert-juliat.py RJ_CAD_Files.zip [library folder] [names...]
+    tools/import-robert-juliat.py --refit [library folder] [names...]
+
+The second form re-shapes the fixtures it made earlier, from the files alone
+(no kit needed), after a change here.
 
 The kit is free to download from robertjuliat.fr (Téléchargements, "Fichiers
 CAO 2D & 3D"); its files are Robert Juliat's, so they are not shipped with Rig
@@ -15,12 +19,19 @@ bindings: pip install cadquery-ocp.
 
 Each fixture hangs from its yoke with its body tipped 45 degrees toward the
 front, as the generic ones made by make-conventionals.py do, and carries the
-weight, power and angles of its datasheet.
+weight, power and angles of its datasheet. As theirs, its origin is the pipe's
+axis: the top of the yoke against the underside of the 48 mm tube, the pivots
+right under it, and between the yoke and the body a "Pivot" geometry without
+a model on the pivots' axis, which LXCAD tilts the body about. Where the CAD
+draws the yoke leaning (the 713SX2's, the 714SX2's) or bent (the 710SX2's,
+the 711SX2's), it is straightened along its arms so that it hangs plumb.
 """
 import importlib.util
 import json
 import math
 import os
+import random
+import re
 import struct
 import subprocess
 import sys
@@ -36,6 +47,7 @@ spec.loader.exec_module(conv)
 
 NAMESPACE = uuid.UUID("2c8e51a4-7d0b-4b8e-9f3a-5e6d1c2b7a90")
 TIP = 45
+STRAP = conv.STRAP  # the top of the yoke, under the 48 mm tube whose axis is the origin
 
 # In each model's own axes: where its front is (the light leaves) and where its yoke is.
 FRONT_3DS, YOKE_3DS = (0, -1, 0), (0, 0, -1)   # once assimp has turned the .3ds Y up
@@ -211,8 +223,159 @@ def turn(front, yoke):
     return [x, f, u]                 # rows: new = R . old
 
 
+def samples(tris, step=0.004):
+    """Points over the triangles, about `step` apart, the same each run."""
+    rnd = random.Random(1)
+    out = []
+    for a, b, c in tris:
+        u = [b[i] - a[i] for i in range(3)]
+        v = [c[i] - a[i] for i in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        area = math.sqrt(sum(x * x for x in n)) / 2
+        out += [a, b, c]
+        for _ in range(min(int(area / (step * step)), 20000)):
+            s, t = rnd.random(), rnd.random()
+            if s + t > 1:
+                s, t = 1 - s, 1 - t
+            out.append(tuple(a[i] + s * u[i] + t * v[i] for i in range(3)))
+    return out
+
+
+def held(pieces, gap=0.008):
+    """The pieces held with the biggest, touching it or one that does, and the
+    others: what sits as high as the yoke without being part of it (a body's
+    handle, when the CAD draws the yoke leaning)."""
+    pts = [samples(p) for p in pieces]
+    first = max(range(len(pieces)), key=lambda i: len(pts[i]))
+    key = lambda p: (math.floor(p[0] / gap), math.floor(p[1] / gap), math.floor(p[2] / gap))
+    grid = {}
+
+    def take(i):
+        for p in pts[i]:
+            grid.setdefault(key(p), []).append(p)
+
+    def near(i):
+        for p in pts[i]:
+            k = key(p)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        for q in grid.get((k[0] + dx, k[1] + dy, k[2] + dz), ()):
+                            if (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 <= gap * gap:
+                                return True
+        return False
+
+    take(first)
+    joined, rest = [first], [i for i in range(len(pieces)) if i != first]
+    grown = True
+    while grown:
+        grown = False
+        for i in list(rest):
+            if near(i):
+                take(i)
+                joined.append(i)
+                rest.remove(i)
+                grown = True
+    return [pieces[i] for i in joined], [pieces[i] for i in rest]
+
+
+def find_pivot(yoke):
+    """The pivots: in the middle across, a little above the ends of the yoke's
+    arms, where its bolts go through."""
+    ylo, yhi = yoke.bounds()
+    arm = [p for t in yoke.tris for p in t if p[2] < ylo[2] + 0.06]
+    return ((ylo[0] + yhi[0]) / 2, sum(p[1] for p in arm) / len(arm), ylo[2] + 0.03)
+
+
+def plumb(yoke, pivot):
+    """The yoke straightened along its arms, its top right above the pivots,
+    and how far it leaned (degrees). Its arms' line from the side, from the
+    pivots up, is the middle of what of it lies at each distance from them."""
+    py, pz = pivot[1], pivot[2]
+    rel = [(p[1] - py, p[2] - pz) for p in samples(yoke.tris)]
+    median = lambda v: sorted(v)[len(v) // 2]
+
+    def arms(upto):
+        step = 0.01
+        rings = {}
+        for q in rel:
+            r = math.hypot(q[0], q[1])
+            if 0.05 <= r < upto:
+                rings.setdefault(int(r / step), []).append(q)
+        return [(0.0, 0.0)] + [(median([q[0] for q in rings[k]]), median([q[1] for q in rings[k]]))
+                               for k in sorted(rings) if len(rings[k]) >= 10]
+
+    def smooth(line):
+        for _ in range(2):
+            line = [line[0]] + [tuple((line[i - 1][j] + 2 * line[i][j] + line[i + 1][j]) / 4 for j in range(2))
+                                for i in range(1, len(line) - 1)] + [line[-1]]
+        return line
+
+    line = smooth(arms(math.inf))
+    top = line[-1]
+    length = math.hypot(top[0], top[1])
+    lean = math.degrees(math.atan2(top[0], top[1]))
+    # How far its middle strays from straight: a straight arm's by a centimetre
+    # or so (what the pivots' ends hold), the 710SX2's bent one by 6.
+    bend = max(abs(q[0] * top[1] - q[1] * top[0]) / length for q in line)
+    if bend < 0.03:
+        if abs(lean) < 1:
+            return yoke, lean
+        c, s = math.cos(math.radians(lean)), math.sin(math.radians(lean))
+        place = lambda y, z: (c * y - s * z, s * y + c * z)
+    else:
+        # Bent: each point goes where it lies along the line, as far to its
+        # side, the line ending in the middle of the strap's top, which is
+        # level. The strap and the pivots' ends stay as they are; the arms in
+        # between are as long as from the pivots straight up to the strap.
+        high = max(q[1] for q in rel)
+        strap = [q[0] for q in rel if q[1] > high - 0.02]
+        top = ((min(strap) + max(strap)) / 2, high)
+        length = math.hypot(top[0], top[1])
+        lean = math.degrees(math.atan2(top[0], top[1]))
+        line = smooth(arms(length - 0.04) + [top])
+        runs = [0.0]
+        for i in range(1, len(line)):
+            runs.append(runs[-1] + math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]))
+        low, high = 0.05, 0.06  # the pivots' end, the strap's, kept whole
+        span = runs[-1] - low - high
+
+        def fit(run):
+            if run <= low:
+                return run
+            if run >= runs[-1] - high:
+                return run - runs[-1] + length
+            return low + (run - low) * (length - low - high) / span
+
+        def place(y, z):
+            best = None
+            for i in range(len(line) - 1):
+                a, b = line[i], line[i + 1]
+                d = (b[0] - a[0], b[1] - a[1])
+                n = math.hypot(*d)
+                if n < 1e-9:
+                    continue
+                t = ((y - a[0]) * d[0] + (z - a[1]) * d[1]) / (n * n)
+                t = max(t, 0.0) if i == len(line) - 2 else min(t, 1.0) if i == 0 else min(max(t, 0.0), 1.0)
+                cy, cz = a[0] + t * d[0], a[1] + t * d[1]
+                gone = (y - cy) ** 2 + (z - cz) ** 2
+                if best is None or gone < best[0]:
+                    side = ((y - cy) * d[1] - (z - cz) * d[0]) / n
+                    best = (gone, side, runs[i] + t * n)
+            return best[1], fit(best[2])
+
+    m = conv.Mesh()
+    for t in yoke.tris:
+        moved = []
+        for p in t:
+            y, z = place(p[1] - py, p[2] - pz)
+            moved.append((p[0], py + y, pz + z))
+        m.tris.append(tuple(moved))
+    return m, lean
+
+
 def build(entry, parts):
-    name, _, front, yoke_dir, watts, kg, (lo_angle, hi_angle), is_field, lens_r, long_name = entry
+    name, _, front, yoke_dir, *_ = entry
     r = turn(front, yoke_dir)
     r = [[c * SCALE.get(name, 1) for c in row] for row in r]
     parts = [piece for part in parts for piece in pieces(part)]
@@ -223,40 +386,46 @@ def build(entry, parts):
         pts = [p for t in part for p in t]
         bounds.append(([min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]))
     # The yoke is what reaches well above the body, up to the clamp.
-    zlo = min(b[0][2] for b in bounds)
     zhi = max(b[1][2] for b in bounds)
-    # It is the piece reaching the top, and what sits wholly up there with it (the clamp).
+    # It is the piece reaching the top, and what sits wholly up there with it
+    # (the clamp) and holds to it.
     yoke_ids = [i for i in range(len(parts)) if bounds[i][1][2] > zhi - 0.02 or bounds[i][0][2] > zhi - 0.1]
-    body_ids = [i for i in range(len(parts)) if i not in yoke_ids]
     if not yoke_ids:
         raise RuntimeError(name + ": no yoke found")
+    kept, apart = held([parts[i] for i in yoke_ids])
     yoke = conv.Mesh()
     body = conv.Mesh()
-    for i in yoke_ids:
-        yoke.tris += parts[i]
-    for i in body_ids:
-        body.tris += parts[i]
-    ylo, yhi = yoke.bounds()
+    for part in kept:
+        yoke.tris += part
+    for part in [parts[i] for i in range(len(parts)) if i not in yoke_ids] + apart:
+        body.tris += part
     blo, bhi = body.bounds()
-    # The clamp: the middle of the yoke's top. The pivots: a little above the
-    # ends of the yoke's arms, where its bolts go through.
-    arm = [p for t in yoke.tris for p in t if p[2] < ylo[2] + 0.06]
-    pivot = ((ylo[0] + yhi[0]) / 2, sum(p[1] for p in arm) / len(arm), ylo[2] + 0.03)
-    topmost = [p for t in yoke.tris for p in t if p[2] > yhi[2] - 0.02]
-    clamp = (sum(p[0] for p in topmost) / len(topmost), sum(p[1] for p in topmost) / len(topmost), yhi[2])
     # Where the light leaves: the middle of the body's front.
     front_pts = [p for t in body.tris for p in t if p[1] < blo[1] + 0.03]
     lens = ((min(p[0] for p in front_pts) + max(p[0] for p in front_pts)) / 2, blo[1],
             (min(p[2] for p in front_pts) + max(p[2] for p in front_pts)) / 2)
+    return place(entry, yoke, body, lens, find_pivot(yoke))
 
-    yoke = yoke.moved(-clamp[0], -clamp[1], -clamp[2])
+
+def place(entry, yoke, body, lens, pivot, plumbed=False):
+    """The fixture of a yoke and a body set level, as the CAD draws them, the
+    middle of its lens and its pivots (GDTF's axes, metres): its description,
+    models and their places, and how far its yoke leaned. A yoke `plumbed`
+    already is left as it is."""
+    name, _, _, _, watts, kg, (lo_angle, hi_angle), is_field, lens_r, long_name = entry
+    yoke, lean = (yoke, 0.0) if plumbed else plumb(yoke, pivot)
+    top = yoke.bounds()[1][2]
+    # Hung from the pipe, its axis the origin: the yoke's top against the
+    # tube's underside, the pivots right under it.
+    yoke = yoke.moved(-pivot[0], -pivot[1], STRAP - top)
+    piv = (0.0, 0.0, STRAP - top + pivot[2])
     body = body.moved(-pivot[0], -pivot[1], -pivot[2])
     yoke_mesh, yc, ys = conv.centred(yoke)
     body_mesh, bc, bs = conv.centred(body)
     yoke_at = conv.T(*yc)
-    piv = (pivot[0] - clamp[0], pivot[1] - clamp[1], pivot[2] - clamp[2])
-    body_at = conv.mul(conv.mul(conv.mul(conv.T(-yc[0], -yc[1], -yc[2]), conv.T(*piv)), conv.Rx(TIP)), conv.T(*bc))
-    lens_local = (lens[0] - pivot[0] - bc[0], lens[1] - pivot[1] - bc[1], lens[2] - pivot[2] - bc[2])
+    pivot_at = conv.mul(conv.mul(conv.T(-yc[0], -yc[1], -yc[2]), conv.T(*piv)), conv.Rx(TIP))
+    body_at = conv.T(*bc)
+    lens_local = tuple(lens[i] - pivot[i] - bc[i] for i in range(3))
     beam_at = conv.mul(conv.T(*lens_local), conv.BEAM_OUT)
 
     if is_field:
@@ -271,23 +440,80 @@ def build(entry, parts):
     type_id = uuid.uuid5(NAMESPACE, name)
     model = lambda n, f, s: f'<Model Name="{n}" Length="{s[0]:.4f}" Width="{s[1]:.4f}" Height="{s[2]:.4f}" PrimitiveType="Undefined" File="{f}"/>'
     xml = conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r,
-                   model("Yoke", "yoke", ys), model("Body", "body", bs), yoke_at, body_at, beam_at)
-    placed = [(yoke_mesh, yoke_at), (body_mesh, conv.mul(yoke_at, body_at))]
-    return xml, files, placed
+                   model("Yoke", "yoke", ys), model("Body", "body", bs), yoke_at, pivot_at, body_at, beam_at,
+                   (lo_angle, hi_angle))
+    placed = [(yoke_mesh, yoke_at), (body_mesh, conv.mul(conv.mul(yoke_at, pivot_at), body_at))]
+    return xml, files, placed, lean
 
 
-def conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r, yoke_model, body_model, yoke_at, body_at, beam_at):
+def refit(path):
+    """A fixture this made earlier, again from its file alone: its yoke and its
+    body set back level about its pivots, as the CAD drew them. None for a file
+    it did not make."""
+    with zipfile.ZipFile(path) as z:
+        xml = z.read("description.xml").decode()
+        name = re.search(r'<FixtureType Name="([^"]+)"', xml).group(1)
+        entry = next((e for e in FIXTURES if e[0] == name), None)
+        if entry is None or "from Robert Juliat's CAD model" not in xml:
+            return None
+
+        def at(geometry):
+            found = re.search(r'<(?:Geometry|Beam) Name="' + geometry + r'"[^>]*?Position="([^"]+)"', xml)
+            return [[float(v) for v in row.split(",")] for row in re.findall(r"\{([^}]*)\}", found.group(1))] if found else None
+
+        def world(model, m):
+            mesh = conv.Mesh()
+            for part in read_glb_parts(z.read(f"models/gltf/{model}.glb")):
+                for t in part:
+                    mesh.tris.append(tuple(tuple(m[i][0] * p[0] - m[i][1] * p[2] + m[i][2] * p[1] + m[i][3] for i in range(3)) for p in t))
+            return mesh
+
+        yoke_at, pivot_at = at("Yoke"), at("Pivot")
+        body_w = conv.mul(conv.mul(yoke_at, pivot_at), at("Body")) if pivot_at else conv.mul(yoke_at, at("Body"))
+        yoke, body = world("yoke", yoke_at), world("body", body_w)
+        beam_w = conv.mul(body_w, at("Beam"))
+    kept, apart = held(pieces(yoke.tris))
+    yoke = conv.Mesh()
+    for part in kept:
+        yoke.tris += part
+    pivot = tuple(conv.mul(yoke_at, pivot_at)[i][3] for i in range(3)) if pivot_at else find_pivot(yoke)
+    # Back level: the body's turn (its tip) undone about the pivots.
+    turn_ = [row[:3] for row in body_w[:3]]
+    tip = conv.Rx(TIP)
+    if any(abs(turn_[i][j] - tip[i][j]) > 1e-4 for i in range(3) for j in range(3)):
+        raise RuntimeError(name + ": its body is not tipped as this tips it")
+    level = lambda p: tuple(pivot[i] + sum(turn_[k][i] * (p[k] - pivot[k]) for k in range(3)) for i in range(3))
+    flat = conv.Mesh()
+    flat.tris = [tuple(level(p) for p in t) for t in body.tris]
+    for part in apart:
+        flat.tris += part
+    lens = level(tuple(beam_w[i][3] for i in range(3)))
+    # Pivots of their own: made by this as it is now, its yoke plumb already.
+    return place(entry, yoke, flat, lens, pivot, plumbed=pivot_at is not None)
+
+
+def write(target, xml, files, placed):
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as g:
+        g.writestr("description.xml", xml)
+        g.writestr("thumbnail.png", conv.thumbnail(placed))
+        for n, data in files.items():
+            g.writestr(f"models/gltf/{n}.glb", data)
+
+
+def conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r, yoke_model, body_model, yoke_at, pivot_at, body_at, beam_at, reach):
     t = conv.text
+    # Its zoom (a Fresnel's spot to flood) is turned by hand.
+    zoom_group, zoom_attribute, zoom_channel = conv.manual_zoom(reach, "Beam")
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <GDTF DataVersion="1.2">
   <FixtureType Name="{name}" ShortName="{name}" LongName="{long_name}" Manufacturer="Robert Juliat" Description="{long_name}. Made by LXCAD from Robert Juliat's CAD model." FixtureTypeID="{type_id}" Thumbnail="thumbnail" RefFT="" CanHaveChildren="Yes">
     <AttributeDefinitions>
       <ActivationGroups/>
       <FeatureGroups>
-        <FeatureGroup Name="Dimmer" Pretty="Dimmer"><Feature Name="Dimmer"/></FeatureGroup>
+        <FeatureGroup Name="Dimmer" Pretty="Dimmer"><Feature Name="Dimmer"/></FeatureGroup>{zoom_group}
       </FeatureGroups>
       <Attributes>
-        <Attribute Name="Dimmer" Pretty="Dim" Feature="Dimmer.Dimmer" PhysicalUnit="LuminousIntensity"/>
+        <Attribute Name="Dimmer" Pretty="Dim" Feature="Dimmer.Dimmer" PhysicalUnit="LuminousIntensity"/>{zoom_attribute}
       </Attributes>
     </AttributeDefinitions>
     <Wheels/>
@@ -307,8 +533,10 @@ def conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r
     </Models>
     <Geometries>
       <Geometry Name="Yoke" Model="Yoke" Position="{t(yoke_at)}">
-        <Geometry Name="Body" Model="Body" Position="{t(body_at)}">
-          <Beam Name="Beam" Model="" Position="{t(beam_at)}" LampType="Tungsten" PowerConsumption="{watts}" LuminousFlux="{watts * 20}" ColorTemperature="3200" BeamAngle="{beam}" FieldAngle="{field}" BeamRadius="{lens_r}" BeamType="{beam_type}" ColorRenderingIndex="100"/>
+        <Geometry Name="Pivot" Position="{t(pivot_at)}">
+          <Geometry Name="Body" Model="Body" Position="{t(body_at)}">
+            <Beam Name="Beam" Model="" Position="{t(beam_at)}" LampType="Tungsten" PowerConsumption="{watts}" LuminousFlux="{watts * 20}" ColorTemperature="3200" BeamAngle="{beam}" FieldAngle="{field}" BeamRadius="{lens_r}" BeamType="{beam_type}" ColorRenderingIndex="100"/>
+          </Geometry>
         </Geometry>
       </Geometry>
     </Geometries>
@@ -323,7 +551,7 @@ def conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r
                 <ChannelSet Name="Open" DMXFrom="255/1" WheelSlotIndex="0"/>
               </ChannelFunction>
             </LogicalChannel>
-          </DMXChannel>
+          </DMXChannel>{zoom_channel}
         </DMXChannels>
         <Relations/>
         <FTMacros/>
@@ -337,10 +565,29 @@ def conv_xml(name, long_name, type_id, watts, kg, beam, field, beam_type, lens_r
 """
 
 
+def target_of(out, name):
+    return os.path.join(out, "Robert_Juliat@" + name.replace(" ", "_") + "@Rig_Plan_1.gdtf")
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
         return 1
+    if sys.argv[1] == "--refit":
+        out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/lxcad/library")
+        only = set(sys.argv[3:])
+        for entry in FIXTURES:
+            target = target_of(out, entry[0])
+            if (only and entry[0] not in only) or not os.path.exists(target):
+                continue
+            made = refit(target)
+            if made is None:
+                print(f"{target}: not made by this, left as it is", file=sys.stderr)
+                continue
+            xml, files, placed, lean = made
+            write(target, xml, files, placed)
+            print(f"{target} (its yoke leaned {lean:.1f} degrees)")
+        return 0
     kit = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/lxcad/library")
     only = set(sys.argv[3:])
@@ -358,14 +605,10 @@ def main():
             with open(path, "wb") as f:
                 f.write(z.read(member))
             parts = read_step(path) if path.lower().endswith(".step") else read_3ds(path)
-            xml, files, placed = build(entry, parts)
-            target = os.path.join(out, "Robert_Juliat@" + entry[0].replace(" ", "_") + "@Rig_Plan_1.gdtf")
-            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as g:
-                g.writestr("description.xml", xml)
-                g.writestr("thumbnail.png", conv.thumbnail(placed))
-                for n, data in files.items():
-                    g.writestr(f"models/gltf/{n}.glb", data)
-            print(target)
+            xml, files, placed, lean = build(entry, parts)
+            target = target_of(out, entry[0])
+            write(target, xml, files, placed)
+            print(f"{target} (its yoke leaned {lean:.1f} degrees)")
     return 0
 
 

@@ -333,10 +333,17 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
         } else {
             detail = tr("%1, %Ln channels", "", e.footprint).arg(mode);
         }
-        if (const QString beam = own.value(QStringLiteral("beam")).toString(); !beam.isEmpty())
-            detail += QStringLiteral("\n") + tr("Beam %1°").arg(QString(beam).remove(QChar(0x00B0)).trimmed());
+        if (const QString beam = own.value(QStringLiteral("beam")).toString(); !beam.isEmpty()) {
+            // Typed as a reach ("10-53", "10–53"): a zoom.
+            static const QRegularExpression reach(QStringLiteral("^\\s*([0-9.,]+)\\s*[-\u2013\u2014]\\s*([0-9.,]+)\\s*$"));
+            const QString bare = QString(beam).remove(QChar(0x00B0)).trimmed();
+            const QRegularExpressionMatch m = reach.match(bare);
+            detail += QStringLiteral("\n") + (m.hasMatch() ? tr("Zoom %1°").arg(m.captured(1) + QChar(0x2013) + m.captured(2)) : tr("Beam %1°").arg(bare));
+        }
+        else if (e.type && e.type->hasZoom())
+            detail += QStringLiteral("\n") + tr("Zoom %1°").arg(e.type->beamText());
         else if (e.type && e.type->beamAngle > 0)
-            detail += QStringLiteral("\n") + tr("Beam %1°").arg(QLocale().toString(e.type->beamAngle, 'g', 3));
+            detail += QStringLiteral("\n") + tr("Beam %1°").arg(e.type->beamText());
         if (const QString note = own.value(QStringLiteral("note")).toString(); !note.isEmpty())
             detail += QStringLiteral("\n") + note;
         const double tw = cw - 17 * mm;

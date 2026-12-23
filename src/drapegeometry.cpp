@@ -19,11 +19,43 @@ void DrapeGeometry::setHeight(double mm) {
     rebuild();
 }
 
+void DrapeGeometry::setHollows(int side) {
+    side = side > 0 ? 1 : side < 0 ? -1 : 0;
+    if (side == m_hollows)
+        return;
+    m_hollows = side;
+    rebuild();
+}
+
+QList<double> DrapeGeometry::hollowsAt(double width, int side) {
+    // Farthest from the viewer: swing at -side * kSwing.
+    QList<double> at;
+    for (double x = side > 0 ? kFold * 0.75 : kFold * 0.25; x < width - 1; x += kFold)
+        at.append(x);
+    return at;
+}
+
 double DrapeGeometry::swing(double x) { return kSwing * std::sin(2 * M_PI * x / kFold); }
 
 void DrapeGeometry::rebuild() {
     clear();
-    if (m_width > 0 && m_height > 0) {
+    if (m_width > 0 && m_height > 0 && m_hollows != 0) {
+        // Lines top to bottom, a centimetre on the viewer's side of the cloth (nearer, the depth
+        // buffer mixes them with it into dots).
+        const float top = float(m_height / 20), bottom = -top;
+        QByteArray vertices;
+        for (double x : hollowsAt(m_width, m_hollows)) {
+            const float px = float((x - m_width / 2) / 10), pz = float((swing(x) + 10 * m_hollows) / 10);
+            const float v[6] = {px, bottom, pz, px, top, pz};
+            vertices.append(reinterpret_cast<const char *>(v), sizeof v);
+        }
+        setStride(3 * sizeof(float));
+        setPrimitiveType(PrimitiveType::Lines);
+        addAttribute(Attribute::PositionSemantic, 0, Attribute::F32Type);
+        setVertexData(vertices);
+        const float half = float(m_width / 20), out = float(kSwing / 10);
+        setBounds(QVector3D(-half, bottom, -out), QVector3D(half, top, out));
+    } else if (m_width > 0 && m_height > 0) {
         // Eight strips a fold, each straight top to bottom.
         const int strips = std::max(2, int(std::ceil(m_width / kFold * 8)));
         const float top = float(m_height / 20), bottom = -top;

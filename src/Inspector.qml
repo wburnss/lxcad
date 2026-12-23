@@ -818,7 +818,9 @@ Rectangle {
                     wrapMode: Text.Wrap
                     text: [inspector.typeInfo.weight > 0 ? qsTr("%1 kg").arg(Number(inspector.typeInfo.weight).toLocaleString(Qt.locale(), 'f', 1)) : "",
                            inspector.typeInfo.power > 0 ? qsTr("%1 W").arg(Math.round(inspector.typeInfo.power)) : "",
-                           inspector.typeInfo.beamAngle > 0 ? qsTr("beam %1°").arg(Number(inspector.typeInfo.beamAngle).toLocaleString(Qt.locale(), 'f', 1)) : ""]
+                           (inspector.typeInfo.beamText || "") === "" ? ""
+                           : inspector.typeInfo.beamText.indexOf("\u2013") >= 0 ? qsTr("zoom %1°").arg(inspector.typeInfo.beamText)
+                           : qsTr("beam %1°").arg(inspector.typeInfo.beamText)]
                           .filter(s => s !== "").join(" · ")
                 }
                 // What plugs in, as its file names it; the wedge on the plan symbol is its front.

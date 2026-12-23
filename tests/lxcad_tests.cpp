@@ -4461,8 +4461,10 @@ private slots:
         Library library(dir.path() + "/library");
         library.addMissing(":/conventional");
         const QStringList files = QDir(library.folder()).entryList({"*.gdtf"});
-        QCOMPARE(files.size(), 9);
+        QCOMPARE(files.size(), 11);
         for (const QString &name : files) {
+            if (!name.startsWith("Generic@"))
+                continue; // the LED ones, below
             library.loadNow(library.folder() + "/" + name);
             const GdtfType *t = library.type(name);
             QVERIFY2(t, qPrintable(name));
@@ -4487,7 +4489,12 @@ private slots:
         // The plan draws it level, its whole length, though it hangs tipped 45 degrees:
         // its body and lens, 0.42 + 0.52 m tipped, are near a metre long from above.
         QVERIFY2(profile->bounds().height() > 0.85, qPrintable(QString::number(profile->bounds().height())));
-        QVERIFY(std::abs(profile->parts[1].world.map(QVector3D(0, 0, 0)).z() - profile->parts[1].plan.map(QVector3D(0, 0, 0)).z()) < 1e-4);
+        // Set straight about its pivot, on the knobs' axis: the body where the yoke
+        // holds it, as from it, only not tipped.
+        QVERIFY(profile->tiltJoint > 0);
+        const QMatrix4x4 pivot = profile->joints[profile->tiltJoint].rest;
+        const QVector3D held = pivot.map(QVector3D()) + (pivot.inverted() * profile->parts[1].world).map(QVector3D());
+        QVERIFY((profile->parts[1].plan.map(QVector3D()) - held).length() < 1e-4f);
         QVERIFY(!qFuzzyCompare(profile->parts[2].world.mapVector(QVector3D(0, 1, 0)).z() + 1, 1.0f));
         QVERIFY(qFuzzyCompare(profile->parts[2].plan.mapVector(QVector3D(0, 1, 0)).z() + 1, 1.0f));
         // A level body's lens faces the front: no lens circle from above.
@@ -4497,6 +4504,56 @@ private slots:
         // A blinder: a beam out of each lamp, all on its one dimmer channel.
         QCOMPARE(library.type("Generic@Blinder_2-lite_DWE@Rig_Plan_1.gdtf")->beams.size(), 2);
         QCOMPARE(library.type("Generic@Blinder_4-lite_DWE@Rig_Plan_1.gdtf")->beams.size(), 4);
+        // The Oxo ColorZoom 180 W: its three modes, RGBW with a zoom, on its bracket.
+        library.loadNow(library.folder() + "/Oxo@ColorZoom_180_W@LXCAD_1.gdtf");
+        const GdtfType *zoom = library.type("Oxo@ColorZoom_180_W@LXCAD_1.gdtf");
+        QVERIFY(zoom);
+        QCOMPARE(zoom->manufacturer, QString("Oxo"));
+        QCOMPARE(zoom->modes.size(), 3);
+        QCOMPARE(zoom->modes[0].footprint, 6);
+        QCOMPARE(zoom->modes[1].footprint, 9);
+        QCOMPARE(zoom->modes[2].footprint, 14);
+        QCOMPARE(zoom->silhouette.size(), 3);
+        QCOMPARE(zoom->beamAngle, 10.0);
+        // Its legend gives the zoom's reach, not one angle; a PAR its one beam.
+        QVERIFY(zoom->hasZoom());
+        QCOMPARE(zoom->beamText(), QString("10") + QChar(0x2013) + "53");
+        QVERIFY(!library.type("Generic@PAR_64_CP62@Rig_Plan_1.gdtf")->hasZoom());
+        QVERIFY(!library.type("Generic@PAR_64_CP62@Rig_Plan_1.gdtf")->beamText().contains(QChar(0x2013)));
+        // A zoom turned by hand: its reach from a virtual channel, which takes
+        // no DMX address.
+        for (const auto &[file, reach] : {std::pair{"Generic@Profile_614@Rig_Plan_1.gdtf", "16\u201335"},
+                                          std::pair{"Generic@Profile_714@Rig_Plan_1.gdtf", "15\u201340"},
+                                          std::pair{"Generic@PC_1_kW@Rig_Plan_1.gdtf", "8\u201360"},
+                                          std::pair{"Generic@PC_2_kW@Rig_Plan_1.gdtf", "7\u201355"}}) {
+            const GdtfType *hand = library.type(file);
+            QVERIFY2(hand->hasZoom(), file);
+            QCOMPARE(hand->beamText(), QString::fromUtf8(reach));
+            QCOMPARE(hand->modes.size(), 1);
+            QCOMPARE(hand->modes[0].footprint, 1);
+            QCOMPARE(hand->modes[0].channels.size(), 1);
+        }
+        QVERIFY(!zoom->thumbnail.isEmpty());
+        // The Cameo Flat Pro Flood IP65 Tri: its four modes, a wide RGB flood
+        // on its bracket, tipped about the knobs 133 mm under the foot.
+        const QString flood = "Cameo@Flat_Pro_Flood_IP65_Tri@LXCAD_1.gdtf";
+        library.loadNow(library.folder() + "/" + flood);
+        const GdtfType *wide = library.type(flood);
+        QVERIFY(wide);
+        QCOMPARE(wide->manufacturer, QString("Cameo"));
+        QCOMPARE(wide->modes.size(), 4);
+        for (const auto &[i, footprint] : {std::pair{0, 2}, std::pair{1, 3}, std::pair{2, 3}, std::pair{3, 6}})
+            QCOMPARE(wide->modes[i].footprint, footprint);
+        QCOMPARE(wide->beamAngle, 80.0);
+        QCOMPARE(wide->fieldAngle, 130.5);
+        QVERIFY(!wide->hasZoom());
+        QCOMPARE(wide->power, 75.0);
+        QCOMPARE(wide->connectors.size(), 4);
+        QVERIFY(wide->tiltJoint > 0);
+        QVERIFY((wide->joints[wide->tiltJoint].rest.map(QVector3D()) - QVector3D(0, 0, -0.157f)).length() < 1e-4f);
+        // 202 mm over the knobs, on the plan.
+        QVERIFY2(std::abs(wide->bounds().width() - 0.202) < 0.002, qPrintable(QString::number(wide->bounds().width())));
+        QVERIFY(!wide->thumbnail.isEmpty());
         // One already there (changed, or taken from GDTF Share) is left as it is.
         QFile mine(library.folder() + "/Generic@PC_1_kW@Rig_Plan_1.gdtf");
         QVERIFY(mine.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -4505,6 +4562,49 @@ private slots:
         library.addMissing(":/conventional");
         QVERIFY(mine.open(QIODevice::ReadOnly));
         QCOMPARE(mine.readAll(), QByteArray("mine"));
+    }
+
+    void aHandTiltsTheBodyOnItsYoke() {
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        library.addMissing(":/conventional");
+        // Every fixture it comes with has no pan or tilt of its own: a body on a yoke.
+        for (const QString &name : QDir(library.folder()).entryList({"*.gdtf"})) {
+            library.loadNow(library.folder() + "/" + name);
+            QVERIFY2(library.type(name)->tiltJoint > 0, qPrintable(name));
+        }
+        Plan plan(&library);
+        const QString file = "Oxo@ColorZoom_180_W@LXCAD_1.gdtf";
+        const GdtfType *t = library.type(file);
+        const QString id = plan.addFixture(file, "6 CH", 0, 0);
+        plan.select(id);
+        plan.setSelected("tilt", 30);
+        const Fixture &f = plan.fixtures().first();
+        QCOMPARE(f.tilt, 30.0);
+        const Plan::FixturePose pose = Plan::poseOf(f, t);
+        // The yoke still hangs as it did untilted.
+        Fixture untilted = f;
+        untilted.tilt = 0;
+        QVERIFY(qFuzzyCompare(pose.frame, untilted.orientation()));
+        for (const GdtfPart &part : t->parts)
+            if (part.joint != t->tiltJoint)
+                QVERIFY(pose.of(part.joint).isIdentity());
+        // The body turns about its pivot, on the knobs' axis 202 mm under the
+        // pipe, where the bracket holds it...
+        QCOMPARE(t->joints[t->tiltJoint].geometry, QString("Pivot"));
+        const QVector3D pivot = t->joints[t->tiltJoint].rest.map(QVector3D());
+        QVERIFY2((pivot - QVector3D(0, 0, -0.202f)).length() < 1e-4f, qPrintable(QString("%1 %2 %3").arg(pivot.x()).arg(pivot.y()).arg(pivot.z())));
+        QVERIFY((pose.body.map(pivot) - pivot).length() < 1e-5f);
+        // ...and its beam with it, 30 degrees.
+        const GdtfBeam &beam = t->beams.first();
+        QCOMPARE(beam.joint, t->tiltJoint);
+        const QVector3D before = beam.world.mapVector(QVector3D(0, 0, -1)).normalized();
+        const QVector3D after = (pose.of(beam.joint) * beam.world).mapVector(QVector3D(0, 0, -1)).normalized();
+        QVERIFY(std::abs(qRadiansToDegrees(std::acos(double(QVector3D::dotProduct(before, after)))) - 30) < 0.01);
+        // Turned on the pipe, the whole of it turns.
+        const QQuaternion was = pose.frame;
+        plan.setSelected("rotation", plan.fixtures().first().rotation + 90);
+        QVERIFY(!qFuzzyCompare(Plan::poseOf(plan.fixtures().first(), t).frame, was));
     }
 
     void theStageMiddleCanBeTheZero() {
@@ -6133,6 +6233,13 @@ private slots:
         Translator translator(dir.path() + "/language");
         Theme theme(dir.path());
         auto *library = new Library(dir.path() + "/library");
+        // The fixtures it comes with, as the app has them.
+        library->addMissing(":/conventional");
+        // And those of a library of your own, LXCAD_SHOT_LIBRARY=folder.
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_LIBRARY"))
+            library->addMissing(qEnvironmentVariable("LXCAD_SHOT_LIBRARY"));
+        for (const QString &name : QDir(library->folder()).entryList({"*.gdtf"}))
+            library->loadNow(library->folder() + "/" + name);
         Backend backend(new FakePicker, library);
         qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
         qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
@@ -6256,6 +6363,63 @@ private slots:
         QTest::mouseRelease(window, Qt::LeftButton, Qt::ShiftModifier, again + QPoint(0, 80));
         QVERIFY2(plan->fixtures().first().z < moved.z - 100, qPrintable(QString::number(plan->fixtures().first().z)));
         QVERIFY(plan->fixtures().first().pipe.isEmpty());
+    }
+
+    // The programmer floats over the 3D view: a click on it, on a color or
+    // between its controls, is its own and does not go on to the view under
+    // it, where a click on nothing clears the selection.
+    void simulatorPanelKeepsTheSelection() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        auto *library = new Library(dir.path() + "/library");
+        Backend backend(new FakePicker, library);
+        library->addMissing(":/conventional");
+        const QString zoom = "Oxo@ColorZoom_180_W@LXCAD_1.gdtf";
+        library->loadNow(library->folder() + "/" + zoom);
+        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
+        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        if (!QSGRendererInterface::isApiRhiBased(window->rendererInterface()->graphicsApi()))
+            QSKIP("no GPU-backed window here: run it with a display");
+        Plan *plan = backend.plan();
+        plan->addPipe(-3000, 0, 3000, 0, 6000);
+        const QString uuid = plan->addFixture(zoom, "6 CH", 0, 0);
+        window->setProperty("mode", 2);
+        backend.simulator()->setActive(true);
+        plan->select(uuid);
+        QQuickItem *red = nullptr;
+        QTRY_VERIFY((red = item(window->contentItem(), "simColor_2")) && red->isVisible());
+        QTest::qWait(300);
+        window->grabWindow();
+        QTest::mouseClick(window, Qt::LeftButton, {}, red->mapToScene(QPointF(red->width() / 2, red->height() / 2)).toPoint());
+        QCOMPARE(plan->selection(), QStringList{uuid});
+        QCOMPARE(backend.simulator()->values().value("color").toString(), QString("#ff0000"));
+        // Between two colors, on the panel itself.
+        auto *orange = item(window->contentItem(), "simColor_3");
+        QVERIFY(orange);
+        const QPointF a = red->mapToScene(QPointF(red->width(), red->height() / 2));
+        const QPointF b = orange->mapToScene(QPointF(0, orange->height() / 2));
+        QTest::mouseClick(window, Qt::LeftButton, {}, ((a + b) / 2).toPoint());
+        QCOMPARE(plan->selection(), QStringList{uuid});
+        QCOMPARE(backend.simulator()->values().value("color").toString(), QString("#ff0000"));
+        QTest::mouseClick(window, Qt::LeftButton, {}, orange->mapToScene(QPointF(orange->width() / 2, orange->height() / 2)).toPoint());
+        QCOMPARE(plan->selection(), QStringList{uuid});
+        QCOMPARE(backend.simulator()->values().value("color").toString(), QString("#ff7a00"));
+        backend.simulator()->setActive(false);
     }
 
     // A line array selected: the inspector shows its cabinets, angles and weight; the plan draws them.
