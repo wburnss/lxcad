@@ -382,7 +382,7 @@ def dimmer(offset):
 
 def strobe(offset):
     # The manual's table stops strobing at 225 (1 to 20 Hz); read as 255.
-    return channel(offset, "Shutter1", [function("No function", "Shutter1", 0, [("Open", 0)]),
+    return channel(offset, "Shutter1", [function("No function", "Shutter1", 0, [("Open", 0)], physical=(1, 1)),  # 1: open
                                         function("Strobe", "Shutter1Strobe", 1, physical=(1, 20))])
 
 

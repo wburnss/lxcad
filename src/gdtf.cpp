@@ -438,6 +438,14 @@ QByteArray axesInRows(const QByteArray &xml) {
     return QString::fromUtf8(xml).replace(position, QStringLiteral("\\1\\2,\\6,\\10\\5\\3,\\7,\\11\\9\\4,\\8,\\12\\13")).toUtf8();
 }
 
+QByteArray shuttersOpen(const QByteArray &xml) {
+    static const QRegularExpression open(QStringLiteral(
+        "(<ChannelFunction Name=\"(?:Open|No function)[^\"]*\" Attribute=\"Shutter1\"[^>]* PhysicalFrom=)\"0\"( PhysicalTo=\"1\")"));
+    static const QRegularExpression closed(QStringLiteral(
+        "(<ChannelFunction Name=\"Closed\" Attribute=\"Shutter1\"[^>]* PhysicalFrom=\"0\" PhysicalTo=)\"1\""));
+    return QString::fromUtf8(xml).replace(open, QStringLiteral("\\1\"1\"\\2")).replace(closed, QStringLiteral("\\1\"0\"")).toUtf8();
+}
+
 GdtfType parseDescription(const QByteArray &xml, QString *error) {
     GdtfType type;
     QDomDocument doc;

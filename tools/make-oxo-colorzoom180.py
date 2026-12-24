@@ -211,7 +211,9 @@ def plain(attr, name, fine, offset, physical=(0, 1), default=0, geometry="Beam",
 def shutter(offset):
     fns = []
     for frm, attr, name, sets in SHUTTER:
-        phys = 'PhysicalFrom="1" PhysicalTo="20"' if "Strobe" in attr else 'PhysicalFrom="0" PhysicalTo="1"'
+        # A Shutter1 is closed at 0, open at 1.
+        lo, hi = (1, 20) if "Strobe" in attr else (0, 1) if attr != "Shutter1" else (0, 0) if name == "Closed" else (1, 1)
+        phys = f'PhysicalFrom="{lo}" PhysicalTo="{hi}"'
         body = "".join(f'\n                <ChannelSet Name={quoteattr(n)} DMXFrom="{f}/1" WheelSlotIndex="0"/>' for n, f in sets)
         close = f">{body}\n              </ChannelFunction>" if sets else "/>"
         fns.append(f'              <ChannelFunction Name="{name}" Attribute="{attr}" OriginalAttribute="" DMXFrom="{frm}/1" Default="{frm}/1" {phys} RealFade="0" RealAcceleration="0"{close}')

@@ -4751,6 +4751,28 @@ private slots:
                         plan.setSelected("roll", 10);
                 }
         }
+        // Their shutters are open where they say so, in a scene from an old file too.
+        const auto shutters = [](const QByteArray &xml) {
+            QStringList found;
+            QDomDocument d;
+            if (d.setContent(xml)) {
+                const QDomNodeList functions = d.elementsByTagName("ChannelFunction");
+                for (int i = 0; i < functions.size(); ++i) {
+                    const QDomElement e = functions.at(i).toElement();
+                    if (e.attribute("Attribute") == "Shutter1")
+                        found << e.attribute("Name").section(' ', 0, 0) + e.attribute("PhysicalFrom") + e.attribute("PhysicalTo");
+                }
+            }
+            found.removeDuplicates();
+            return found;
+        };
+        QCOMPARE(shutters(Zip::read(library.folder() + "/" + files[1], "description.xml")), QStringList{"No11"});
+        QCOMPARE(shutters(Zip::read(library.folder() + "/" + files[0], "description.xml")), (QStringList{"Closed00", "Open11"}));
+        QByteArray before = Zip::read(old, "description.xml");
+        before.replace("PhysicalFrom=\"1\" PhysicalTo=\"1\"", "PhysicalFrom=\"0\" PhysicalTo=\"1\"");
+        before.replace("PhysicalFrom=\"0\" PhysicalTo=\"0\"", "PhysicalFrom=\"0\" PhysicalTo=\"1\"");
+        QCOMPARE(shutters(before), (QStringList{"Closed01", "Open01"}));
+        QCOMPARE(shutters(Gdtf::shuttersOpen(before)), (QStringList{"Closed00", "Open11"}));
         const auto aim = [&](const Fixture &f) {
             const GdtfType *t = library.type(f.type);
             const Plan::FixturePose pose = Plan::poseOf(f, t);

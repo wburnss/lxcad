@@ -164,7 +164,7 @@ QByteArray meshGlb(const MeshOut &mesh, const QColor &color) {
 // glTF; some (grandMA3 2.5) put a plain box in place of a .3ds. Each is fitted
 // to its part as LXCAD draws it, and the .3ds it replaces left out so a
 // reader cannot pick it. One LXCAD made up to 6.0.2 has its rotations set
-// right (Gdtf::axesInRows). The file as it was when there is nothing to do, or
+// right (Gdtf::axesInRows), its shutters too (Gdtf::shuttersOpen). The file as it was when there is nothing to do, or
 // on any failure.
 QByteArray gdtfForDesks(const GdtfType &type, const QByteArray &data) {
     QHash<QString, QVector3D> sizes; // a model file's name (no extension, lower case) -> its part's size
@@ -202,7 +202,7 @@ QByteArray gdtfForDesks(const GdtfType &type, const QByteArray &data) {
         if (bytes.isNull())
             return data;
         if (type.axesInColumns && name == QLatin1String("description.xml")) {
-            entries.append({name, Gdtf::axesInRows(bytes)});
+            entries.append({name, Gdtf::shuttersOpen(Gdtf::axesInRows(bytes))});
             changed = true;
             continue;
         }

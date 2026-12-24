@@ -197,6 +197,10 @@ GdtfType parseDescription(const QByteArray &xml, QString *error = nullptr);
 bool axesInColumns(const QString &description, const QDomElement &geometries);
 // Such a description.xml with every Position's axes in rows.
 QByteArray axesInRows(const QByteArray &xml);
+// A description.xml LXCAD made up to 6.0.2 with its shutters open where they
+// are: a Shutter1 goes from 0 (closed) to 1 (open), and those files had that
+// whole range on every step, so that an "Open" at a single value was closed.
+QByteArray shuttersOpen(const QByteArray &xml);
 // "128/1" in a channel `bytes` wide.
 qint64 dmxValue(const QString &text, int bytes);
 // CIE "x,y,Y" as an sRGB color at full brightness.
