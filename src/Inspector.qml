@@ -453,6 +453,12 @@ Rectangle {
                     value: plan.venue
                     onCommitted: (t) => plan.venue = t
                 }
+                CheckBox {
+                    objectName: "dateShown"
+                    text: qsTr("Date in the title block")
+                    checked: plan.dateShown
+                    onToggled: { plan.dateShown = checked; checked = Qt.binding(() => plan.dateShown) }
+                }
                 // Whom to call: in the title block of the plan and the elevations, when ticked.
                 CheckBox {
                     objectName: "contactShown"
@@ -485,7 +491,7 @@ Rectangle {
                                 onClicked: plan.removeContact(contactCard.index)
                             }
                         }
-                        // Its logo, over its name in the title block.
+                        // Its logo, beside its name in the title block.
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8

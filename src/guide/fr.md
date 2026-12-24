@@ -6,7 +6,7 @@ Ce guide fait le tour de l'application. La touche **?** liste tous les raccourci
 
 ## La fenêtre
 
-- **Les onglets du haut** : **Plot** (le plan sur lequel on dessine, ou l'une de ses vues), **3D**, **Preview** (les feuilles telles qu'elles s'impriment), **Patch** (la liste de patch) et les quatre vues ensemble (**4**). **Tab** passe de l'un à l'autre.
+- **Les onglets du haut** : **Plot** (le plan sur lequel on dessine, ou l'une de ses vues), **3D**, **Preview** (les feuilles telles qu'elles s'impriment), **Patch** (la liste de patch) et les quatre vues ensemble (**4**). **Tab** passe de l'un à l'autre ; recliquer sur **Plot**, ou **Maj+Tab**, passe à sa vue suivante, et un clic droit dessus les liste.
 - **À gauche**, la bibliothèque de projecteurs, par fabricant. Choisis un type, puis appuie sur **Espace** sur le plan pour en accrocher un sous le pointeur, ou fais-le glisser.
 - **À droite**, l'inspecteur : ce qui est sélectionné, avec tout ce qu'on peut y changer. Sans sélection, il montre le plan lui-même : son titre, son lieu et ses contacts.
 - **Open, Recent, Save, Save as…, Export** sont en haut à droite. L'engrenage (⚙) ouvre ce guide, sa langue et la version.
@@ -115,7 +115,7 @@ Ce guide fait le tour de l'application. La touche **?** liste tous les raccourci
 - **Zoom to an area** imprime une partie d'une vue à plus grande échelle ; **Free scale** remplit le dessin, à l'échelle usuelle la plus proche au-dessus (1:47 s'imprime à 1:50).
 - **Le cartouche** porte le titre, le lieu, la date, l'échelle et la légende. Tire son bord latéral pour l'élargir (la légende passe sur plus de colonnes), son bord bas pour l'agrandir en hauteur, son coin pour tout agrandir ; un double-clic sur un bord lui rend sa taille habituelle. **Title block on the plan** le pose sur le dessin, là où tu le glisses.
 - **La légende** : un clic droit sur une entrée, **Modifier son texte…**, change le nom, le mode, les canaux et le faisceau de son type, et ajoute une ligne libre, pour un type qui en remplace un introuvable sur GDTF Share. Le rapport des projecteurs les reprend aussi.
-- **Contacts** : sans sélection, coche **Contacts dans le cartouche** dans l'inspecteur et ajoutes-en autant qu'il faut, chacun avec fonction, entreprise, nom, téléphone et mail.
+- **Contacts** : sans sélection, coche **Contacts dans le cartouche** dans l'inspecteur et ajoutes-en autant qu'il faut, chacun avec fonction, entreprise, nom, téléphone et mail, et un logo affiché à côté. **Date dans le cartouche**, juste au-dessus, affiche ou retire la date.
 - **Export** fait le PDF complet, ou deux : **éclairage seul**, et **structure, charges et poids**.
 
 ## Fichiers et échanges

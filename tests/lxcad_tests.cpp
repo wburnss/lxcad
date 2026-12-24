@@ -1031,6 +1031,17 @@ private slots:
         QCOMPARE(f.plan.contacts().size(), 1);
         f.plan.undo();
         QCOMPARE(f.plan.contacts().size(), 2);
+        // The date: shown unless taken off, kept and undone like the rest.
+        QVERIFY(f.plan.dateShown());
+        const QRectF page(0, 0, 400, 277);
+        f.plan.setBlockOnPlan(true);
+        const double dated = f.plan.sheetBlock(page, 1).height();
+        f.plan.setDateShown(false);
+        QVERIFY(f.plan.sheetBlock(page, 1).height() < dated);
+        QVERIFY(copy.fromJson(f.plan.toJson()));
+        QVERIFY(!copy.dateShown());
+        f.plan.undo();
+        QVERIFY(f.plan.dateShown());
         // The one contact of before still opens.
         QJsonObject old = f.plan.toJson();
         old.remove("contacts");
@@ -1746,7 +1757,7 @@ private slots:
         f.plan.removePageImage(photo);
         QCOMPARE(f.plan.pageImages().size(), 1);
 
-        // A contact's logo, over its name in the title block.
+        // A contact's logo, beside its name in the title block.
         f.plan.setContactsShown(true);
         f.plan.setContact(0, "firstName", "Ada");
         const QImage plain = ink("top");
@@ -7892,6 +7903,27 @@ private slots:
             modes.append(window->property("mode").toInt());
         }
         QCOMPARE(modes, (QList<int>{2, 4, 3, 1, 0}));
+        // Shift+Tab, and a click on the Plot tab, go through the plot's views, then all four.
+        const auto seen = [&] {
+            return window->property("mode").toInt() == 4 ? QStringLiteral("all") : window->property("plotView").toString();
+        };
+        const QStringList round{"front", "back", "sideLeft", "side", "all", "top"};
+        window->setProperty("plotView", "top");
+        QStringList views;
+        for (int i = 0; i < 6; ++i) {
+            QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+            views.append(seen());
+        }
+        QCOMPARE(views, round);
+        auto *plotTab = item(window->contentItem(), "plotTab");
+        QVERIFY(plotTab);
+        views.clear();
+        for (int i = 0; i < 6; ++i) {
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                              plotTab->mapToScene(QPointF(plotTab->width() / 2, plotTab->height() / 2)).toPoint());
+            views.append(seen());
+        }
+        QCOMPARE(views, round);
         // The preview has the sheet, and A4 switches the plan's paper.
         QVERIFY(item(window->contentItem(), "sheetView"));
         backend.plan()->setPaper("A4");

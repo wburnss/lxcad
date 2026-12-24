@@ -495,19 +495,18 @@ ApplicationWindow {
     Shortcut { sequence: "-"; enabled: !win.typing; onActivated: planView.zoomAt(0.8, planView.width / 2, planView.height / 2) }
     Shortcut { sequence: "L"; enabled: !win.typing; onActivated: planView.showPatch = !planView.showPatch }
     Shortcut { sequence: "Tab"; enabled: !win.typing; onActivated: win.mode = [2, 0, 4, 1, 3][win.mode] }
-    // Shift+Tab: through the plot's views, top, front, back, sides, then all four together.
-    Shortcut {
-        sequences: ["Backtab", "Shift+Backtab", "Shift+Tab"]
-        enabled: !win.typing
-        onActivated: {
-            const views = ["top", "front", "back", "sideLeft", "side"]
-            if (win.mode === 4) { win.plotView = "top"; win.mode = 0; return }
-            if (win.mode !== 0) { win.mode = 0; return }
-            const i = views.indexOf(win.plotView)
-            if (i === views.length - 1) win.mode = 4
-            else win.plotView = views[i + 1]
-        }
+    // Through the plot's views, top, front, back, sides, then all four together;
+    // from another tab, back to the plot as it was seen last.
+    function nextPlotView() {
+        const views = ["top", "front", "back", "sideLeft", "side"]
+        if (win.mode === 4) { win.plotView = "top"; win.mode = 0; return }
+        if (win.mode !== 0) { win.mode = win.plotAll ? 4 : 0; return }
+        const i = views.indexOf(win.plotView)
+        if (i === views.length - 1) win.mode = 4
+        else win.plotView = views[i + 1]
     }
+    // Once only: Qt finds it for Backtab too, and takes the two together for ambiguous.
+    Shortcut { sequence: "Shift+Tab"; enabled: !win.typing; onActivated: win.nextPlotView() }
     Shortcut { sequences: ["/", StandardKey.Find]; onActivated: libraryPane.focusSearch() }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: shareDialog.open() }
     Shortcut { sequence: "I"; enabled: !win.typing; onActivated: backend.chooseGdtf() }
@@ -572,18 +571,15 @@ ApplicationWindow {
                         text: qsTr("Plot") + " · " + (win.mode === 4 ? qsTr("All") : win.viewNames[win.plotView])
                         checked: win.mode === 0 || win.mode === 4
                         // A click goes back to the plot as it was seen last; on the plot
-                        // already, it lists its views, as a right click does anywhere.
-                        onClicked: {
-                            if (win.mode === 0 || win.mode === 4) plotMenu.open()
-                            else win.mode = win.plotAll ? 4 : 0
-                        }
+                        // already, to its next view. A right click lists them.
+                        onClicked: win.nextPlotView()
                         TapHandler {
                             acceptedButtons: Qt.RightButton
                             onTapped: plotMenu.open()
                         }
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
-                        ToolTip.text: qsTr("Click again (or right click) for the views: top, front, back, sides or all · Shift+Tab goes through them")
+                        ToolTip.text: qsTr("Click again (or Shift+Tab) for the next view: top, front, back, sides, all · right click lists them")
                         AppMenu {
                             id: plotMenu
                             y: plotTab.height

@@ -6,7 +6,7 @@ This guide walks through the app. The **?** key lists every shortcut.
 
 ## The window
 
-- **The tabs at the top**: **Plot** (the plan you draw on, or one of its views), **3D**, **Preview** (the sheets as they print), **Patch** (the patch list), and the four views together (**4**). **Tab** goes from one to the next.
+- **The tabs at the top**: **Plot** (the plan you draw on, or one of its views), **3D**, **Preview** (the sheets as they print), **Patch** (the patch list), and the four views together (**4**). **Tab** goes from one to the next; clicking **Plot** again, or **Shift+Tab**, goes to its next view, and a right click on it lists them.
 - **On the left**, the fixture library, by maker. Pick a type, then press **Space** on the plan to hang one under the pointer, or drag it there.
 - **On the right**, the inspector: what is selected, with everything that can be changed about it. With nothing selected it shows the plan itself: its title, venue and contacts.
 - **Open, Recent, Save, Save as…, Export** are at the top right. The gear (⚙) opens this guide, its language and the version.
@@ -115,7 +115,7 @@ This guide walks through the app. The **?** key lists every shortcut.
 - **Zoom to an area** prints part of a view at a larger scale; **Free scale** fills the drawing, at the nearest usual scale over what fits (1:47 prints at 1:50).
 - **The title block** has the title, venue, date, scale and legend. Drag its side to make it wider (the legend takes more columns), its bottom to make it taller, its corner to scale all of it; double click an edge for its usual size. **Title block on the plan** puts it over the drawing, where you drag it.
 - **The legend**: a right click on an entry, **Edit its text…**, changes its type's name, mode, channels and beam, and adds a line of your own, for a type standing in for one GDTF Share does not have. The fixture report takes them too.
-- **Contacts**: with nothing selected, tick **Contacts in the title block** in the inspector and add as many as you need, each with role, company, name, phone and email.
+- **Contacts**: with nothing selected, tick **Contacts in the title block** in the inspector and add as many as you need, each with role, company, name, phone and email, and a logo shown beside them. **Date in the title block**, just above, shows the date or leaves it out.
 - **Export** makes the whole PDF, or two: **lighting only**, and **structure, loads and weights**.
 
 ## Files and exchange

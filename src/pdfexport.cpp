@@ -223,21 +223,37 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
     const double mm = dpmm * k; // a millimetre of its text and spacing
     double y = at.y() + 6 * mm;
     const double x = at.x() + 5 * mm, w = width - 10 * mm, bottom = at.y() + room;
+    double left = x; // where its text starts: past the logos, for the contacts
+    // A thin line across it, between its parts.
+    const auto rule = [&] {
+        if (!draw)
+            return;
+        painter.setPen(QPen(Qt::black, 0.2 * mm));
+        painter.drawLine(QPointF(x, y), QPointF(x + w, y));
+    };
     auto write = [&](const QString &text, double sizeMm, bool bold, const QColor &color = Qt::black) {
+        const double wide = x + w - left;
         QFont font = painter.font();
         font.setPixelSize(std::max(1, int(sizeMm * mm)));
         font.setBold(bold);
         painter.setFont(font);
         painter.setPen(color);
-        const QRectF r = painter.boundingRect(QRectF(x, y, w, 1e6), Qt::TextWordWrap, text);
+        // A word wider than the room (a long mail beside a logo) is broken, not cut off.
+        int flags = Qt::TextWordWrap;
+        QRectF r = painter.boundingRect(QRectF(left, y, wide, 1e6), flags, text);
+        if (r.width() > wide + 0.5) {
+            flags = Qt::TextWrapAnywhere;
+            r = painter.boundingRect(QRectF(left, y, wide, 1e6), flags, text);
+        }
         if (draw)
-            painter.drawText(QRectF(x, y, w, r.height()), Qt::TextWordWrap, text);
+            painter.drawText(QRectF(left, y, wide, r.height()), flags, text);
         y += r.height() + sizeMm * mm * 0.4;
     };
     write(m_title.isEmpty() ? displayName() : m_title, 7, true);
     if (!m_venue.isEmpty())
         write(m_venue, 4.2, false);
-    write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
+    if (m_dateShown)
+        write(QLocale().toString(QDate::currentDate(), QLocale::LongFormat), 3.2, false, Qt::darkGray);
     write(tr("Scale 1:%1 on %2").arg(scale).arg(m_paper), 3.2, false,
           Qt::darkGray);
     if (m_isLaidFlat)
@@ -248,32 +264,32 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
     // The page's own name, under what it shows.
     if (const QString name = pageName(view); !name.isEmpty())
         write(name, 4.2, true);
-    // Whom to call, when asked for: under a rule, each with their role,
-    // name, company, phone and mail.
+    // Whom to call, when asked for: each under a rule, their logo beside
+    // their name, role, company, phone and mail.
     QList<Contact> shown;
     for (const Contact &c : m_contacts)
         if (!c.isEmpty())
             shown.append(c);
     if (m_contactsShown && !shown.isEmpty()) {
-        y += 2 * mm;
-        if (draw) {
-            painter.setPen(QPen(Qt::black, 0.2 * mm));
-            painter.drawLine(QPointF(x, y), QPointF(x + w, y));
-        }
-        y += 2 * mm;
-        write(shown.size() > 1 ? tr("Contacts") : tr("Contact"), 2.7, false, Qt::darkGray);
-        for (int i = 0; i < shown.size(); ++i) {
-            const Contact &c = shown[i];
-            if (i > 0)
-                y += 1.5 * mm;
-            // Its logo first, as on a letterhead: up to 12 mm high, on the left.
+        // The logos in a column on the left, as wide as the widest of them, the
+        // text of all the contacts lined up after it.
+        const QSizeF most(std::min(0.4 * w, 22 * mm), 14 * mm);
+        double logos = 0;
+        for (const Contact &c : shown)
+            if (SheetImage::isValid(c.logo))
+                logos = std::max(logos, SheetImage::fitted(c.logo, QRectF(QPointF(), most), Qt::AlignLeft | Qt::AlignTop).width());
+        for (const Contact &c : shown) {
+            y += 2 * mm;
+            rule();
+            y += 2.5 * mm;
+            double under = y;
             if (SheetImage::isValid(c.logo)) {
-                const QRectF box(x, y, std::min(w, 45 * mm), 12 * mm);
-                const QRectF r = SheetImage::fitted(c.logo, box, Qt::AlignLeft | Qt::AlignTop);
+                const QRectF box(QPointF(x, y), most);
+                under = SheetImage::fitted(c.logo, box, Qt::AlignLeft | Qt::AlignTop).bottom();
                 if (draw)
                     SheetImage::paint(painter, c.logo, box, Qt::AlignLeft | Qt::AlignTop);
-                y += r.height() + 1.5 * mm;
             }
+            left = logos > 0 ? x + logos + 3 * mm : x;
             const QString name = QStringList{c.firstName, c.lastName.toUpper()}.join(QLatin1Char(' ')).trimmed();
             if (!name.isEmpty())
                 write(name, 3.6, true);
@@ -289,9 +305,10 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
                 write(c.phone, 3.2, false);
             if (!c.email.isEmpty())
                 write(c.email, 3.2, false);
+            left = x;
+            y = std::max(y, under);
         }
     }
-    y += 4 * mm;
 
     // One entry per fixture type and mode, its name on as many lines as it takes.
     // Fixtures of one type in different colors get a line each, drawn in their color.
@@ -308,6 +325,11 @@ double Plan::titleBlock(QPainter &painter, const QPointF &at, double width, doub
             it = legend.insert(key, {t, t ? t->label() : typeLabel(f.type), f.mode, footprint(f), 0, QColor(color)});
         ++it->count;
     }
+    // Under a rule of its own.
+    y += 2 * mm;
+    if (!legend.isEmpty())
+        rule();
+    y += 3 * mm;
     // As many columns as its width takes (a wider block: more side by side),
     // filled a row at a time, each row as tall as its tallest entry.
     const double gap = 4 * mm;

@@ -732,6 +732,14 @@ void Plan::setContactsShown(bool shown) {
     commit();
 }
 
+void Plan::setDateShown(bool shown) {
+    if (shown == m_dateShown)
+        return;
+    checkpoint();
+    m_dateShown = shown;
+    commit();
+}
+
 int Plan::addContact() {
     checkpoint();
     m_contacts.append(Contact());
@@ -6004,6 +6012,7 @@ QJsonObject Plan::toJson() const {
              }
              return QJsonValue(QJsonObject{{QStringLiteral("shown"), m_contactsShown}, {QStringLiteral("list"), list}});
          }()},
+        {QStringLiteral("dateShown"), m_dateShown},
         {QStringLiteral("paper"), m_paper},
         // The 3D views' by their place: "3d:0", "3d:1"…
         {QStringLiteral("portraitPages"), [this] {
@@ -6279,6 +6288,7 @@ bool Plan::fromJson(const QJsonObject &json, QString *error) {
         emit propModelsChanged();
     m_title = json.value(QStringLiteral("title")).toString();
     m_venue = json.value(QStringLiteral("venue")).toString();
+    m_dateShown = json.value(QStringLiteral("dateShown")).toBool(true); // plans from before show it
     m_contacts.clear();
     m_contactsShown = false;
     {
@@ -6587,6 +6597,7 @@ void Plan::clear() {
     m_venue.clear();
     m_contacts.clear();
     m_contactsShown = false;
+    m_dateShown = true;
     m_paper = QStringLiteral("A3");
     m_loadsInFrench = false;
     // The 3D pages are pictures taken from the 3D view: none until one is.

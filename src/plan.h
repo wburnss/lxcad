@@ -377,6 +377,8 @@ class Plan : public QObject {
     // { firstName, lastName, role, company, phone, email }.
     Q_PROPERTY(QVariantList contacts READ contacts NOTIFY changed)
     Q_PROPERTY(bool contactsShown READ contactsShown WRITE setContactsShown NOTIFY changed)
+    // Today's date in the title block.
+    Q_PROPERTY(bool dateShown READ dateShown WRITE setDateShown NOTIFY changed)
     Q_PROPERTY(QString paper READ paper WRITE setPaper NOTIFY changed)
     // The load calculation's pages again in French, each after its own.
     Q_PROPERTY(bool loadsInFrench READ loadsInFrench WRITE setLoadsInFrench NOTIFY changed)
@@ -422,7 +424,7 @@ public:
     void setVenue(const QString &venue);
     struct Contact {
         QString firstName, lastName, role, company, phone, email;
-        QString logo; // a picture (SheetImage's data URL), over the name in the title block
+        QString logo; // a picture (SheetImage's data URL), beside the name in the title block
         bool isEmpty() const {
             return firstName.isEmpty() && lastName.isEmpty() && role.isEmpty() && company.isEmpty() && phone.isEmpty() && email.isEmpty()
                    && logo.isEmpty();
@@ -431,6 +433,8 @@ public:
     QVariantList contacts() const;
     bool contactsShown() const { return m_contactsShown; }
     void setContactsShown(bool shown);
+    bool dateShown() const { return m_dateShown; }
+    void setDateShown(bool shown);
     // Another, empty, at the end (and shown); one taken out; one's
     // "firstName", "lastName", "role", "company", "phone", "email" or "logo"
     // (a picture's data URL, SheetImage::fromFile; empty takes it off).
@@ -1497,6 +1501,7 @@ private:
     QString m_venue;
     QList<Contact> m_contacts;
     bool m_contactsShown = false;
+    bool m_dateShown = true;
     QString m_paper = QStringLiteral("A3");
     bool m_loadsInFrench = false;
     int m_sketchDetail = 0;
