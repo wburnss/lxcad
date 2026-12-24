@@ -411,6 +411,37 @@ Plan::FixturePose Plan::poseOf(const Fixture &f, const GdtfType *type) {
     return pose;
 }
 
+QQuaternion Plan::aimOf(const Fixture &f, const GdtfType *type) {
+    if (!type || type->tiltJoint <= 0)
+        return f.orientation();
+    return f.orientationUntilted() * QQuaternion::fromAxisAndAngle(1, 0, 0, float(f.tilt));
+}
+
+// A body on its yoke: back to Rz(rotation) Ry(roll) [stand] Rx(tilt).
+void Plan::setAim(Fixture &f, const GdtfType *type, const QQuaternion &aim) {
+    if (!type || type->tiltJoint <= 0) {
+        f.setOrientation(aim);
+        return;
+    }
+    const QMatrix3x3 m = aim.normalized().toRotationMatrix();
+    const double b = std::asin(std::clamp(-double(m(2, 0)), -1.0, 1.0));
+    double a, c;
+    if (std::abs(std::cos(b)) < 1e-5) {
+        c = 0;
+        a = std::atan2(-double(m(0, 1)), double(m(1, 1)));
+    } else {
+        a = std::atan2(double(m(1, 0)), double(m(0, 0)));
+        c = std::atan2(double(m(2, 1)), double(m(2, 2)));
+    }
+    // Standing is half a turn about Y, which the other two angles then make up for.
+    const double half = f.standing ? 180 : 0;
+    f.rotation = tidyAngle(std::fmod(qRadiansToDegrees(a) + half + 360, 360));
+    if (f.rotation >= 360)
+        f.rotation = 0;
+    f.tilt = tidyAngle(std::remainder(qRadiansToDegrees(c) + half, 360));
+    f.roll = tidyAngle(f.standing ? -qRadiansToDegrees(b) : qRadiansToDegrees(b));
+}
+
 // Back to rotation · tilt · roll: Rz(a) Rx(b) Ry(c).
 void Fixture::setOrientation(const QQuaternion &orientation) {
     const QQuaternion q = (standing ? orientation * kStand.inverted() : orientation).normalized();

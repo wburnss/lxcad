@@ -36,8 +36,11 @@ QRectF GdtfType::bounds() const {
 namespace {
 
 // GDTF writes a 4x4 matrix as "{a,b,c,tx}{d,e,f,ty}{g,h,i,tz}{0,0,0,1}",
-// rows first, translations in meters in the last column.
-QMatrix4x4 parseMatrix(const QString &text) {
+// translations in meters in the last column. Each row's first three numbers are
+// one of the geometry's axes (u, v, w), as in an MVR: that is how grandMA3 and
+// the manufacturers' files have it. The files LXCAD made up to 6.0.2 had them
+// down the columns instead (\a columns).
+QMatrix4x4 parseMatrix(const QString &text, bool columns) {
     static const QRegularExpression number(QStringLiteral("[-+0-9.eE]+"));
     QList<float> values;
     auto it = number.globalMatch(text);
@@ -47,6 +50,11 @@ QMatrix4x4 parseMatrix(const QString &text) {
         return {};
     if (values.size() < 16)
         values << 0 << 0 << 0 << 1;
+    if (!columns) {
+        std::swap(values[1], values[4]);
+        std::swap(values[2], values[8]);
+        std::swap(values[6], values[9]);
+    }
     return QMatrix4x4(values.constData());
 }
 
@@ -62,7 +70,7 @@ constexpr int kMaxParts = 400;
 class TopView {
 public:
     TopView(const QDomElement &geometries, const QHash<QString, Model> &models, GdtfType &type)
-        : m_geometries(geometries), m_models(models), m_type(type) {
+        : m_geometries(geometries), m_models(models), m_type(type), m_columns(type.axesInColumns) {
         for (QDomElement g = geometries.firstChildElement(); !g.isNull(); g = g.nextSiblingElement())
             m_topLevel.insert(g.attribute(QStringLiteral("Name")), g);
     }
@@ -154,7 +162,7 @@ private:
                Context context) {
         if (depth > 32)
             return;
-        const QMatrix4x4 local = parseMatrix(g.attribute(QStringLiteral("Position")));
+        const QMatrix4x4 local = parseMatrix(g.attribute(QStringLiteral("Position")), m_columns);
         const QMatrix4x4 world = parent * local;
         bool changed = false;
         const QMatrix4x4 plan = parentPlan * (depth > 0 && g.tagName() != QLatin1String("Beam") ? level(local, &changed) : local);
@@ -252,6 +260,7 @@ private:
     QDomElement m_body;
     const QHash<QString, Model> &m_models;
     GdtfType &m_type;
+    bool m_columns;
     QHash<QString, QDomElement> m_topLevel;
 };
 
@@ -412,6 +421,23 @@ QColor cieColor(const QString &xyY) {
     return QColor::fromRgbF(float(gamma(r / top)), float(gamma(g / top)), float(gamma(b / top)));
 }
 
+// Its beam leaves along the body's -Y, out of the lens: in the files made up
+// to 6.0.2 its axes, read as rows, would send it out of the back.
+bool axesInColumns(const QString &description, const QDomElement &geometries) {
+    if (!description.contains(QLatin1String("made by LXCAD"), Qt::CaseInsensitive)
+        && !description.contains(QLatin1String("made by Rig Plan"), Qt::CaseInsensitive))
+        return false;
+    const QDomNodeList beams = geometries.elementsByTagName(QStringLiteral("Beam"));
+    return !beams.isEmpty() && parseMatrix(beams.at(0).toElement().attribute(QStringLiteral("Position")), true)(1, 2) > 0.5f;
+}
+
+QByteArray axesInRows(const QByteArray &xml) {
+    static const QRegularExpression position(QStringLiteral(
+        "( Position=\"\\{)([^,{}\"]+),([^,{}\"]+),([^,{}\"]+)(,[^{}\"]*\\}\\{)([^,{}\"]+),([^,{}\"]+),([^,{}\"]+)(,[^{}\"]*\\}\\{)"
+        "([^,{}\"]+),([^,{}\"]+),([^,{}\"]+)(,)"));
+    return QString::fromUtf8(xml).replace(position, QStringLiteral("\\1\\2,\\6,\\10\\5\\3,\\7,\\11\\9\\4,\\8,\\12\\13")).toUtf8();
+}
+
 GdtfType parseDescription(const QByteArray &xml, QString *error) {
     GdtfType type;
     QDomDocument doc;
@@ -464,6 +490,7 @@ GdtfType parseDescription(const QByteArray &xml, QString *error) {
             rootGeometry = m.attribute(QStringLiteral("Geometry"));
     }
 
+    type.axesInColumns = axesInColumns(type.description, geometries);
     TopView(geometries, models, type).draw(rootGeometry);
 
     // The zoom's reach: every Zoom function of every mode, narrowest to

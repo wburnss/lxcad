@@ -304,6 +304,8 @@ BEAM_OUT = [[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]]
 
 
 def text(m):
+    """A Position: GDTF has the axes in rows, the translation in the last column."""
+    m = [[m[j][i] if i < 3 and j < 3 else m[i][j] for j in range(4)] for i in range(4)]
     return "".join("{" + ",".join(f"{v:.6g}" for v in row) + "}" for row in m)
 
 

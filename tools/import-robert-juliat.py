@@ -457,9 +457,16 @@ def refit(path):
         if entry is None or "from Robert Juliat's CAD model" not in xml:
             return None
 
+        columns = re.search(r'<Beam [^>]*?Position="\{[^}]*\}\{[^,}]*,[^,}]*,1,', xml) is not None
+
         def at(geometry):
             found = re.search(r'<(?:Geometry|Beam) Name="' + geometry + r'"[^>]*?Position="([^"]+)"', xml)
-            return [[float(v) for v in row.split(",")] for row in re.findall(r"\{([^}]*)\}", found.group(1))] if found else None
+            if not found:
+                return None
+            m = [[float(v) for v in row.split(",")] for row in re.findall(r"\{([^}]*)\}", found.group(1))]
+            if columns:
+                return m  # made up to LXCAD 6.0.2: the axes down the columns
+            return [[m[j][i] if i < 3 and j < 3 else m[i][j] for j in range(4)] for i in range(4)]
 
         def world(model, m):
             mesh = conv.Mesh()

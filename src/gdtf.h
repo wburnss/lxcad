@@ -15,6 +15,8 @@
 
 #include <algorithm>
 
+class QDomElement;
+
 // What the plan needs from one .gdtf file: who makes it, its DMX modes and
 // their footprints, its physical data, and a top view drawn from the
 // bounding boxes of its parts, so even files with only .3ds models have a
@@ -151,6 +153,9 @@ struct GdtfType {
     // tilts about its origin (a pivot geometry on the knobs' axis, or the body
     // itself) while the yoke still hangs; 0 for any other, tilted whole.
     int tiltJoint = 0;
+    // One LXCAD made up to 6.0.2, its geometries' axes down the columns of
+    // their Position: read as such, and set right in the scenes it goes in.
+    bool axesInColumns = false;
     // That body tilted `degrees` (about its X, as a fixture's tilt), in the
     // fixture, meters: the identity for a fixture without one.
     QMatrix4x4 tiltTurn(double degrees) const;
@@ -187,6 +192,11 @@ GdtfType loadLight(const QString &path, QString *error = nullptr);
 GdtfType light(const GdtfType &type);
 // The same from its description.xml alone, for tests and for files inside an MVR.
 GdtfType parseDescription(const QByteArray &xml, QString *error = nullptr);
+// Whether a file's Positions have their axes down the columns: the ones LXCAD
+// made up to 6.0.2 (GDTF has them in rows).
+bool axesInColumns(const QString &description, const QDomElement &geometries);
+// Such a description.xml with every Position's axes in rows.
+QByteArray axesInRows(const QByteArray &xml);
 // "128/1" in a channel `bytes` wide.
 qint64 dmxValue(const QString &text, int bytes);
 // CIE "x,y,Y" as an sRGB color at full brightness.

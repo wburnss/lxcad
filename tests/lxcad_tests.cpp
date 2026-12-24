@@ -1,5 +1,6 @@
 #include <QBuffer>
 #include <QClipboard>
+#include <QDomDocument>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -4710,6 +4711,97 @@ private slots:
         const QQuaternion was = pose.frame;
         plan.setSelected("rotation", plan.fixtures().first().rotation + 90);
         QVERIFY(!qFuzzyCompare(Plan::poseOf(plan.fixtures().first(), t).frame, was));
+    }
+
+    // What a desk makes of a scene: each fixture's own turn, then its beam's in
+    // the file it comes with, the axes of both in rows.
+    void aDeskAimsAsThePlan() {
+        QTemporaryDir dir;
+        Library library(dir.path() + "/library");
+        library.addMissing(":/conventional");
+        const QVector3D down(0, 0, -1);
+        const QStringList files = {"Oxo@ColorZoom_180_W@LXCAD_1.gdtf", "Cameo@Flat_Pro_Flood_IP65_Tri@LXCAD_1.gdtf",
+                                   "Generic@Profile_714@Rig_Plan_1.gdtf"};
+        // The files it comes with have their axes in rows; as made up to 6.0.2, in columns.
+        const QString old = library.folder() + "/Old@ColorZoom@LXCAD_1.gdtf";
+        {
+            const QString now = library.folder() + "/" + files[0];
+            QList<QPair<QString, QByteArray>> entries;
+            for (const QString &name : Zip::list(now))
+                entries.append({name, name == "description.xml" ? Gdtf::axesInRows(Zip::read(now, name)) : Zip::read(now, name)});
+            QVERIFY(Zip::write(old, entries));
+        }
+        Plan plan(&library);
+        for (const QString &file : files + QStringList{"Old@ColorZoom@LXCAD_1.gdtf"}) {
+            library.loadNow(library.folder() + "/" + file);
+            const GdtfType *t = library.type(file);
+            QVERIFY2(t, qPrintable(file));
+            QCOMPARE(t->axesInColumns, file.startsWith("Old"));
+            // Hung untouched, it faces the audience, down.
+            const QVector3D beam = t->beams.first().world.mapVector(down);
+            QVERIFY(beam.y() < -0.5f && beam.z() < -0.5f);
+            for (const bool standing : {false, true})
+                for (const double tilt : {0.0, 25.0, 119.0}) {
+                    const QString id = plan.addFixture(file, t->modes.first().name, 0, 0);
+                    plan.select(id);
+                    plan.setSelected("standing", standing);
+                    plan.setSelected("rotation", 90);
+                    plan.setSelected("tilt", tilt);
+                    if (tilt == 25)
+                        plan.setSelected("roll", 10);
+                }
+        }
+        const auto aim = [&](const Fixture &f) {
+            const GdtfType *t = library.type(f.type);
+            const Plan::FixturePose pose = Plan::poseOf(f, t);
+            const GdtfBeam &b = t->beams.first();
+            return pose.frame.rotatedVector((pose.of(b.joint) * b.world).mapVector(down));
+        };
+        const QString mvr = dir.path() + "/aims.mvr";
+        QVERIFY(plan.exportMvr(mvr));
+        // The scene's fixtures' axes, by uuid.
+        QDomDocument scene;
+        QVERIFY(scene.setContent(Zip::read(mvr, "GeneralSceneDescription.xml")));
+        QHash<QString, QMatrix4x4> turns;
+        const auto rows = [](const QString &text) {
+            QList<float> v;
+            static const QRegularExpression number("[-+0-9.eE]+");
+            for (auto it = number.globalMatch(text); it.hasNext();)
+                v.append(it.next().captured().toFloat());
+            return v;
+        };
+        const QDomNodeList hung = scene.elementsByTagName("Fixture");
+        for (int i = 0; i < hung.size(); ++i) {
+            const QDomElement e = hung.at(i).toElement();
+            const QList<float> v = rows(e.firstChildElement("Matrix").text());
+            turns.insert(e.attribute("uuid"), QMatrix4x4(v[0], v[3], v[6], 0, v[1], v[4], v[7], 0, v[2], v[5], v[8], 0, 0, 0, 0, 1));
+        }
+        QCOMPARE(turns.size(), 24);
+        for (const Fixture &f : plan.fixtures()) {
+            // The beam in the .gdtf the scene embeds, down its geometries.
+            const QString inside = dir.path() + "/inside.gdtf";
+            QFile out(inside);
+            QVERIFY(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            out.write(Zip::read(mvr, f.type));
+            out.close();
+            QDomDocument d;
+            QVERIFY(d.setContent(Zip::read(inside, "description.xml")));
+            QMatrix4x4 world;
+            for (QDomElement g = d.elementsByTagName("Beam").at(0).toElement(); g.hasAttribute("Position"); g = g.parentNode().toElement()) {
+                const QList<float> v = rows(g.attribute("Position"));
+                world = QMatrix4x4(v[0], v[4], v[8], 0, v[1], v[5], v[9], 0, v[2], v[6], v[10], 0, 0, 0, 0, 1) * world;
+            }
+            const QVector3D desk = turns.value(f.uuid).mapVector(world.mapVector(down));
+            QVERIFY2((desk - aim(f)).length() < 1e-3f, qPrintable(QString("%1 %2 %3").arg(f.type).arg(f.standing).arg(f.tilt)));
+        }
+        // And read back, they aim the same.
+        Plan back(&library);
+        QVERIFY(back.importMvr(mvr));
+        for (const Fixture &f : back.fixtures()) {
+            const auto was = std::find_if(plan.fixtures().cbegin(), plan.fixtures().cend(), [&](const Fixture &o) { return o.uuid == f.uuid; });
+            QVERIFY(was != plan.fixtures().cend());
+            QVERIFY2((aim(f) - aim(*was)).length() < 1e-3f, qPrintable(QString("%1 %2 %3").arg(f.type).arg(f.standing).arg(f.tilt)));
+        }
     }
 
     void theStageMiddleCanBeTheZero() {

@@ -163,13 +163,15 @@ QByteArray meshGlb(const MeshOut &mesh, const QColor &color) {
 // A .gdtf as it goes in a scene: its .3ds models given as .glb too. Desks draw
 // glTF; some (grandMA3 2.5) put a plain box in place of a .3ds. Each is fitted
 // to its part as LXCAD draws it, and the .3ds it replaces left out so a
-// reader cannot pick it. The file as it was when it has none, or on any failure.
+// reader cannot pick it. One LXCAD made up to 6.0.2 has its rotations set
+// right (Gdtf::axesInRows). The file as it was when there is nothing to do, or
+// on any failure.
 QByteArray gdtfForDesks(const GdtfType &type, const QByteArray &data) {
     QHash<QString, QVector3D> sizes; // a model file's name (no extension, lower case) -> its part's size
     for (const GdtfPart &part : type.parts)
         if (!part.entry3ds.isEmpty() && part.gltfEntry.isEmpty())
             sizes.insert(QFileInfo(part.entry3ds).completeBaseName().toLower(), part.size);
-    if (sizes.isEmpty())
+    if (sizes.isEmpty() && !type.axesInColumns)
         return data;
     QTemporaryDir dir;
     if (!dir.isValid())
@@ -199,6 +201,11 @@ QByteArray gdtfForDesks(const GdtfType &type, const QByteArray &data) {
         }
         if (bytes.isNull())
             return data;
+        if (type.axesInColumns && name == QLatin1String("description.xml")) {
+            entries.append({name, Gdtf::axesInRows(bytes)});
+            changed = true;
+            continue;
+        }
         entries.append({name, bytes});
     }
     if (!changed || !Zip::write(out, entries))
@@ -521,7 +528,8 @@ struct Reader {
         f.z = at.o.z();
         // Its whole orientation; one whose beam leaves upward stands on the floor.
         f.standing = at.w.normalized().z() < -0.5f;
-        f.setOrientation(QQuaternion::fromAxes(at.u.normalized(), at.v.normalized(), at.w.normalized()));
+        Plan::setAim(f, library ? library->type(f.type) : nullptr,
+                     QQuaternion::fromAxes(at.u.normalized(), at.v.normalized(), at.w.normalized()));
         if (f.name.isEmpty() && library)
             if (const GdtfType *t = library->type(f.type))
                 f.name = t->shortName.isEmpty() ? t->name : t->shortName;
@@ -927,7 +935,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             if (f.layer != layer.uuid)
                 continue;
             QString &xml = f.group.isEmpty() ? loose : grouped[f.group];
-            const QQuaternion q = f.orientation();
+            const QQuaternion q = Plan::aimOf(f, library ? library->type(f.type) : nullptr);
             xml += QStringLiteral("          <Fixture uuid=\"%1\" name=\"%2\">\n").arg(f.uuid, escape(f.name));
             xml += QStringLiteral("            <Matrix>%1</Matrix>\n")
                        .arg(formatPlacement(q.rotatedVector({1, 0, 0}), q.rotatedVector({0, 1, 0}), q.rotatedVector({0, 0, 1}),

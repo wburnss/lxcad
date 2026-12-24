@@ -920,6 +920,10 @@ public:
         QMatrix4x4 of(int joint) const { return joint == bodyJoint ? body : QMatrix4x4(); }
     };
     static FixturePose poseOf(const Fixture &f, const GdtfType *type);
+    // Which way its body points, as one turn of the whole fixture: for a
+    // scene, which has no tilt of a body on its yoke. And back from it.
+    static QQuaternion aimOf(const Fixture &f, const GdtfType *type);
+    static void setAim(Fixture &f, const GdtfType *type, const QQuaternion &aim);
     // One tube of a truss as a view shows it: its line, how thick, how near the eye.
     struct TubeLine {
         QLineF line;
