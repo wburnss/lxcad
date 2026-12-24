@@ -1207,5 +1207,7 @@
   "This is not a picture LXCAD can read": "Ce n’est pas une image que LXCAD sait lire",
   "This picture is too big": "Cette image est trop lourde",
   "Black and white": "Noir et blanc",
-  "Hand-drawn": "Fait main"
+  "Hand-drawn": "Fait main",
+  "Hand-drawn %1": "Fait main %1",
+  "Straight lines": "Traits droits"
 }

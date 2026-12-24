@@ -85,32 +85,39 @@ void MAIN()
     if (hand > 0.0) {
         vec2 at = uv * INPUT_SIZE / handWave;
         // The pen pressed harder or lighter: the line wider or finer.
-        float width = mix(0.5, 1.7, sketchNoise(at * 1.3 + vec2(13.0, 77.0)));
+        // (More by hand: wider waves, finer and heavier, a second stroke.)
+        float width = mix(0.5, 1.0 + 0.6 * handAmount, sketchNoise(at * 1.3 + vec2(13.0, 77.0)));
         edge = sketchEdge(uv + sketchStray(uv, 0.0), px * width);
-        float lifted = smoothstep(0.12, 0.22, sketchNoise(at * 4.0 + vec2(5.0, 9.0)));
-        float pressure = mix(0.65, 1.0, sketchNoise(at * 0.8 + vec2(31.0, 2.0)));
+        float lifted = mix(0.45, 1.0, smoothstep(0.08, 0.2, sketchNoise(at * 9.0 + vec2(5.0, 9.0))));
+        float pressure = mix(0.75, 1.0, sketchNoise(at * 0.8 + vec2(31.0, 2.0)));
         edge *= lifted * pressure;
+        // Gone over again, here and there, a little beside the first.
+        float twice = smoothstep(1.2, 2.0, handAmount);
+        if (twice > 0.0) {
+            float again = smoothstep(0.4, 0.7, sketchNoise(at * 2.0 + vec2(71.0, 23.0)));
+            float second = sketchEdge(uv + sketchStray(uv, 1.0) * 0.8, px * 0.7);
+            edge = max(edge, second * again * twice * 0.7);
+        }
         // Where the straight line would be, the rendered edge's pixels are
         // blended with what is behind (a light fringe the line no longer
         // covers): this face's own colour instead, from a neighbour as near.
-        if (sketchEdge(uv, px) > 0.05) {
-            float d = sketchDistance(uv);
-            vec4 best = color;
-            float bestShade = s;
-            for (int k = 0; k < 8; ++k) {
-                vec2 o = vec2(k < 4 ? (k == 0 ? -1.0 : k == 1 ? 1.0 : 0.0) : (k < 6 ? -1.0 : 1.0),
-                              k < 4 ? (k == 2 ? -1.0 : k == 3 ? 1.0 : 0.0) : (k == 4 || k == 6 ? -1.0 : 1.0)) * 2.0 / INPUT_SIZE;
-                if (abs(sketchDistance(uv + o) - d) < 0.01 * d) {
-                    vec4 c = texture(INPUT, uv + o);
-                    float cs = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-                    if (cs < bestShade) {
-                        best = c;
-                        bestShade = cs;
+        // (The line covered a pixel or two there: blends with what is
+        // behind, a thin light rim. Now uncovered, they take the darkest
+        // colour around them, so the line leaves no pale trace behind.)
+        if (sketchEdge(uv, px * 1.5) > 0.05) {
+            vec2 from = uv;
+            float darkest = s;
+            for (int y = -1; y <= 1; ++y)
+                for (int x = -1; x <= 1; ++x) {
+                    vec2 at2 = uv + vec2(float(x), float(y)) * max(1.5, lineWidth * 0.8) / INPUT_SIZE;
+                    float sk = sketchShade(at2);
+                    if (sk < darkest) {
+                        darkest = sk;
+                        from = at2;
                     }
                 }
-            }
-            color = best;
-            s = bestShade;
+            color = texture(INPUT, from);
+            s = darkest;
         }
     }
 

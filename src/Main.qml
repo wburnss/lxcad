@@ -55,18 +55,25 @@ ApplicationWindow {
         RowLayout {
             Layout.alignment: Qt.AlignRight
             spacing: 4
-            // By hand: lines a little curved, as drawn with a pen.
-            CheckBox {
-                objectName: "sketchHand"
+            // By hand: from straight lines (0) to a rough pen sketch (2).
+            Label {
                 text: qsTr("Hand-drawn")
-                checked: win.sketchHand
-                focusPolicy: Qt.NoFocus
                 font.pixelSize: 12
-                topPadding: 0
-                bottomPadding: 0
-                implicitHeight: 28
-                Material.foreground: sketchDetail.textColor
-                onToggled: win.sketchHand = checked
+                color: sketchDetail.textColor
+            }
+            Slider {
+                objectName: "sketchHand"
+                Layout.preferredWidth: sketchDetail.sliderWidth * 0.6
+                from: 0
+                to: 2
+                stepSize: 0.1
+                snapMode: Slider.SnapAlways
+                value: win.sketchHand
+                focusPolicy: Qt.NoFocus
+                onMoved: win.sketchHand = Math.round(value * 10) / 10
+                ToolTip.visible: hovered || pressed
+                ToolTip.text: win.sketchHand > 0 ? qsTr("Hand-drawn %1").arg(win.sketchHand.toLocaleString(Qt.locale(), "f", 1)) : qsTr("Straight lines")
+                ToolTip.delay: 300
             }
             // Black and white: the faces in greys, for a page printed without colour.
             CheckBox {
@@ -159,8 +166,8 @@ ApplicationWindow {
     property real sketchStrength: 2
     // The sketch in greys only (SketchDetail), for the screen and its pictures in the PDF.
     property bool sketchMono: false
-    // The sketch drawn by hand (SketchDetail).
-    property bool sketchHand: false
+    // How much the sketch looks drawn by hand, 0 to 2 (SketchDetail).
+    property real sketchHand: 0
     // Text over the 3D view: ink on the sketch's paper, else the theme's.
     readonly property color overInk: sketch3d ? "#23262d" : theme.foreground
     readonly property color overMuted: sketch3d ? "#6b6a66" : muted

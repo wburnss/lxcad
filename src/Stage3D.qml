@@ -25,8 +25,9 @@ Item {
     property real sketchStrength: 2
     // The sketch in greys only: faces by their lightness, lines in ink.
     property bool sketchMono: false
-    // The sketch drawn by hand: its lines a little curved, off and doubled.
-    property bool sketchHand: false
+    // How much the sketch looks drawn by hand, 0 (straight lines) to 2: its
+    // lines curved, unfinished, pressed unevenly.
+    property real sketchHand: 0
     // Text over the view: the theme's, or ink on the sketch's paper.
     readonly property color ink: sketch ? "#23262d" : theme.foreground
     // What only the screen shows (the selection, conflicts, the front's mark),
@@ -212,7 +213,8 @@ Item {
             readonly property real inkAmount: 1
             readonly property real mono: stage.sketchMono ? 1 : 0
             // By hand: how far its lines stray (px) and over how long they curve.
-            readonly property real hand: stage.sketchHand ? 3 * Math.max(1, Screen.devicePixelRatio) : 0
+            readonly property real hand: 3 * stage.sketchHand * (0.6 + 0.4 * stage.sketchHand) * Math.max(1, Screen.devicePixelRatio)
+            readonly property real handAmount: stage.sketchHand
             readonly property real handWave: 220 * Math.max(1, Screen.devicePixelRatio)
             // The detail: how small a change of shade or slope is inked, from
             // outlines only (3) to the finest creases (0.3), evenly along the slider.
@@ -1042,6 +1044,7 @@ Item {
                 readonly property real mono: sketchEffect.mono
                 readonly property real hand: sketchEffect.hand * stage.shotSize.height / Math.max(1, view.height)
                 readonly property real handWave: sketchEffect.handWave * stage.shotSize.height / Math.max(1, view.height)
+                readonly property real handAmount: sketchEffect.handAmount
                 readonly property real lineWidth: sketchEffect.lineWidth * stage.shotSize.height / Math.max(1, view.height)
                 passes: Pass {
                     shaders: Shader {

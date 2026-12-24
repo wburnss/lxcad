@@ -6478,9 +6478,9 @@ private slots:
         // In black and white: LXCAD_SHOT_MONO=1.
         if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_MONO"))
             window->setProperty("sketchMono", true);
-        // By hand: LXCAD_SHOT_HAND=1.
+        // By hand: LXCAD_SHOT_HAND=0 to 2.
         if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_HAND"))
-            window->setProperty("sketchHand", true);
+            window->setProperty("sketchHand", qEnvironmentVariable("LXCAD_SHOT_HAND").toDouble());
         QTest::qWait(800);
         window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-sketch.png");
         // Nearer: LXCAD_SHOT_AT=x,y,z (scene units, 10 mm) looked at from LXCAD_SHOT_FROM=pitch,yaw,distance.
