@@ -1035,7 +1035,6 @@
   "Frame's top": "Frame's top",
   "Hangs on %1: counted in its loads": "Hangs on %1: counted in its loads",
   "How many": "How many",
-  "Line arrays (%1)": "Line arrays (%1)",
   "Site, down": "Site, down",
   "The frame's weight is an estimate: give the maker's, from its rigging manual": "The frame's weight is an estimate: give the maker's, from its rigging manual",
   "Under no truss: hung from motors of its own, not counted in a structure's loads": "Under no truss: hung from motors of its own, not counted in a structure's loads",
@@ -1162,5 +1161,12 @@
   "Black and white": "Black and white",
   "Hand-drawn": "Hand-drawn",
   "Hand-drawn %1": "Hand-drawn %1",
-  "Straight lines": "Straight lines"
+  "Straight lines": "Straight lines",
+  "Line arrays and flown subs (%1)": "Line arrays and flown subs (%1)",
+  "Hung in one column under their frame, as a line array; not ticked, they stand on the floor": "Hung in one column under their frame, as a line array; not ticked, they stand on the floor",
+  "The third of every four from the top faces back": "The third of every four from the top faces back",
+  "%Ln subs left out: more than one frame takes": {
+    "one": "%Ln sub left out: more than one frame takes",
+    "other": "%Ln subs left out: more than one frame takes"
+  }
 }

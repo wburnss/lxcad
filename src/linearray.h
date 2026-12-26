@@ -24,6 +24,8 @@ struct ArrayModel {
     double frameHeight;          // mm
     int most;                    // cabinets a frame may take, at most
     bool frameEstimated;         // the frame's weight not published: an estimate
+    // A sub flown in a column: the SubModel (subwoofer.h) of the same id.
+    bool isSub() const;
     static const QList<ArrayModel> &all();
     static const ArrayModel *find(const QString &id);
 };
@@ -53,6 +55,9 @@ void setUp(Tape &t, const QString &model, int count);
 // its middle, its turn (across its longer side, its front, -Y turned, toward
 // -Y, -180 to 180) and its sides, mm.
 void footprint(const QList<QPointF> &points, QPointF *middle, double *rotation, double *length, double *thick);
+// Whether a column of flown subs' cabinet `index`, from the top, is turned back:
+// in a cardioid column, the third of every four.
+bool turned(const Tape &t, int index);
 // The angle nearest `degrees` its rigging allows.
 double allowed(const ArrayModel &m, double degrees);
 }

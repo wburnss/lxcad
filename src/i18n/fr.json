@@ -460,7 +460,7 @@
   "? no weight in its GDTF file or the truss catalogue · * a total without it": "? pas de poids dans son fichier GDTF ni dans le catalogue de structure · * total sans ce poids",
   "Each": "Unité",
   "Fixtures": "Projecteurs",
-  "Flown": "Accroché",
+  "Flown": "Accrochés",
   "Name this piece on its own": "Nommer cet élément à part",
   "Named on its own, apart from %1": "Nommé à part, hors de %1",
   "Pipe ø 48 · %1 m": "Tube ø 48 · %1 m",
@@ -1079,7 +1079,6 @@
   "Frame's top": "Haut du bumper",
   "Hangs on %1: counted in its loads": "Accroché à %1 : compté dans ses charges",
   "How many": "Combien",
-  "Line arrays (%1)": "Line arrays (%1)",
   "Site, down": "Site, vers le bas",
   "The frame's weight is an estimate: give the maker's, from its rigging manual": "Le poids du bumper est une estimation : indique celui du fabricant, d'après son manuel d'accroche",
   "Under no truss: hung from motors of its own, not counted in a structure's loads": "Sous aucune structure : accroché à ses propres moteurs, non compté dans les charges d'une structure",
@@ -1208,5 +1207,13 @@
   "Black and white": "Noir et blanc",
   "Hand-drawn": "Fait main",
   "Hand-drawn %1": "Fait main %1",
-  "Straight lines": "Traits droits"
+  "Straight lines": "Traits droits",
+  "Line arrays and flown subs (%1)": "Line arrays et subs accrochés (%1)",
+  "Hung in one column under their frame, as a line array; not ticked, they stand on the floor": "Pendus en une colonne sous leur bumper, comme un line array ; décoché, ils sont posés au sol",
+  "The third of every four from the top faces back": "Le troisième de chaque groupe de quatre, en partant du haut, est retourné",
+  "%Ln subs left out: more than one frame takes": {
+    "one": "%Ln sub laissé de côté : plus qu'un bumper n'en porte",
+    "many": "%Ln de subs laissés de côté : plus qu'un bumper n'en porte",
+    "other": "%Ln subs laissés de côté : plus qu'un bumper n'en porte"
+  }
 }

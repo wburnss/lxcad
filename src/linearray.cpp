@@ -2,6 +2,7 @@
 // frame, as a box on the plan of role "array" with a model.
 #include "linearray.h"
 #include "props.h"
+#include "subwoofer.h"
 
 #include "plan.h"
 
@@ -27,6 +28,11 @@ const QList<ArrayModel> &ArrayModel::all() {
             return out;
         };
         const QString la = QStringLiteral("L-Acoustics"), db = QStringLiteral("d&b audiotechnik");
+        // A sub flown in a column: its size and weight as it stands (subwoofer.h).
+        auto flown = [](const char *id, const QList<double> &angles, const char *frame, double kg, double tall, int most, bool estimated) {
+            const SubModel &s = *SubModel::find(QLatin1String(id));
+            return ArrayModel{s.id, s.maker, s.name, s.width, s.height, s.depth, s.weight, angles, QLatin1String(frame), kg, tall, most, estimated};
+        };
         return QList<ArrayModel>{
             {"la-k1", la, "K1", 1342, 440, 500, 106, k1, "K1-BUMP", 98, 351, 24, false},
             {"la-k2", la, "K2", 1338, 354, 400, 56, k, "K1-BUMP", 98, 351, 24, false},
@@ -43,6 +49,16 @@ const QList<ArrayModel> &ArrayModel::all() {
             {"db-v12", db, "V12", 700, 310, 460, 34, steps(14), "V flying frame", 25.4, 150, 24, false},
             {"db-y8", db, "Y8", 630, 257, 375, 20, steps(14), "Y flying frame", 13, 120, 24, true},
             {"db-y12", db, "Y12", 630, 257, 375, 20, steps(14), "Y flying frame", 13, 120, 24, true},
+            // Flown subs, as many as their makers' rigging manuals allow under one frame.
+            flown("la-k1-sb", {0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5}, "K1-BUMP", 98, 351, 24, false),
+            flown("la-ks28", {0}, "KS28-BUMP", 15.5, 150, 16, false),
+            flown("la-sb28", {0}, "BUMPSUB-2", 20, 150, 16, true),
+            flown("la-ks21", {0}, "A15-BUMP", 19, 100, 16, false),
+            flown("la-sb18", {0}, "M-BUMP", 22, 150, 16, true),
+            flown("db-sl-sub", {0, 2}, "GSL flying frame", 73, 200, 14, false), // with its load beam
+            flown("db-ksl-sub", {0, 2}, "KSL flying frame", 51.3, 200, 16, false),
+            flown("db-j-sub", {0, 2}, "J flying frame", 65, 200, 14, false),
+            flown("db-v-sub", {0, 2.5}, "V flying frame", 25.4, 150, 13, false),
         };
     }();
     return models;
@@ -55,7 +71,14 @@ const ArrayModel *ArrayModel::find(const QString &id) {
     return nullptr;
 }
 
+bool ArrayModel::isSub() const { return SubModel::find(id) != nullptr; }
+
 namespace LineArray {
+
+bool turned(const Tape &t, int index) {
+    const SubModel *m = SubModel::find(t.arrayModel);
+    return m && !m->cardioid && t.subCardioid && index % 4 == 2;
+}
 
 double allowed(const ArrayModel &m, double degrees) {
     double best = m.angles.value(0), d = 1e9;
@@ -183,6 +206,9 @@ ArrayShape shape(const Tape &t) {
         ArrayShape::Box b;
         for (int k = 0; k < 8; ++k)
             b[k] = place(l.boxes[i][k]);
+        // Turned back in its place: its front where its back would be.
+        if (i > 0 && turned(t, i - 1))
+            b = {b[5], b[4], b[7], b[6], b[1], b[0], b[3], b[2]};
         if (i == 0)
             out.frame = b;
         else
@@ -210,7 +236,8 @@ void setUp(Tape &t, const QString &model, int count) {
     QList<double> splays;
     for (int i = 0; i + 1 < t.arrayCount; ++i) {
         const double share = t.arrayCount > 2 ? double(i) / (t.arrayCount - 2) : 0;
-        splays << allowed(*m, m->angles.last() * 0.6 * share * share);
+        // Subs hang straight.
+        splays << (m->isSub() ? m->angles.first() : allowed(*m, m->angles.last() * 0.6 * share * share));
     }
     t.arraySplays = splays;
     fit(t, hang);
@@ -361,6 +388,9 @@ void Plan::setLineArray(const QString &uuid, const QString &key, const QVariant 
         } else {
             // The same angles, as near as its rigging allows; as many as it may take.
             const ArrayModel *m = ArrayModel::find(model);
+            // Tops changed for subs: straight.
+            if (m->isSub() && !ArrayModel::find(t.arrayModel)->isSub())
+                t.arraySplays.fill(m->angles.first());
             t.arrayModel = model;
             t.arrayCount = std::min(t.arrayCount, m->most);
             for (double &a : t.arraySplays)
@@ -385,6 +415,8 @@ void Plan::setLineArray(const QString &uuid, const QString &key, const QVariant 
         t.arraySite = std::clamp(value.toDouble(), -30.0, 30.0);
     } else if (key == QLatin1String("top")) {
         t.arrayTop = std::max(500.0, value.toDouble());
+    } else if (key == QLatin1String("cardioid")) {
+        t.subCardioid = value.toBool();
     } else if (key == QLatin1String("frameKg")) {
         t.arrayFrameKg = value.toDouble() >= 0 ? value.toDouble() : -1;
     } else {
@@ -394,6 +426,54 @@ void Plan::setLineArray(const QString &uuid, const QString &key, const QVariant 
     LineArray::fit(t, hang);
     *it = t;
     commit();
+}
+
+int Plan::flySubs(const QString &uuid, bool fly) {
+    auto it = std::find_if(m_tapes.begin(), m_tapes.end(), [&](const Tape &t) { return t.uuid == uuid; });
+    if (it == m_tapes.end())
+        return 0;
+    Tape t = *it;
+    int left = 0;
+    if (fly) {
+        const ArrayModel *m = t.isSubBlock() ? ArrayModel::find(t.subModel) : nullptr;
+        if (!m)
+            return 0;
+        // All its cabinets in one column, as many as its frame takes, hung over
+        // the block's middle, clear of the floor.
+        const int all = t.subCount * t.subStack, n = std::min(all, m->most);
+        left = all - n;
+        t.role = QStringLiteral("array");
+        t.subModel.clear();
+        t.heightHidden = true;
+        t.arraySite = 0;
+        t.arrayFrameKg = -1;
+        t.arrayTop = std::max(9000.0, n * m->height + m->frameHeight + 1000);
+        LineArray::setUp(t, m->id, n);
+    } else {
+        const SubModel *m = t.isLineArray() ? SubModel::find(t.arrayModel) : nullptr;
+        if (!m)
+            return 0;
+        // On the floor under where it hung, stacked as high as makes full stacks.
+        const QPointF at = LineArray::hangPoint(t);
+        int stack = 4;
+        while (t.arrayCount % stack)
+            --stack;
+        t.role = QStringLiteral("sub");
+        t.subModel = m->id;
+        t.subStack = stack;
+        t.subCount = t.arrayCount / stack;
+        t.arrayModel.clear();
+        t.arraySplays.clear();
+        t.arrayCount = 0;
+        t.heightHidden = false;
+        t.base = 0;
+        t.a = t.b = at;
+        Subwoofer::fit(t);
+    }
+    checkpoint();
+    *it = t;
+    commit();
+    return left;
 }
 
 void Plan::setArraySplay(const QString &uuid, int index, double degrees) {
@@ -462,6 +542,8 @@ QVariantMap Plan::lineArrayInfo(const QString &uuid, int) const {
                 {QStringLiteral("kg"), s.kg}, {QStringLiteral("cabinetKg"), m->weight}, {QStringLiteral("frame"), m->frame},
                 {QStringLiteral("frameKg"), t.arrayFrameKg >= 0 ? t.arrayFrameKg : m->frameWeight},
                 {QStringLiteral("frameEstimated"), t.arrayFrameKg < 0 && m->frameEstimated},
+                {QStringLiteral("sub"), m->isSub()}, {QStringLiteral("cardioid"), t.subCardioid},
+                {QStringLiteral("cardioidBuiltIn"), m->isSub() && SubModel::find(m->id)->cardioid},
                 {QStringLiteral("hung"), hung}, {QStringLiteral("hungOn"), !pipe.isEmpty()}};
     }
     return {};

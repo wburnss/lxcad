@@ -152,6 +152,7 @@ struct Tape {
     QList<double> arraySplays;
     double arraySite = 0;
     double arrayTop = 0;
+    // Subs may hang so too, their model a SubModel's, some turned back when `subCardioid`.
     double arrayFrameKg = -1; // its frame's weight, kg, when given; -1: the maker's
     bool isLineArray() const { return isBox() && role == QLatin1String("array") && !arrayModel.isEmpty(); }
     // A block of a maker's subwoofers (subwoofer.h): `subCount` of `subModel`
@@ -682,6 +683,9 @@ public:
     Q_INVOKABLE void setArraySplay(const QString &uuid, int index, double degrees);
     // { model, maker, name, count, most, splays, angles, site, top, bottom, length, kg, cabinetKg, frame,
     //   frameKg, frameEstimated, hung (the structure it hangs on, or "") }.
+    // Flies a block of subs, all its cabinets in one column under their frame, or
+    // puts a flown column back on the floor; how many its frame could not take.
+    Q_INVOKABLE int flySubs(const QString &uuid, bool fly);
     Q_INVOKABLE QVariantMap lineArrayInfo(const QString &uuid, int revision) const;
     // Their frames and cabinets for the 3D view: { uuid, x, y, z (middle, scene axes as
     // fixtureAt's), width, height, depth, orientation, selected, frame, color }.

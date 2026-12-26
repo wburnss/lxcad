@@ -182,8 +182,11 @@ void paintLineArray(QPainter &painter, const QTransform &t, const Tape &shape, c
     font.setBold(true);
     painter.setFont(font);
     painter.setPen(ink);
+    QString label = QStringLiteral("%1 × %2").arg(m->name).arg(shape.arrayCount);
+    if (const SubModel *flown = SubModel::find(m->id); flown && shape.subCardioid && !flown->cardioid)
+        label += QStringLiteral(" · ") + Plan::tr("cardioid");
     if (r.width() > 16 && r.height() > 6)
-        painter.drawText(r, Qt::AlignCenter, QStringLiteral("%1 × %2").arg(m->name).arg(shape.arrayCount));
+        painter.drawText(r, Qt::AlignCenter, label);
 }
 
 // A prop from above: each of its volumes, what is higher drawn over what is

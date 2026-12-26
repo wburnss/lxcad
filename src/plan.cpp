@@ -236,6 +236,8 @@ QJsonObject tapeToJson(const Tape &t) {
                               {QStringLiteral("top"), t.arrayTop}};
             if (t.arrayFrameKg >= 0)
                 array.insert(QStringLiteral("frameKg"), t.arrayFrameKg);
+            if (t.subCardioid && ArrayModel::find(t.arrayModel)->isSub())
+                array.insert(QStringLiteral("cardioid"), true);
             o.insert(QStringLiteral("array"), array);
         }
         if (t.isProp())
@@ -295,6 +297,7 @@ Tape tapeFromJson(const QJsonObject &o) {
             t.arraySite = std::clamp(array.value(QStringLiteral("site")).toDouble(), -30.0, 30.0);
             t.arrayTop = array.value(QStringLiteral("top")).toDouble(t.base + t.tall);
             t.arrayFrameKg = array.value(QStringLiteral("frameKg")).toDouble(-1);
+            t.subCardioid = array.value(QStringLiteral("cardioid")).toBool();
         }
     }
     if (t.isBox() && t.role == QLatin1String("prop") && PropModel::find(o.value(QStringLiteral("prop")).toString()))

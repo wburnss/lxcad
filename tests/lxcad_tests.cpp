@@ -6824,6 +6824,32 @@ private slots:
             QTest::qWait(300);
             window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/linearray-front.png");
         }
+        // Subs flown and put back by their box in the inspector, which shows each as it is.
+        const QString subs = plan->addSubs("la-ks28", 4, 2, 0, 0, 0);
+        QTRY_VERIFY(item(window->contentItem(), "subFlown") && item(window->contentItem(), "subFlown")->isVisible());
+        auto toggle = [&](const char *name) {
+            auto *box = item(window->contentItem(), name);
+            QMetaObject::invokeMethod(box, "toggle");
+            QMetaObject::invokeMethod(box, "toggled");
+        };
+        for (int round = 0; round < 2; ++round) {
+            QVERIFY(!item(window->contentItem(), "subFlown")->property("checked").toBool());
+            toggle("subFlown");
+            QCOMPARE(plan->lineArrayInfo(subs, 0).value("count").toInt(), 8);
+            QTRY_VERIFY(item(window->contentItem(), "arrayFlown")->isVisible());
+            QVERIFY(item(window->contentItem(), "arrayFlown")->property("checked").toBool());
+            if (round == 0 && !qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+                plan->setLineArray(subs, "cardioid", true);
+                for (const char *view : {"top", "side", "front"}) {
+                    window->setProperty("plotView", view);
+                    QTest::qWait(300);
+                    window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/flownsubs-" + view + ".png");
+                }
+            }
+            toggle("arrayFlown");
+            QTRY_VERIFY(item(window->contentItem(), "subFlown")->isVisible());
+        }
+        QCOMPARE(plan->subInfo(subs, 0).value("cabinets").toInt(), 8);
         for (const QString &w : std::as_const(warnings))
             QVERIFY2(!w.contains("Inspector.qml") && !w.contains("Main.qml"), qPrintable(w));
     }
@@ -7207,6 +7233,64 @@ private slots:
         QCOMPARE(counts, (QList<int>{1, 3}));
         for (const Tape &s : picked.tapes())
             QVERIFY(std::abs(std::remainder(s.rotation, 360.0)) < 0.01);
+    }
+
+    void subsFlyAsALineArray() {
+        QTemporaryDir dir;
+        Library library(dir.path());
+        Plan plan(&library);
+        const QString uuid = plan.addSubs("la-ks28", 4, 2, 1000, -2000, 0);
+        QVERIFY(plan.subInfo(uuid, 0).value("flyable").toBool());
+        plan.setSubs(uuid, "cardioid", true);
+        QCOMPARE(plan.flySubs(uuid, true), 0);
+        const Tape &t = plan.tapes().first();
+        QVERIFY(t.isLineArray() && !t.isSubBlock() && t.isDetailed());
+        QCOMPARE(t.arrayCount, 8);
+        QVERIFY(QLineF(LineArray::hangPoint(t), QPointF(1000, -2000)).length() < 1);
+        for (double a : t.arraySplays)
+            QCOMPARE(a, 0.0);
+        QVariantMap info = plan.lineArrayInfo(uuid, 0);
+        QVERIFY(info.value("sub").toBool());
+        QCOMPARE(info.value("most").toInt(), 16);
+        QCOMPARE(qRound(info.value("kg").toDouble() * 10), qRound((8 * 79 + 15.5) * 10));
+        QCOMPARE(qRound(info.value("length").toDouble()), 8 * 550 + 150);
+        // Cardioid: the third of every four has its front upstage, in the same place.
+        const ArrayShape s = LineArray::shape(t);
+        for (int i = 0; i < 8; ++i) {
+            QCOMPARE(s.cabinets[i][0].y() > s.cabinets[i][4].y(), i % 4 == 2);
+            QVERIFY(s.cabinets[i][0].z() > s.cabinets[i][3].z());
+        }
+        // Saved and read back as it was.
+        Plan copy(&library);
+        QVERIFY(copy.fromJson(plan.toJson()));
+        QCOMPARE(copy.tapes().first().arrayModel, QString("la-ks28"));
+        QVERIFY(copy.tapes().first().subCardioid);
+        // Its weight in the structure over it.
+        plan.addPipe(-4000, -2000, 6000, -2000, 9200, "Subs");
+        QVERIFY(!plan.addHoist(-3500, -2000).isEmpty());
+        QVERIFY(!plan.addHoist(5500, -2000).isEmpty());
+        QCOMPARE(qRound(plan.structureLoads().first().arrayKg * 10), 6475);
+        // Back on the floor, where it hung; no cabinet lost.
+        plan.flySubs(uuid, false);
+        QVERIFY(plan.tapes().first().isSubBlock());
+        QCOMPARE(plan.subInfo(uuid, 0).value("cabinets").toInt(), 8);
+        QCOMPARE(plan.tapes().first().base, 0.0);
+        QVERIFY(QLineF(plan.tapes().first().middle(), QPointF(1000, -2000)).length() < 1);
+        // More than its frame takes: says how many are left; clear of the floor.
+        plan.setSubs(uuid, "count", 10);
+        plan.setSubs(uuid, "stack", 2);
+        QCOMPARE(plan.flySubs(uuid, true), 4);
+        QVERIFY(plan.tapes().first().base > 0);
+        // Tops changed for subs hang straight.
+        const QString la = plan.addLineArray("la-k2", 12, 0, 5000, 0, 10000);
+        plan.setLineArray(la, "model", "db-sl-sub");
+        for (double a : plan.tapes().last().arraySplays)
+            QCOMPARE(a, 0.0);
+        // A B22 stands only.
+        const QString b22 = plan.addSubs("db-b22-sub", 2, 1, 0, 0, 0);
+        QVERIFY(!plan.subInfo(b22, 0).value("flyable").toBool());
+        plan.flySubs(b22, true);
+        QVERIFY(plan.tapes().last().isSubBlock());
     }
 
     void doorJoinsAreSeamlessIn3d() {

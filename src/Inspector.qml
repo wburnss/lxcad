@@ -1445,6 +1445,20 @@ Rectangle {
                         }
                     }
                     CheckBox {
+                        objectName: "subFlown"
+                        visible: subBlock.real && subBlock.info.flyable === true
+                        text: qsTr("Flown")
+                        checked: false
+                        onToggled: {
+                            checked = false // for the next block shown here
+                            const left = plan.flySubs(subBlock.uuid, true)
+                            if (left > 0) backend.say(qsTr("%Ln subs left out: more than one frame takes", "", left))
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Hung in one column under their frame, as a line array; not ticked, they stand on the floor")
+                    }
+                    CheckBox {
                         objectName: "subCardioid"
                         visible: subBlock.real && subBlock.info.cardioidBuiltIn !== true
                         text: qsTr("Cardioid: some turned back")
@@ -1538,15 +1552,35 @@ Rectangle {
                             onCommitted: (t) => { const n = inspector.parseNumber(t); if (!isNaN(n)) plan.setLineArray(lineArray.uuid, "site", n) }
                         }
                     }
+                    CheckBox {
+                        objectName: "arrayFlown"
+                        visible: lineArray.real && lineArray.info.sub === true
+                        text: qsTr("Flown")
+                        checked: true
+                        onToggled: { checked = true; plan.flySubs(lineArray.uuid, false) }
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Hung in one column under their frame, as a line array; not ticked, they stand on the floor")
+                    }
+                    CheckBox {
+                        objectName: "arrayCardioid"
+                        visible: lineArray.real && lineArray.info.sub === true && lineArray.info.cardioidBuiltIn !== true
+                        text: qsTr("Cardioid: some turned back")
+                        checked: lineArray.info.cardioid === true
+                        onToggled: plan.setLineArray(lineArray.uuid, "cardioid", checked)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("The third of every four from the top faces back")
+                    }
                     // The angle under each cabinet, from the top one: as its rigging sets them.
                     Label {
-                        visible: lineArray.real && (lineArray.info.splays || []).length > 0
+                        visible: lineArray.real && (lineArray.info.splays || []).length > 0 && lineArray.info.angles.length > 1
                         text: qsTr("Angles between cabinets")
                         font.pixelSize: 11
                         color: win.muted
                     }
                     GridLayout {
-                        visible: lineArray.real
+                        visible: lineArray.real && (lineArray.info.angles || []).length > 1
                         Layout.fillWidth: true
                         columns: 2
                         columnSpacing: 8

@@ -459,7 +459,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         line(tr("Couplings"), kg(s.couplingKg));
     line(tr("Fixtures (%1)").arg(s.fixtures), kg(s.fixtureKg));
     if (s.arrays > 0)
-        line(tr("Line arrays (%1)").arg(s.arrays), kg(s.arrayKg));
+        line(tr("Line arrays and flown subs (%1)").arg(s.arrays), kg(s.arrayKg));
     if (s.hoistKg > 0)
         line(tr("Climbing hoists (%1)").arg(s.climbing), kg(s.hoistKg));
     if (s.unweighed > 0)

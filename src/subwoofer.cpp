@@ -14,6 +14,7 @@ const QList<SubModel> &SubModel::all() {
     // Sizes and weights from the makers' pages and data sheets (2026); a d&b
     // cardioid sub's depth is with its rear.
     static const QList<SubModel> models{
+        {QStringLiteral("la-k1-sb"), QStringLiteral("L-Acoustics"), QStringLiteral("K1-SB"), 1342, 438, 520, 83, false, 2, 15},
         {QStringLiteral("la-ks28"), QStringLiteral("L-Acoustics"), QStringLiteral("KS28"), 1340, 550, 719, 79, false, 2, 18},
         {QStringLiteral("la-sb28"), QStringLiteral("L-Acoustics"), QStringLiteral("SB28"), 1300, 550, 700, 93, false, 2, 18},
         {QStringLiteral("la-ks21"), QStringLiteral("L-Acoustics"), QStringLiteral("KS21"), 764, 571, 601, 49, false, 1, 21},
@@ -213,6 +214,7 @@ QVariantMap Plan::subInfo(const QString &uuid, int) const {
         return {{QStringLiteral("model"), m->id}, {QStringLiteral("maker"), m->maker}, {QStringLiteral("name"), m->name},
                 {QStringLiteral("count"), t.subCount}, {QStringLiteral("stack"), t.subStack},
                 {QStringLiteral("cardioid"), t.subCardioid}, {QStringLiteral("cardioidBuiltIn"), m->cardioid},
+                {QStringLiteral("flyable"), ArrayModel::find(m->id) != nullptr},
                 {QStringLiteral("turned"), back}, {QStringLiteral("cabinets"), s.cabinets.size()},
                 {QStringLiteral("kg"), s.kg}, {QStringLiteral("cabinetKg"), m->weight},
                 {QStringLiteral("width"), t.subCount * m->width}, {QStringLiteral("depth"), m->depth},

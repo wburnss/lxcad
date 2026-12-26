@@ -163,6 +163,20 @@ void driver(Mesh &mesh, const QString &part, const Cabinet &c, double x, double 
     }
 }
 
+// The frame an array hangs from.
+void flyingFrame(Mesh &mesh, const ArrayShape &s) {
+    // The frame: two side rails, cross bars at the front and the back, its pickup bar on top.
+    const ArrayShape::Box &f = s.frame;
+    const QVector3D across = (f[1] - f[0]).normalized(), down = (f[3] - f[0]).normalized(), back = (f[4] - f[0]).normalized();
+    const double w = (f[1] - f[0]).length(), h = (f[3] - f[0]).length(), d = (f[4] - f[0]).length();
+    const double bar = std::clamp(h * 0.5, 40.0, 80.0);
+    mesh.block(boxAlong(f[0], across, down, back, 0, 40, h - bar, h, 0, d));
+    mesh.block(boxAlong(f[0], across, down, back, w - 40, w, h - bar, h, 0, d));
+    mesh.block(boxAlong(f[0], across, down, back, 0, w, h - bar, h, 0, 40));
+    mesh.block(boxAlong(f[0], across, down, back, 0, w, h - bar, h, d - 40, d));
+    mesh.block(boxAlong(f[0], across, down, back, w / 2 - 10, w / 2 + 10, (h - bar) * 0.3, h - bar, d * 0.2, d * 0.8));
+}
+
 } // namespace
 
 void DetailGeometry::rebuild() {
@@ -180,7 +194,7 @@ void DetailGeometry::rebuild() {
         buildWall(*tape);
         return;
     }
-    if (tape && tape->isSubBlock()) {
+    if (tape && (tape->isSubBlock() || (tape->isLineArray() && SubModel::find(tape->arrayModel)))) {
         buildSubs(*tape);
         return;
     }
@@ -259,18 +273,8 @@ void DetailGeometry::rebuild() {
                 mesh.block(c.box(x - 45, x + 45, h / 2 - 10, h / 2 + 10, d, d + 28));
         }
     }
-    if (m_part == QLatin1String("metal")) {
-        // The frame: two side rails, cross bars at the front and the back, its pickup bar on top.
-        const ArrayShape::Box &f = s.frame;
-        const QVector3D across = (f[1] - f[0]).normalized(), down = (f[3] - f[0]).normalized(), back = (f[4] - f[0]).normalized();
-        const double w = (f[1] - f[0]).length(), h = (f[3] - f[0]).length(), d = (f[4] - f[0]).length();
-        const double bar = std::clamp(h * 0.5, 40.0, 80.0);
-        mesh.block(boxAlong(f[0], across, down, back, 0, 40, h - bar, h, 0, d));
-        mesh.block(boxAlong(f[0], across, down, back, w - 40, w, h - bar, h, 0, d));
-        mesh.block(boxAlong(f[0], across, down, back, 0, w, h - bar, h, 0, 40));
-        mesh.block(boxAlong(f[0], across, down, back, 0, w, h - bar, h, d - 40, d));
-        mesh.block(boxAlong(f[0], across, down, back, w / 2 - 10, w / 2 + 10, (h - bar) * 0.3, h - bar, d * 0.2, d * 0.8));
-    }
+    if (m_part == QLatin1String("metal"))
+        flyingFrame(mesh, s);
     finish(mesh.vertices, mesh.lo, mesh.hi);
 }
 
@@ -358,10 +362,22 @@ void DetailGeometry::buildWall(const Tape &tape) {
 }
 
 void DetailGeometry::buildSubs(const Tape &tape) {
-    const SubModel *m = SubModel::find(tape.subModel);
+    // On the floor, or flown under their frame.
+    const bool flown = tape.isLineArray();
+    const SubModel *m = SubModel::find(flown ? tape.arrayModel : tape.subModel);
     Mesh mesh;
-    for (const SubShape::Cabinet &cab : Subwoofer::shape(tape).cabinets) {
-        const Cabinet c(cab.box);
+    QList<ArrayShape::Box> boxes;
+    if (flown) {
+        const ArrayShape s = LineArray::shape(tape);
+        boxes = s.cabinets;
+        if (m_part == QLatin1String("metal"))
+            flyingFrame(mesh, s);
+    } else {
+        for (const SubShape::Cabinet &cab : Subwoofer::shape(tape).cabinets)
+            boxes << cab.box;
+    }
+    for (const ArrayShape::Box &box : std::as_const(boxes)) {
+        const Cabinet c(box);
         const double w = c.w, h = c.h, d = c.d;
         if (m_part == QLatin1String("body")) {
             // Its body behind its recessed front, a hair apart from the ones round it.
