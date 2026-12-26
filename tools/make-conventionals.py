@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the generic conventional fixtures LXCAD ships with: PAR 64s,
+"""Writes the generic conventional fixtures LXPlot ships with: PAR 64s,
 profiles of the 614 and 714 kind, and PCs, as GDTF 1.2 files in
 resources/conventional/.
 
@@ -13,7 +13,7 @@ tipped 45 degrees toward the front (-Y), the way it is usually focused.
 The origin is the pipe's axis, the yoke's strap against the underside of the
 48 mm tube (no clamp: the simulation has no use for one). Between the yoke
 and the body a "Pivot" geometry without a model sits on the knobs' axis, so
-a fixture's tilt in LXCAD turns the body there, the yoke still hanging.
+a fixture's tilt in LXPlot turns the body there, the yoke still hanging.
 
 Run it again after changing it; the files are committed.
 """

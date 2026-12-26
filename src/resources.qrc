@@ -22,7 +22,7 @@
         <file alias="ColorSwatches.qml">ColorSwatches.qml</file>
         <file alias="AppMenu.qml">AppMenu.qml</file>
         <file alias="DrawingPanel.qml">DrawingPanel.qml</file>
-        <file alias="lxcad.svg">../share/lxcad.svg</file>
+        <file alias="lxplot.svg">../share/lxplot.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/fr.json">i18n/fr.json</file>
         <file alias="guide/en.md">guide/en.md</file>

@@ -1,4 +1,4 @@
-# LXCAD for macOS: the app and its disk image, for Apple silicon.
+# LXPlot for macOS: the app and its disk image, for Apple silicon.
 name: macOS
 
 on:
@@ -28,5 +28,5 @@ jobs:
         run: packaging/macos/build.sh --test
       - uses: actions/upload-artifact@v4
         with:
-          name: lxcad-${{ matrix.runner }}
-          path: build-macos/LXCAD-*.dmg
+          name: lxplot-${{ matrix.runner }}
+          path: build-macos/LXPlot-*.dmg

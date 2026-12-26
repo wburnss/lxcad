@@ -542,7 +542,7 @@ void Plan::paintLoadSheet(QPainter &painter, const QRectF &page, double dpmm, in
         painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width() * 0.8, 5 * dpmm), Qt::AlignLeft | Qt::AlignVCenter,
                          tr("Some weights are estimated: a corner, a pipe or a fixture without a published one."));
     painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
-                     QStringLiteral("LXCAD"));
+                     QStringLiteral("LXPlot"));
     painter.restore();
 }
 
@@ -690,5 +690,5 @@ void Plan::paintLoadMethod(QPainter &painter, const QRectF &page, double dpmm, c
     painter.setFont(left.font(2.6, false));
     painter.setPen(Qt::gray);
     painter.drawText(QRectF(page.left(), page.bottom() - 5 * dpmm, page.width(), 5 * dpmm), Qt::AlignRight | Qt::AlignVCenter,
-                     QStringLiteral("LXCAD"));
+                     QStringLiteral("LXPlot"));
 }

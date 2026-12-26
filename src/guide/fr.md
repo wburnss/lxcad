@@ -1,6 +1,6 @@
-# Guide d'utilisation de LXCAD
+# Guide d'utilisation de LXPlot
 
-LXCAD dessine des plans de feux : l'implantation vue de dessus, de face et de côté, en 3D, avec son patch, sa structure et ses charges, et les imprime en PDF. Les types de projecteurs viennent de fichiers GDTF ; les scènes s'échangent avec les consoles en MVR.
+LXPlot dessine des plans de feux : l'implantation vue de dessus, de face et de côté, en 3D, avec son patch, sa structure et ses charges, et les imprime en PDF. Les types de projecteurs viennent de fichiers GDTF ; les scènes s'échangent avec les consoles en MVR.
 
 Ce guide fait le tour de l'application. La touche **?** liste tous les raccourcis.
 
@@ -120,10 +120,10 @@ Ce guide fait le tour de l'application. La touche **?** liste tous les raccourci
 
 ## Fichiers et échanges
 
-- Les plans s'enregistrent en fichiers `.lxcad`. **Recent** liste les dix derniers.
-- Le travail non enregistré est gardé : si LXCAD s'arrête sans enregistrer, le lancement suivant le propose (**Recover**, **Throw Away** ou **Later**).
+- Les plans s'enregistrent en fichiers `.lxplot`. **Recent** liste les dix derniers.
+- Le travail non enregistré est gardé : si LXPlot s'arrête sans enregistrer, le lancement suivant le propose (**Recover**, **Throw Away** ou **Later**).
 - Les scènes **MVR** s'ouvrent comme des plans et s'exportent pour les consoles et les visualiseurs : projecteurs avec patch, ID et positions, truss, calques et groupes (groupes de groupes compris).
-- Depuis un terminal : `lxcad convert plan.lxcad plan.pdf` (avec `--lighting` ou `--structure` pour une seule partie), `lxcad update-library`, `lxcad --version`.
+- Depuis un terminal : `lxplot convert plan.lxplot plan.pdf` (avec `--lighting` ou `--structure` pour une seule partie), `lxplot update-library`, `lxplot --version`.
 
 ## Raccourcis
 

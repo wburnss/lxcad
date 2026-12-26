@@ -73,22 +73,22 @@ QString Library::defaultFolder() {
 
 QString Library::standardFolder() {
     QDir dir(QCoreApplication::applicationDirPath());
-    // LXCAD.app/Contents/MacOS: the library goes beside the bundle.
+    // LXPlot.app/Contents/MacOS: the library goes beside the bundle.
     if (dir.path().endsWith(QLatin1String(".app/Contents/MacOS")))
         dir.setPath(QDir::cleanPath(dir.filePath(QStringLiteral("../../.."))));
-    for (const char *name : {"LXCAD Library", "Rig Plan Library"}) { // the second from before the rename
+    for (const char *name : {"LXPlot Library", "LXCAD Library", "Rig Plan Library"}) { // the last two from before the renames
         const QString beside = dir.filePath(QLatin1String(name));
         if (QFileInfo(beside).isDir())
             return beside;
     }
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/lxcad/library");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/lxplot/library");
 }
 
 Library::Library(const QString &folder, QObject *parent)
     : QAbstractListModel(parent),
       m_folder(folder.isEmpty() ? defaultFolder() : folder) {
     QDir().mkpath(m_folder);
-    m_modelCache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/lxcad/models");
+    m_modelCache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/lxplot/models");
     loadReplaced();
 }
 

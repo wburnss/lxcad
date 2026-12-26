@@ -1,4 +1,4 @@
-; Windows installer for LXCAD, built on Linux with makensis (NSIS 3).
+; Windows installer for LXPlot, built on Linux with makensis (NSIS 3).
 ; bin/build-windows passes: -DVERSION=x.y.z -DSRCDIR=<deployed app folder> -DOUTFILE=<setup.exe>
 Unicode true
 SetCompressor /SOLID lzma
@@ -7,9 +7,9 @@ SetCompressor /SOLID lzma
   !error "Run through bin/build-windows (VERSION, SRCDIR and OUTFILE are required)"
 !endif
 
-!define APPNAME   "LXCAD"
-!define APPEXE    "LXCAD.exe"
-!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LXCAD"
+!define APPNAME   "LXPlot"
+!define APPEXE    "LXPlot.exe"
+!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LXPlot"
 
 Name "${APPNAME}"
 OutFile "${OUTFILE}"
@@ -29,8 +29,8 @@ VIAddVersionKey "LegalCopyright" "See LICENSE"
 !include "x64.nsh"
 !include "LogicLib.nsh"
 
-!define MUI_ICON   "${__FILEDIR__}\lxcad.ico"
-!define MUI_UNICON "${__FILEDIR__}\lxcad.ico"
+!define MUI_ICON   "${__FILEDIR__}\lxplot.ico"
+!define MUI_UNICON "${__FILEDIR__}\lxplot.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APPEXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APPNAME}"
@@ -80,11 +80,13 @@ Section "${APPNAME}" SecApp
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoRepair" 1
 SectionEnd
 
-Section "Open .lxcad plans with LXCAD" SecAssoc
-  WriteRegStr HKLM "Software\Classes\.lxcad" "" "LXCAD.Plan"
-  WriteRegStr HKLM "Software\Classes\LXCAD.Plan" "" "LXCAD plan"
-  WriteRegStr HKLM "Software\Classes\LXCAD.Plan\DefaultIcon" "" "$INSTDIR\${APPEXE},0"
-  WriteRegStr HKLM "Software\Classes\LXCAD.Plan\shell\open\command" "" '"$INSTDIR\${APPEXE}" "%1"'
+Section "Open .lxplot plans with LXPlot" SecAssoc
+  WriteRegStr HKLM "Software\Classes\.lxplot" "" "LXPlot.Plan"
+  ; Plans from when the app was called LXCAD.
+  WriteRegStr HKLM "Software\Classes\.lxcad" "" "LXPlot.Plan"
+  WriteRegStr HKLM "Software\Classes\LXPlot.Plan" "" "LXPlot plan"
+  WriteRegStr HKLM "Software\Classes\LXPlot.Plan\DefaultIcon" "" "$INSTDIR\${APPEXE},0"
+  WriteRegStr HKLM "Software\Classes\LXPlot.Plan\shell\open\command" "" '"$INSTDIR\${APPEXE}" "%1"'
 SectionEnd
 
 Section "Desktop shortcut" SecDesktop
@@ -94,11 +96,15 @@ SectionEnd
 Section "Uninstall"
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"
+  ReadRegStr $0 HKLM "Software\Classes\.lxplot" ""
+  ${If} $0 == "LXPlot.Plan"
+    DeleteRegKey HKLM "Software\Classes\.lxplot"
+  ${EndIf}
   ReadRegStr $0 HKLM "Software\Classes\.lxcad" ""
-  ${If} $0 == "LXCAD.Plan"
+  ${If} $0 == "LXPlot.Plan"
     DeleteRegKey HKLM "Software\Classes\.lxcad"
   ${EndIf}
-  DeleteRegKey HKLM "Software\Classes\LXCAD.Plan"
+  DeleteRegKey HKLM "Software\Classes\LXPlot.Plan"
   DeleteRegKey HKLM "${UNINSTKEY}"
   ; Only wipe the folder if it really is ours.
   ${If} ${FileExists} "$INSTDIR\${APPEXE}"

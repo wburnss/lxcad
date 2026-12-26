@@ -15,7 +15,7 @@
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     QTextStream out(stdout);
-    if (app.arguments().value(1).endsWith(QLatin1String(".lxcad"))) {
+    if (app.arguments().value(1).endsWith(QLatin1String(".lxplot"))) {
         // A plan: its 3D sketch, as the PDF draws it, into the PNG.
         QTemporaryDir dir;
         Library library(dir.path());
@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
         out << "  layer " << d.layers[i].name << (d.layers[i].off ? " (off)" : "") << " #" << QString::number(d.layers[i].color & 0xffffff, 16)
             << " " << perLayer.value(i) << "\n";
     out << "packed " << d.pack().size() << " bytes\n";
-    // With CADPROBE_PIPES=<layer>[:<scale>] and CADPROBE_SAVE=<file.lxcad>: pipes from that layer, saved in a plan.
+    // With CADPROBE_PIPES=<layer>[:<scale>] and CADPROBE_SAVE=<file.lxplot>: pipes from that layer, saved in a plan.
     if (const QString pipes = qEnvironmentVariable("CADPROBE_PIPES"); !pipes.isEmpty()) {
         QTemporaryDir dir;
         Library library(dir.path());

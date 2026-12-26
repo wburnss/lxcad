@@ -162,7 +162,7 @@ QByteArray meshGlb(const MeshOut &mesh, const QColor &color) {
 
 // A .gdtf as it goes in a scene: its .3ds models given as .glb too. Desks draw
 // glTF; some (grandMA3 2.5) put a plain box in place of a .3ds. Each is fitted
-// to its part as LXCAD draws it, and the .3ds it replaces left out so a
+// to its part as LXPlot draws it, and the .3ds it replaces left out so a
 // reader cannot pick it. One LXCAD made up to 6.0.2 has its rotations set
 // right (Gdtf::axesInRows), its shutters too (Gdtf::shuttersOpen). The file as it was when there is nothing to do, or
 // on any failure.
@@ -401,7 +401,7 @@ struct Reader {
     QString group; // the innermost GroupObject being read, if any
     QHash<QString, QString> groupParents; // a GroupObject inside another: its group's
     QHash<QString, QString> groupNames;
-    // LXCAD writes one GroupObject per layer a group has things in, under
+    // LXPlot writes one GroupObject per layer a group has things in, under
     // one name: read back from its own files, they are one group again.
     bool joinGroupsByName = false;
     QHash<QString, QString> groupByName;
@@ -466,7 +466,7 @@ struct Reader {
             if (tag == QLatin1String("GroupObject")) {
                 group = e.attribute(QStringLiteral("uuid"), QUuid::createUuid().toString(QUuid::WithoutBraces));
                 const QString name = e.attribute(QStringLiteral("name"));
-                // LXCAD's own: its numbered unnamed groups are unnamed again.
+                // LXPlot's own: its numbered unnamed groups are unnamed again.
                 static const QRegularExpression numbered(QStringLiteral("^\\S+ \\d+$"));
                 const bool own = joinGroupsByName && numbered.match(name).hasMatch()
                                  && name.startsWith(Plan::tr("Group %1").arg(QString()));
@@ -537,14 +537,14 @@ struct Reader {
         fixtures.append(f);
     }
 
-    // One of our stages, risers or drapes, by its file's name: "lxcad_box_2000x1000x400_stage.glb",
-    // "lxcad_drape_6000x5000.glb". False for anything else.
+    // One of our stages, risers or drapes, by its file's name: "lxplot_box_2000x1000x400_stage.glb",
+    // "lxplot_drape_6000x5000.glb". False for anything else.
     bool readShape(const QDomElement &e, const Placement &at) {
-        static const QRegularExpression box(QStringLiteral("^(?:lxcad|rigplan)_box_(\\d+)x(\\d+)x(\\d+)(_stage)?(_[0-9a-f]+)?\\.glb$"));
-        static const QRegularExpression drape(QStringLiteral("^(?:lxcad|rigplan)_drape_(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
+        static const QRegularExpression box(QStringLiteral("^(?:lxplot|lxcad|rigplan)_box_(\\d+)x(\\d+)x(\\d+)(_stage)?(_[0-9a-f]+)?\\.glb$"));
+        static const QRegularExpression drape(QStringLiteral("^(?:lxplot|lxcad|rigplan)_drape_(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
         const QString file = e.firstChildElement(QStringLiteral("Geometries")).firstChildElement(QStringLiteral("Geometry3D"))
                                  .attribute(QStringLiteral("fileName"));
-        static const QRegularExpression prop(QStringLiteral("^lxcad_prop_([a-z0-9-]+)_(\\d+)x(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
+        static const QRegularExpression prop(QStringLiteral("^(?:lxplot|lxcad)_prop_([a-z0-9-]+)_(\\d+)x(\\d+)x(\\d+)(_[0-9a-f]+)?\\.glb$"));
         const QRegularExpressionMatch b = box.match(file), d = drape.match(file), pm = prop.match(file);
         QVector3D dir = at.u;
         dir.setZ(0);
@@ -558,10 +558,10 @@ struct Reader {
         t.base = at.o.z();
         const QPointF c(at.o.x(), at.o.y()), along(dir.x(), dir.y()), across(-dir.y(), dir.x());
         if (pm.hasMatch()) {
-            // One of our props: as it was, or a plain volume for a model this LXCAD lacks.
+            // One of our props: as it was, or a plain volume for a model this LXPlot lacks.
             t.kind = QStringLiteral("box");
             t.role = QStringLiteral("prop");
-            // An imported one this LXCAD hasn't met: its shape from the scene's own file.
+            // An imported one this LXPlot hasn't met: its shape from the scene's own file.
             if (!PropModel::find(pm.captured(1)) && pm.captured(1).startsWith(QLatin1String("imported-"))) {
                 const Glb::Mesh mesh = Glb::parse(Zip::read(path, file));
                 ModelImport::Model model;
@@ -662,7 +662,7 @@ struct Reader {
             setEnds(p, middle - along * len / 2, middle + along * len / 2);
             p.setAcross(at.v.normalized());
             p.group = group;
-            static const QRegularExpression base(QStringLiteral("^(?:lxcad|rigplan)_base_(.+)_[0-9]+mm(_[0-9a-f]+)?\\.glb$"));
+            static const QRegularExpression base(QStringLiteral("^(?:lxplot|lxcad|rigplan)_base_(.+)_[0-9]+mm(_[0-9a-f]+)?\\.glb$"));
             const QRegularExpressionMatch m = base.match(firstGeometry.nextSiblingElement(QStringLiteral("Geometry3D")).attribute(QStringLiteral("fileName")));
             if (m.hasMatch() && StandBase::find(m.captured(1)))
                 p.base = m.captured(1);
@@ -757,7 +757,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
 
     QString xml;
     xml += QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
-    xml += QStringLiteral("<GeneralSceneDescription verMajor=\"1\" verMinor=\"6\" provider=\"lxcad\" providerVersion=\"%1\">\n")
+    xml += QStringLiteral("<GeneralSceneDescription verMajor=\"1\" verMinor=\"6\" provider=\"lxplot\" providerVersion=\"%1\">\n")
                .arg(QCoreApplication::applicationVersion().toHtmlEscaped());
     xml += QStringLiteral("  <UserData/>\n  <Scene>\n    <AUXData/>\n    <Layers>\n");
 
@@ -868,7 +868,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 disc.disc(QVector3D(float(p.a.x()), float(p.a.y()), float(p.height - b->thickness)), float(b->diameter / 2),
                           float(b->thickness));
                 disc.toLocal(o, along, v, w);
-                const QString name = store(QStringLiteral("lxcad_base_%1_%2mm").arg(b->id).arg(length), meshGlb(disc, QColor(60, 60, 64)));
+                const QString name = store(QStringLiteral("lxplot_base_%1_%2mm").arg(b->id).arg(length), meshGlb(disc, QColor(60, 60, 64)));
                 base = QStringLiteral("              <Geometry3D fileName=\"%1\"/>\n").arg(name);
             }
             xml += QStringLiteral("          <Truss uuid=\"%1\" name=\"%2\">\n            <Matrix>%3</Matrix>\n"
@@ -885,11 +885,11 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
             QString key, name;
             QVector3D u, v, o;
             if (t.isProp()) {
-                // A prop: its own shape, at its size, named so LXCAD reads it back as one.
+                // A prop: its own shape, at its size, named so LXPlot reads it back as one.
                 const QSizeF size = t.size();
                 if (size.width() <= 0 || size.height() <= 0)
                     continue;
-                key = QStringLiteral("lxcad_prop_%1_%2x%3x%4").arg(t.propModel).arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall));
+                key = QStringLiteral("lxplot_prop_%1_%2x%3x%4").arg(t.propModel).arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall));
                 if (!models.contains(key))
                     models.insert(key, store(key, propGlb(t.propModel, size.width(), size.height(), t.tall)));
                 const double r = qDegreesToRadians(t.rotation);
@@ -903,7 +903,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 const QSizeF size = t.size();
                 if (size.width() <= 0 || size.height() <= 0)
                     continue;
-                key = QStringLiteral("lxcad_box_%1x%2x%3%4").arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall))
+                key = QStringLiteral("lxplot_box_%1x%2x%3%4").arg(qRound(size.width())).arg(qRound(size.height())).arg(qRound(t.tall))
                           .arg(t.stage ? QStringLiteral("_stage") : QString());
                 if (!models.contains(key))
                     models.insert(key, store(key, boxGlb(qRound(size.width()), qRound(size.height()), qRound(t.tall), t.stage)));
@@ -917,7 +917,7 @@ bool Mvr::write(const Plan &plan, const QString &path, QString *error) {
                 const double length = t.length();
                 if (length <= 0)
                     continue;
-                key = QStringLiteral("lxcad_drape_%1x%2").arg(qRound(length)).arg(qRound(t.tall));
+                key = QStringLiteral("lxplot_drape_%1x%2").arg(qRound(length)).arg(qRound(t.tall));
                 if (!models.contains(key))
                     models.insert(key, store(key, drapeGlb(qRound(length), qRound(t.tall))));
                 const QPointF d = (t.b - t.a) / length, c = (t.a + t.b) / 2;
@@ -1023,7 +1023,8 @@ bool Mvr::read(Plan &plan, const QString &path, QString *error, QString *summary
     }
     Reader reader{plan, path, {}, {}, {}, {}, {}, {}, {}, {}, {}, false, {}, 0, {}};
     const QString provider = doc.documentElement().attribute(QStringLiteral("provider"));
-    reader.joinGroupsByName = provider == QLatin1String("lxcad") || provider == QLatin1String("rigplan"); // its name before
+    reader.joinGroupsByName = provider == QLatin1String("lxplot") || provider == QLatin1String("lxcad")
+                              || provider == QLatin1String("rigplan"); // its names before
     QList<Layer> planLayers;
     const QDomElement aux = scene.firstChildElement(QStringLiteral("AUXData"));
     for (QDomElement s = aux.firstChildElement(QStringLiteral("Symdef")); !s.isNull(); s = s.nextSiblingElement(QStringLiteral("Symdef")))

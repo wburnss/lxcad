@@ -107,7 +107,7 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
         m_events.connectToServer(events, QIODevice::ReadOnly);
     refreshRounding();
     m_settings = directory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/ui.ini")
-                                     : directory + QStringLiteral("/lxcad-ui.ini");
+                                     : directory + QStringLiteral("/lxplot-ui.ini");
     m_accentChoice = QColor(QSettings(m_settings, QSettings::IniFormat).value(QStringLiteral("Look/accent")).toString());
     reload();
 }

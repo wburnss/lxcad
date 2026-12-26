@@ -27,18 +27,18 @@ QTextStream &err() {
 
 const char *kUsage =
     "Usage:\n"
-    "  lxcad [file]                         open the window, with a .lxcad, .mvr or .gdtf\n"
-    "  lxcad info <file.gdtf>... [--json]   what a fixture type holds: modes, footprints, size\n"
-    "  lxcad convert <in> <out> [--lighting | --structure]\n"
-    "                                       .lxcad, .mvr, .dwg, .dxf or .pdf in (a drawing laid under an\n"
-    "                                       empty plan); .lxcad, .mvr, .pdf or .csv out;\n"
+    "  lxplot [file]                         open the window, with a .lxplot, .mvr or .gdtf\n"
+    "  lxplot info <file.gdtf>... [--json]   what a fixture type holds: modes, footprints, size\n"
+    "  lxplot convert <in> <out> [--lighting | --structure]\n"
+    "                                       .lxplot, .mvr, .dwg, .dxf or .pdf in (a drawing laid under an\n"
+    "                                       empty plan); .lxplot, .mvr, .pdf or .csv out;\n"
     "                                       a PDF of the lighting or the structure pages alone\n"
-    "  lxcad update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
-    "  lxcad share-download <folder> [--check]\n"
+    "  lxplot update-library [--check]       newer revisions from GDTF Share, with the login the window saved\n"
+    "  lxplot share-download <folder> [--check]\n"
     "                                       the manufacturers' latest revision of every fixture type on\n"
     "                                       GDTF Share, as files into a folder of its own (run it again\n"
     "                                       to resume); --check says how many and how big\n"
-    "  lxcad --help | --version\n";
+    "  lxplot --help | --version\n";
 
 int info(const QStringList &files, bool json) {
     QJsonArray all;
@@ -98,7 +98,7 @@ int convert(const QString &in, const QString &target, const QString &part = QStr
     if (suffix == QLatin1String("mvr")) ok = plan.exportMvr(target);
     else if (suffix == QLatin1String("pdf")) ok = plan.exportPdf(target, part);
     else if (suffix == QLatin1String("csv")) ok = plan.exportCsv(target);
-    else if (suffix == QLatin1String("lxcad") || suffix == QLatin1String("rigplan")) ok = plan.save(target);
+    else if (suffix == QLatin1String("lxplot") || suffix == QLatin1String("lxcad") || suffix == QLatin1String("rigplan")) ok = plan.save(target);
     else failure = QStringLiteral("Unknown output type: .%1").arg(suffix);
     if (!ok) {
         err() << failure << "\n";
@@ -212,7 +212,7 @@ bool isCommand(const QStringList &args) {
 int run(const QStringList &args) {
     const QString command = args.value(1);
     if (command == QLatin1String("--version")) {
-        out() << "lxcad " << QCoreApplication::applicationVersion() << "\n";
+        out() << "lxplot " << QCoreApplication::applicationVersion() << "\n";
         return 0;
     }
     if (command == QLatin1String("info")) {

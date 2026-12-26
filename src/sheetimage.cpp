@@ -96,7 +96,7 @@ QString fromFile(const QString &path, QString *error) {
     QImage image = reader.read();
     if (image.isNull()) {
         if (error)
-            *error = Texts::tr("This is not a picture LXCAD can read");
+            *error = Texts::tr("This is not a picture LXPlot can read");
         return {};
     }
     // Kept as it is when small enough; else smaller, as a PNG (with its

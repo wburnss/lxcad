@@ -1,7 +1,7 @@
-// LXCAD.exe's icon and the version Explorer shows. Filled in by CMake.
+// LXPlot.exe's icon and the version Explorer shows. Filled in by CMake.
 #include <winver.h>
 
-IDI_ICON1 ICON "@CMAKE_SOURCE_DIR@/packaging/windows/lxcad.ico"
+IDI_ICON1 ICON "@CMAKE_SOURCE_DIR@/packaging/windows/lxplot.ico"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
@@ -13,11 +13,11 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "LXCAD: lighting plans from GDTF fixture types"
+      VALUE "FileDescription", "LXPlot: lighting plans from GDTF fixture types"
       VALUE "FileVersion", "@PROJECT_VERSION@"
-      VALUE "ProductName", "LXCAD"
+      VALUE "ProductName", "LXPlot"
       VALUE "ProductVersion", "@PROJECT_VERSION@"
-      VALUE "OriginalFilename", "LXCAD.exe"
+      VALUE "OriginalFilename", "LXPlot.exe"
     END
   END
   BLOCK "VarFileInfo"

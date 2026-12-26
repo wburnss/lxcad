@@ -126,7 +126,7 @@ PortalFileFilter toPortal(const FileFilter &filter) {
 }
 
 QString portalToken() {
-    return QStringLiteral("lxcad_%1").arg(QRandomGenerator::global()->generate());
+    return QStringLiteral("lxplot_%1").arg(QRandomGenerator::global()->generate());
 }
 
 QByteArray portalPathBytes(const QString &path) {

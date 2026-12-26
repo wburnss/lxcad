@@ -80,7 +80,7 @@ public:
     Q_INVOKABLE QString guide(const QString &language) const;
     void setShowHanging(bool on);
 
-    // Opens a .lxcad, an .mvr, or adds .gdtf files to the library.
+    // Opens a .lxplot, an .mvr, or adds .gdtf files to the library.
     Q_INVOKABLE bool openPath(const QString &path);
     Q_INVOKABLE void chooseOpen();
     Q_INVOKABLE void chooseGdtf();
@@ -95,7 +95,7 @@ public:
     Q_INVOKABLE QString imageFromFile(const QString &pathOrUrl);
     // Picks another folder for the library, kept for the next start.
     Q_INVOKABLE void chooseLibraryFolder();
-    // Back to the folder LXCAD uses when none is chosen.
+    // Back to the folder LXPlot uses when none is chosen.
     Q_INVOKABLE void useStandardLibraryFolder();
     Q_INVOKABLE QString standardLibraryFolder() const;
     // Saves to the plan's own file, or asks where first. `then` comes back

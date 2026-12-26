@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Makes GDTF files for Robert Juliat's tungsten profiles and Fresnels from the
-3D models in Robert Juliat's own CAD kit, for your LXCAD library.
+3D models in Robert Juliat's own CAD kit, for your LXPlot library.
 
     tools/import-robert-juliat.py RJ_CAD_Files.zip [library folder] [names...]
     tools/import-robert-juliat.py --refit [library folder] [names...]
@@ -11,7 +11,7 @@ The second form re-shapes the fixtures it made earlier, from the files alone
 The kit is free to download from robertjuliat.fr (Téléchargements, "Fichiers
 CAO 2D & 3D"); its files are Robert Juliat's, so they are not shipped with Rig
 Plan: this turns your copy into fixtures in your library, by default
-~/.local/share/lxcad/library.
+~/.local/share/lxplot/library.
 
 Its .3ds models are read with assimp (the assimp command); the models only
 there as .STEP (the 700SX2 profiles, the 329H) need OpenCASCADE's Python
@@ -22,7 +22,7 @@ front, as the generic ones made by make-conventionals.py do, and carries the
 weight, power and angles of its datasheet. As theirs, its origin is the pipe's
 axis: the top of the yoke against the underside of the 48 mm tube, the pivots
 right under it, and between the yoke and the body a "Pivot" geometry without
-a model on the pivots' axis, which LXCAD tilts the body about. Where the CAD
+a model on the pivots' axis, which LXPlot tilts the body about. Where the CAD
 draws the yoke leaning (the 713SX2's, the 714SX2's) or bent (the 710SX2's,
 the 711SX2's), it is straightened along its arms so that it hangs plumb.
 """
@@ -581,7 +581,7 @@ def main():
         print(__doc__)
         return 1
     if sys.argv[1] == "--refit":
-        out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/lxcad/library")
+        out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/lxplot/library")
         only = set(sys.argv[3:])
         for entry in FIXTURES:
             target = target_of(out, entry[0])
@@ -596,7 +596,7 @@ def main():
             print(f"{target} (its yoke leaned {lean:.1f} degrees)")
         return 0
     kit = sys.argv[1]
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/lxcad/library")
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/lxplot/library")
     only = set(sys.argv[3:])
     os.makedirs(out, exist_ok=True)
     with zipfile.ZipFile(kit) as z, tempfile.TemporaryDirectory() as tmp:

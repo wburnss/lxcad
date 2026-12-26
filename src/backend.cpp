@@ -290,7 +290,7 @@ bool Backend::openPath(const QString &path) {
 
 void Backend::chooseOpen() {
     m_picker->open(QStringLiteral("open"), tr("Open a Plan"),
-                   {{tr("Plans and MVR scenes"), {QStringLiteral("*.lxcad"), QStringLiteral("*.rigplan"), QStringLiteral("*.mvr"), QStringLiteral("*.dwg"), QStringLiteral("*.dxf"), QStringLiteral("*.DWG"), QStringLiteral("*.DXF")}},
+                   {{tr("Plans and MVR scenes"), {QStringLiteral("*.lxplot"), QStringLiteral("*.lxcad"), QStringLiteral("*.rigplan"), QStringLiteral("*.mvr"), QStringLiteral("*.dwg"), QStringLiteral("*.dxf"), QStringLiteral("*.DWG"), QStringLiteral("*.DXF")}},
                     {tr("Drawings to lay under the plan"), {QStringLiteral("*.dwg"), QStringLiteral("*.dxf"), QStringLiteral("*.pdf"), QStringLiteral("*.DWG"), QStringLiteral("*.DXF"), QStringLiteral("*.PDF")}}}, false);
 }
 
@@ -350,8 +350,8 @@ void Backend::save(const QString &then) {
 
 void Backend::saveAs(const QString &then) {
     m_pendingThen = then;
-    m_picker->save(QStringLiteral("save"), tr("Save the Plan"), suggested(QStringLiteral("lxcad")),
-                   {tr("LXCAD"), {QStringLiteral("*.lxcad")}});
+    m_picker->save(QStringLiteral("save"), tr("Save the Plan"), suggested(QStringLiteral("lxplot")),
+                   {tr("LXPlot"), {QStringLiteral("*.lxplot")}});
 }
 
 void Backend::chooseExport(const QString &kind) {
@@ -489,9 +489,10 @@ void Backend::onSaved(const QString &purpose, const QUrl &url) {
             path += QLatin1Char('.') + QLatin1String(suffix);
     };
     if (purpose == QLatin1String("save")) {
-        // A plan from before the rename keeps its .rigplan name.
-        if (!path.endsWith(QLatin1String(".rigplan"), Qt::CaseInsensitive))
-            withSuffix("lxcad");
+        // A plan from before a rename keeps its .lxcad or .rigplan name.
+        if (!path.endsWith(QLatin1String(".lxcad"), Qt::CaseInsensitive)
+            && !path.endsWith(QLatin1String(".rigplan"), Qt::CaseInsensitive))
+            withSuffix("lxplot");
         if (m_plan->save(path)) {
             say(tr("Saved %1").arg(QFileInfo(path).fileName()));
             emit saved(std::exchange(m_pendingThen, QString()));

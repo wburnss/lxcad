@@ -4,7 +4,7 @@ import QtQuick.Controls.Material as Style
 import QtQuick3D
 import QtQuick3D.AssetUtils
 import QtQuick3D.Helpers
-import Lxcad
+import Lxplot
 
 // The rig in 3D: the stage floor, the pipes, every fixture with its own
 // models (or boxes where its file has none), and the beams straight down.

@@ -15,7 +15,7 @@ class Theme : public QObject {
     Q_OBJECT
     Q_PROPERTY(QColor accent READ accent NOTIFY changed)
     Q_PROPERTY(QColor accentForeground READ accentForeground NOTIFY changed)
-    // The accent chosen in LXCAD (#rrggbb) over the theme's; empty follows the theme.
+    // The accent chosen in LXPlot (#rrggbb) over the theme's; empty follows the theme.
     Q_PROPERTY(QString accentChoice READ accentChoice WRITE setAccentChoice NOTIFY changed)
     // The accent for text and thin lines on the background: itself, or toward
     // the foreground until it reads there (an accent close to the background,

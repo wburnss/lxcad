@@ -5,7 +5,7 @@ import QtQuick.Controls.Material
 // Colors to pick from: a row of neutrals and browns, then twelve hues in a
 // light, a plain and a dark tone; the first, crossed out, takes the color
 // away, the last ("+") takes any color typed as #rrggbb. The plain tones are
-// the colors LXCAD always had, so plans keep theirs.
+// the colors LXPlot always had, so plans keep theirs.
 Grid {
     id: swatches
     property string current: ""

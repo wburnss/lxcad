@@ -1,6 +1,6 @@
-# LXCAD user guide
+# LXPlot user guide
 
-LXCAD draws lighting plots: the rig seen from above, from the front and from the side, in 3D, with its patch, its structure and its loads, and prints them as a PDF. Fixture types come from GDTF files; scenes go to and from consoles as MVR.
+LXPlot draws lighting plots: the rig seen from above, from the front and from the side, in 3D, with its patch, its structure and its loads, and prints them as a PDF. Fixture types come from GDTF files; scenes go to and from consoles as MVR.
 
 This guide walks through the app. The **?** key lists every shortcut.
 
@@ -18,7 +18,7 @@ This guide walks through the app. The **?** key lists every shortcut.
 - The same window lists the newer revisions of the types you have and fetches them; plans that used the old ones move onto the new.
 - **An external library** is a folder of .gdtf files looked at without being kept in, a whole catalogue for instance: **⋯ > External library…** picks it, and the buttons over the search switch between **Library** and **External**. A type hung, or picked to replace, from it is copied into the library first; a right click, **Copy into the library**, copies it without hanging it. Its folder is never written to.
 - **Only types with a 3D shape**, under the search, leaves out those whose file has no 3D shape (drawn as a guessed box).
-- Conventional fixtures come with LXCAD as Generic types: PAR 64, profiles, PCs and blinders.
+- Conventional fixtures come with LXPlot as Generic types: PAR 64, profiles, PCs and blinders.
 - An MVR scene opened adds its fixture types to the library.
 - A right click on a type places it, or deletes it from the library (not while the open plan uses it).
 - A type with no 3D model of its own gets a plain body of its size, and the library says "no 3D shape".
@@ -120,10 +120,10 @@ This guide walks through the app. The **?** key lists every shortcut.
 
 ## Files and exchange
 
-- Plans are saved as `.lxcad` files. **Recent** lists the last ten.
-- Unsaved work is kept: if LXCAD stops without saving, the next start offers it back (**Recover**, **Throw Away** or **Later**).
+- Plans are saved as `.lxplot` files. **Recent** lists the last ten.
+- Unsaved work is kept: if LXPlot stops without saving, the next start offers it back (**Recover**, **Throw Away** or **Later**).
 - **MVR** scenes open as plans and export for consoles and visualisers: fixtures with patch, IDs and positions, trusses, layers and groups (groups of groups included).
-- From a terminal: `lxcad convert plan.lxcad plan.pdf` (with `--lighting` or `--structure` for one part), `lxcad update-library`, `lxcad --version`.
+- From a terminal: `lxplot convert plan.lxplot plan.pdf` (with `--lighting` or `--structure` for one part), `lxplot update-library`, `lxplot --version`.
 
 ## Shortcuts
 

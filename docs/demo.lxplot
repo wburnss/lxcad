@@ -369,7 +369,7 @@
             "z": 7200
         }
     ],
-    "format": "lxcad",
+    "format": "lxplot",
     "layers": [
         {
             "color": "",

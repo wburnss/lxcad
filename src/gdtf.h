@@ -192,7 +192,7 @@ GdtfType loadLight(const QString &path, QString *error = nullptr);
 GdtfType light(const GdtfType &type);
 // The same from its description.xml alone, for tests and for files inside an MVR.
 GdtfType parseDescription(const QByteArray &xml, QString *error = nullptr);
-// Whether a file's Positions have their axes down the columns: the ones LXCAD
+// Whether a file's Positions have their axes down the columns: the ones LXPlot
 // made up to 6.0.2 (GDTF has them in rows).
 bool axesInColumns(const QString &description, const QDomElement &geometries);
 // Such a description.xml with every Position's axes in rows.

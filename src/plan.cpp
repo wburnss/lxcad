@@ -3265,7 +3265,7 @@ void Plan::duplicateSelection() {
 }
 
 namespace {
-constexpr auto kClipboardMime = "application/x-lxcad";
+constexpr auto kClipboardMime = "application/x-lxplot";
 }
 
 bool Plan::copySelection() {
@@ -3295,7 +3295,7 @@ bool Plan::copySelection() {
                     parents.insert(g, m_groupParents.value(g));
             }
     const QByteArray data = QJsonDocument(QJsonObject{
-        {QStringLiteral("format"), QStringLiteral("lxcad-clipboard")},
+        {QStringLiteral("format"), QStringLiteral("lxplot-clipboard")},
         {QStringLiteral("pipes"), pipes},
         {QStringLiteral("fixtures"), fixtures},
         {QStringLiteral("tapes"), tapes},
@@ -3326,7 +3326,7 @@ bool Plan::paste(const QVariant &at) {
     const QByteArray data = mime->hasFormat(QString::fromLatin1(kClipboardMime))
         ? mime->data(QString::fromLatin1(kClipboardMime)) : mime->text().toUtf8();
     const QJsonObject json = QJsonDocument::fromJson(data).object();
-    if (json.value(QStringLiteral("format")).toString() != QLatin1String("lxcad-clipboard"))
+    if (json.value(QStringLiteral("format")).toString() != QLatin1String("lxplot-clipboard"))
         return false;
 
     QList<Pipe> pipes;
@@ -6031,7 +6031,7 @@ QJsonObject Plan::toJson() const {
             {QStringLiteral("visible"), l.visible}, {QStringLiteral("color"), l.color},
         });
     return {
-        {QStringLiteral("format"), QStringLiteral("lxcad")},
+        {QStringLiteral("format"), QStringLiteral("lxplot")},
         {QStringLiteral("version"), 1},
         {QStringLiteral("title"), m_title},
         {QStringLiteral("venue"), m_venue},
@@ -6303,11 +6303,11 @@ int Plan::relinkTypes() {
 }
 
 bool Plan::fromJson(const QJsonObject &json, QString *error) {
-    // Plans saved while the app was called Rig Plan say "rigplan".
+    // Plans saved under the app's names before say "lxcad", or "rigplan" (Rig Plan).
     const QString format = json.value(QStringLiteral("format")).toString();
-    if (format != QLatin1String("lxcad") && format != QLatin1String("rigplan")) {
+    if (format != QLatin1String("lxplot") && format != QLatin1String("lxcad") && format != QLatin1String("rigplan")) {
         if (error)
-            *error = tr("This is not an LXCAD file");
+            *error = tr("This is not an LXPlot file");
         return false;
     }
     // Its imported models, known before the props that are them are read.

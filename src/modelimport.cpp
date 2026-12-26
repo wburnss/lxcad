@@ -595,7 +595,7 @@ Model read(const QString &path) {
         m.error = Texts::tr("SketchUp files can't be read as they are: export the model from SketchUp as Collada (.dae), OBJ or glTF");
         return m;
     } else {
-        m.error = Texts::tr("LXCAD reads 3D models as glTF, OBJ, STL, Collada or 3DS");
+        m.error = Texts::tr("LXPlot reads 3D models as glTF, OBJ, STL, Collada or 3DS");
         return m;
     }
     if (m.error.isEmpty() && m.triangles.isEmpty())

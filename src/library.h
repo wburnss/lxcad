@@ -19,7 +19,7 @@
 class Library : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(QString folder READ folder NOTIFY folderChanged)
-    // The user picked the folder (Library folder…), rather than LXCAD.
+    // The user picked the folder (Library folder…), rather than LXPlot.
     Q_PROPERTY(bool folderChosen READ folderChosen NOTIFY folderChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
@@ -46,14 +46,14 @@ public:
     // and "Chauvet" are the same brand to whoever looks for them.
     static QString brand(const QString &manufacturer);
 
-    // With no folder: the one the user chose (chosenFolder); else a "LXCAD
+    // With no folder: the one the user chose (chosenFolder); else a "LXPlot
     // Library" folder beside the application (beside the .app on macOS) when
     // there is one, so the library can travel with it; else the user's data
-    // folder (~/.local/share/lxcad/library).
+    // folder (~/.local/share/lxplot/library).
     explicit Library(const QString &folder = QString(), QObject *parent = nullptr);
     ~Library() override;
     static QString defaultFolder();
-    // Where LXCAD keeps it when the user has chosen nothing.
+    // Where LXPlot keeps it when the user has chosen nothing.
     static QString standardFolder();
     // The folder the user chose, kept in the config folder's ui.ini; empty for none.
     static QString chosenFolder();
@@ -64,7 +64,7 @@ public:
     // many were copied, or -1 when the folder can't be used.
     int setFolder(const QString &folder, QString *error = nullptr);
     // Copies the fixture types in `from` (a folder, or one in the resources)
-    // the library hasn't got yet: the conventional fixtures LXCAD comes with.
+    // the library hasn't got yet: the conventional fixtures LXPlot comes with.
     void addMissing(const QString &from);
     // Light: each type kept as the list shows it (name, modes and their
     // footprints, whether it has a 3D shape), its thumbnail read from its file

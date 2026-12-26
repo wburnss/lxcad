@@ -26,7 +26,7 @@ Mesh, box, frustum, glb, mul, T, Rx, BEAM_OUT, text, centred, thumbnail = (
     conv.Mesh, conv.box, conv.frustum, conv.glb, conv.mul, conv.T, conv.Rx, conv.BEAM_OUT, conv.text, conv.centred, conv.thumbnail)
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "Cameo@Flat_Pro_Flood_IP65_Tri@LXCAD_1.gdtf"
-TIP = 45  # the head tipped toward the front, as LXCAD's conventionals hang
+TIP = 45  # the head tipped toward the front, as LXPlot's conventionals hang
 
 # ------------------------------------------------------------ shape
 # Standing as drawn, in millimetres about the pivots (the knobs' axis, through

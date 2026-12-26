@@ -27,7 +27,7 @@
 
 namespace {
 const QString kApi = QStringLiteral("https://gdtf-share.com/apis/public/");
-// Named before the app was renamed LXCAD; kept so a saved login still works.
+// Named before the app was renamed LXPlot; kept so a saved login still works.
 const QString kKeyringService = QStringLiteral("rigplan-gdtf-share");
 // How long a downloaded list stays fresh: the API asks for about two hours.
 constexpr qint64 kListLifetime = 2 * 60 * 60;
@@ -64,7 +64,7 @@ void GdtfShare::endBusy() {
 }
 
 QString GdtfShare::cachePath() const {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/lxcad");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/lxplot");
 }
 
 void GdtfShare::loadCache() {
@@ -165,7 +165,7 @@ void GdtfShare::post(const QString &user, const QString &password, bool remember
         m_retried = false;
         setStatus(QString());
         if (remember) {
-            Keyring::store(this, kKeyringService, QStringLiteral("LXCAD: GDTF Share"), user, password, [this](bool ok) {
+            Keyring::store(this, kKeyringService, QStringLiteral("LXPlot: GDTF Share"), user, password, [this](bool ok) {
                 if (ok) {
                     m_hasSavedLogin = true;
                     emit stateChanged();

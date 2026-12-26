@@ -139,7 +139,7 @@ Popup {
             }
             Label {
                 Layout.fillWidth: true
-                text: "LXCAD " + backend.version
+                text: "LXPlot " + backend.version
                 color: win.muted
                 font.pixelSize: 11
             }

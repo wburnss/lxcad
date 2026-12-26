@@ -531,7 +531,7 @@ static QStringList openPopups(QQuickWindow *window) {
     return out;
 }
 
-class LxcadTests : public QObject {
+class LxplotTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -670,11 +670,15 @@ private slots:
         Fixture_ f;
         f.plan.addPipe(-2000, 3000, 2000, 3000, 6000, "LX1");
         QJsonObject json = f.plan.toJson();
-        QCOMPARE(json.value("format").toString(), QString("lxcad"));
+        QCOMPARE(json.value("format").toString(), QString("lxplot"));
         json.insert("format", "rigplan"); // as Rig Plan saved it
         Plan old(&f.library);
         QVERIFY(old.fromJson(json));
         QCOMPARE(old.pipeCount(), 1);
+        json.insert("format", "lxcad"); // as LXCAD did
+        Plan later(&f.library);
+        QVERIFY(later.fromJson(json));
+        QCOMPARE(later.pipeCount(), 1);
         json.insert("format", "something else");
         QVERIFY(!old.fromJson(json));
     }
@@ -1929,7 +1933,7 @@ private slots:
 
         // Saved and opened again, it still stands.
         Fixture_ g2;
-        const QString path = f.dir.path() + "/section.lxcad";
+        const QString path = f.dir.path() + "/section.lxplot";
         QVERIFY(f.plan.save(path));
         QVERIFY(g2.plan.load(path));
         QCOMPARE(g2.plan.underlays().size(), 1);
@@ -2031,9 +2035,9 @@ private slots:
         QCOMPARE(qRound(QLineF(line.value("x1").toDouble(), line.value("y1").toDouble(), line.value("x2").toDouble(),
                                line.value("y2").toDouble()).length()), 12000);
         // Saved and opened again, still a PDF at its scale.
-        QVERIFY(f.plan.save(dir.path() + "/venue.lxcad"));
+        QVERIFY(f.plan.save(dir.path() + "/venue.lxplot"));
         Plan again(&f.library);
-        QVERIFY(again.load(dir.path() + "/venue.lxcad"));
+        QVERIFY(again.load(dir.path() + "/venue.lxplot"));
         QCOMPARE(qRound(again.underlayInfo(again.underlays().first().uuid).value("scale").toDouble() * 10),
                  qRound(12000 / (300 * 25.4 / 72) * 10));
     }
@@ -2160,9 +2164,9 @@ private slots:
         QVERIFY(!f.plan.extrudeOutline(e.value("points").toList(), 600, false, 0, "sub").isEmpty());
         QVERIFY(!f.plan.extrudeOutline(e.value("points").toList(), 4000, false, 6000, "array").isEmpty());
         QTemporaryDir dir;
-        QVERIFY(f.plan.save(dir.path() + "/roles.lxcad"));
+        QVERIFY(f.plan.save(dir.path() + "/roles.lxplot"));
         Plan again(&f.library);
-        QVERIFY(again.load(dir.path() + "/roles.lxcad"));
+        QVERIFY(again.load(dir.path() + "/roles.lxplot"));
         QStringList roles;
         for (const Tape &t : again.tapes())
             roles << (t.isDoor() ? QString("door%1").arg(qRound(t.tall)) : t.role);
@@ -2239,8 +2243,8 @@ private slots:
             f.plan.addWalls({line({0, 6000}, {3000, 6000}), line({3000, 6000}, {3000, 9000}), line({3000, 9000}, {0, 9000}),
                              line({0, 9000}, {0, 6000})}, 300, 3000, "wall", 1);
             f.plan.addWalls({line({6000, 6000}, {9000, 8000})}, 1000, 1200, "barrier", 1);
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-                f.plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/walls.lxcad");
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+                f.plan.save(qEnvironmentVariable("LXPLOT_SHOTS") + "/walls.lxplot");
         }
         {
             // A line drawn on the plan made into a wall, in its place, in one undo.
@@ -2419,7 +2423,7 @@ private slots:
         f.plan.setUnderlayLayer(uuid, "SEATS", false);
         QVERIFY(f.plan.underlayLines().size() < lines);
         // Saved and opened again, all of it is there.
-        const QString path = f.dir.path() + "/venue.lxcad";
+        const QString path = f.dir.path() + "/venue.lxplot";
         QVERIFY(f.plan.save(path));
         Plan again(&f.library);
         QVERIFY(again.load(path));
@@ -2609,7 +2613,7 @@ private slots:
         f.plan.setSelected("color", "not a color");
         QCOMPARE(f.plan.selectionInfo().value("color").toString(), QString());
         f.plan.setSelected("color", "#0090ff");
-        const QString path = f.dir.path() + "/show.lxcad";
+        const QString path = f.dir.path() + "/show.lxplot";
         QVERIFY(f.plan.save(path));
         QVERIFY(!f.plan.dirty());
 
@@ -2626,7 +2630,7 @@ private slots:
         QVERIFY(!other.dirty());
 
         QSignalSpy failed(&other, &Plan::failed);
-        QVERIFY(!other.load(f.dir.path() + "/missing.lxcad"));
+        QVERIFY(!other.load(f.dir.path() + "/missing.lxplot"));
         QCOMPARE(failed.count(), 1);
     }
 
@@ -2696,7 +2700,7 @@ private slots:
         f.plan.renameLayer(spots, "Spots");
         f.plan.moveLayer(spots, -1);
         QCOMPARE(f.plan.layerList().at(0).name, QString("Spots"));
-        const QString path = f.dir.path() + "/layers.lxcad";
+        const QString path = f.dir.path() + "/layers.lxplot";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -2812,7 +2816,7 @@ private slots:
         QCOMPARE(f.plan.tapeCount(), 2);
         QCOMPARE(f.plan.tapes().at(1).a, QPointF(-5000, 3000));
         // Saved, printed, and hidden with its layer.
-        const QString path = f.dir.path() + "/tape.lxcad";
+        const QString path = f.dir.path() + "/tape.lxplot";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -2890,7 +2894,7 @@ private slots:
         f.plan.setSelected("truss", "asd-sz290");
 
         // Saved, printed, and back from MVR with its series and trim.
-        const QString path = f.dir.path() + "/truss.lxcad";
+        const QString path = f.dir.path() + "/truss.lxplot";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -2940,7 +2944,7 @@ private slots:
         QCOMPARE(f.plan.trussSnap(3600, 0, "asd-sx290", 1000, 0, 300).value("pipe").toString(), QString());
         QCOMPARE(f.plan.trussSnap(3600, 2000, "asd-sz290", 1000, 0, 300).value("pipe").toString(), QString());
         // Kept when saved and undone a section at a time.
-        const QString path = f.dir.path() + "/laid.lxcad";
+        const QString path = f.dir.path() + "/laid.lxplot";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -3062,9 +3066,9 @@ private slots:
         QCOMPARE(g.plan.selectionInfo().value("trussJoints").toInt(), 1); // 2 × 4 m
         QCOMPARE(g.plan.selectionInfo().value("trussKitWeight").toDouble(), 1.0);
         QCOMPARE(TrussModel::find("prolyte-h30v")->coupling.weight, 0.95); // 4 × (0.148 + 2 × 0.042 + 2 × 0.003)
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
-            f.plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/stacco500.lxcad");
-            g.plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/sz290.lxcad");
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS")) {
+            f.plan.save(qEnvironmentVariable("LXPLOT_SHOTS") + "/stacco500.lxplot");
+            g.plan.save(qEnvironmentVariable("LXPLOT_SHOTS") + "/sz290.lxplot");
         }
     }
 
@@ -3707,7 +3711,7 @@ private slots:
         QVERIFY(f.plan.selectionInfo().value("trussParts").toString().contains("90"));
         QCOMPARE(f.plan.pipeAt(1, 0).value("legs").toList().size(), 2);
         // Saved, printed, and back from MVR as the same corner.
-        const QString path = f.dir.path() + "/corner.lxcad";
+        const QString path = f.dir.path() + "/corner.lxplot";
         QVERIFY(f.plan.save(path));
         Plan other(&f.library);
         QVERIFY(other.load(path));
@@ -5753,7 +5757,7 @@ private slots:
         QCOMPARE(third.groupName("22222222-0000-0000-0000-000000000002"), QString("Inner"));
         QCOMPARE(third.groupName("22222222-0000-0000-0000-000000000001"), QString("Side"));
 
-        // LXCAD's own groups of groups, out and back: the same nesting and names,
+        // LXPlot's own groups of groups, out and back: the same nesting and names,
         // across layers; its unnamed groups unnamed again.
         Fixture_ g;
         const QString l1 = g.plan.currentLayer();
@@ -5859,8 +5863,8 @@ private slots:
         const QStringList entries = Zip::list(path);
         // Each named for what it is and a mark of its shape: a desk that keeps the models of
         // a scene it read by their names takes a changed shape as a new one.
-        QVERIFY(!entries.filter(QRegularExpression("^lxcad_box_6000x2000x600_stage_[0-9a-f]{8}\\.glb$")).isEmpty());
-        QVERIFY(!entries.filter(QRegularExpression("^lxcad_drape_10000x7000_[0-9a-f]{8}\\.glb$")).isEmpty());
+        QVERIFY(!entries.filter(QRegularExpression("^lxplot_box_6000x2000x600_stage_[0-9a-f]{8}\\.glb$")).isEmpty());
+        QVERIFY(!entries.filter(QRegularExpression("^lxplot_drape_10000x7000_[0-9a-f]{8}\\.glb$")).isEmpty());
         // The truss as built: many more triangles than a box's twelve, inside its outline.
         const Glb::Mesh truss = Glb::parse(Zip::read(path, entries.filter(QRegularExpression("^asd-sz290_8000mm_")).value(0)));
         QVERIFY(truss.triangles.size() / 3 > 500);
@@ -5960,7 +5964,7 @@ private slots:
             QCOMPARE(object.count("<Geometry3D "), 1);
             QVERIFY(object.contains(QRegularExpression("_corner90x2_hub_[0-9a-f]{8}\\.glb\"/>")));
         }
-        QVERIFY(std::any_of(Zip::list(path).cbegin(), Zip::list(path).cend(), [](const QString &n) { return n.startsWith("lxcad_base_"); }));
+        QVERIFY(std::any_of(Zip::list(path).cbegin(), Zip::list(path).cend(), [](const QString &n) { return n.startsWith("lxplot_base_"); }));
         Plan plan(&f.library);
         QVERIFY(plan.importMvr(path));
         QCOMPARE(plan.pipeCount(), f.plan.pipeCount());
@@ -6172,7 +6176,7 @@ private slots:
         backend.save("quit");
         QCOMPARE(saved.count(), 1);
         QCOMPARE(saved.first().first().toString(), QString("quit"));
-        QVERIFY(QFile::exists(dir.path() + "/first.lxcad"));
+        QVERIFY(QFile::exists(dir.path() + "/first.lxplot"));
         QVERIFY(!backend.plan()->dirty());
         // Now it has a file, saving asks nothing.
         backend.save();
@@ -6224,7 +6228,7 @@ private slots:
         QVERIFY(recovery.left().isEmpty());
         QVERIFY(!QFile::exists(left));
         QVERIFY(QFile::exists(recovery.ownFile())); // kept again until saved
-        QVERIFY(after.save(dir.path() + "/saved.lxcad"));
+        QVERIFY(after.save(dir.path() + "/saved.lxplot"));
         QVERIFY(!QFile::exists(recovery.ownFile()));
     }
 
@@ -6236,22 +6240,22 @@ private slots:
         backend.forgetRecentFiles();
         library->loadNow(writeGdtf(library->folder()));
         backend.plan()->addFixture("Acme@Probe@1.gdtf", "", 0, 0);
-        QVERIFY(backend.plan()->save(dir.path() + "/a.lxcad"));
-        QVERIFY(backend.plan()->save(dir.path() + "/b.lxcad"));
-        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/b.lxcad", dir.path() + "/a.lxcad"}));
-        QVERIFY(backend.openPath(dir.path() + "/a.lxcad"));
-        QCOMPARE(backend.recentFiles().first(), dir.path() + "/a.lxcad");
+        QVERIFY(backend.plan()->save(dir.path() + "/a.lxplot"));
+        QVERIFY(backend.plan()->save(dir.path() + "/b.lxplot"));
+        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/b.lxplot", dir.path() + "/a.lxplot"}));
+        QVERIFY(backend.openPath(dir.path() + "/a.lxplot"));
+        QCOMPARE(backend.recentFiles().first(), dir.path() + "/a.lxplot");
         // A file gone since is said so, and dropped from the list.
-        QFile::remove(dir.path() + "/b.lxcad");
-        QVERIFY(!backend.openPath(dir.path() + "/b.lxcad"));
+        QFile::remove(dir.path() + "/b.lxplot");
+        QVERIFY(!backend.openPath(dir.path() + "/b.lxplot"));
         QVERIFY(backend.messageIsError());
-        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/a.lxcad"}));
+        QCOMPARE(backend.recentFiles(), QStringList({dir.path() + "/a.lxplot"}));
         // And it is still there for the next start.
         Backend next(new FakePicker, new Library(dir.path() + "/library"));
-        QCOMPARE(next.recentFiles(), QStringList({dir.path() + "/a.lxcad"}));
+        QCOMPARE(next.recentFiles(), QStringList({dir.path() + "/a.lxplot"}));
         // Offered at the start: the last one still there.
-        QCOMPARE(next.lastFile(), dir.path() + "/a.lxcad");
-        QFile::remove(dir.path() + "/a.lxcad");
+        QCOMPARE(next.lastFile(), dir.path() + "/a.lxplot");
+        QFile::remove(dir.path() + "/a.lxplot");
         QVERIFY(next.lastFile().isEmpty());
         backend.forgetRecentFiles();
     }
@@ -6444,31 +6448,31 @@ private slots:
     }
 
     // Needs a GPU-backed window (picking in 3D does), so it skips offscreen.
-    // A 3D picture of a plan, for looking at by hand: LXCAD_PLAN_SHOT=plan.lxcad and LXCAD_SHOTS=folder.
+    // A 3D picture of a plan, for looking at by hand: LXPLOT_PLAN_SHOT=plan.lxplot and LXPLOT_SHOTS=folder.
     void stageShotOfAPlan() {
-        if (qEnvironmentVariableIsEmpty("LXCAD_PLAN_SHOT") || qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-            QSKIP("LXCAD_PLAN_SHOT and LXCAD_SHOTS not set");
+        if (qEnvironmentVariableIsEmpty("LXPLOT_PLAN_SHOT") || qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+            QSKIP("LXPLOT_PLAN_SHOT and LXPLOT_SHOTS not set");
         QTemporaryDir dir;
         Translator translator(dir.path() + "/language");
         Theme theme(dir.path());
         auto *library = new Library(dir.path() + "/library");
         // The fixtures it comes with, as the app has them.
         library->addMissing(":/conventional");
-        // And those of a library of your own, LXCAD_SHOT_LIBRARY=folder.
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_LIBRARY"))
-            library->addMissing(qEnvironmentVariable("LXCAD_SHOT_LIBRARY"));
+        // And those of a library of your own, LXPLOT_SHOT_LIBRARY=folder.
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_LIBRARY"))
+            library->addMissing(qEnvironmentVariable("LXPLOT_SHOT_LIBRARY"));
         for (const QString &name : QDir(library->folder()).entryList({"*.gdtf"}))
             library->loadNow(library->folder() + "/" + name);
         Backend backend(new FakePicker, library);
-        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+        qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
@@ -6481,7 +6485,7 @@ private slots:
         if (!QSGRendererInterface::isApiRhiBased(window->rendererInterface()->graphicsApi()))
             QSKIP("no GPU-backed window here: run it with a display");
         Plan *plan = backend.plan();
-        if (qEnvironmentVariable("LXCAD_PLAN_SHOT") == "arrays") {
+        if (qEnvironmentVariable("LXPLOT_PLAN_SHOT") == "arrays") {
             // Two line arrays under a pipe, before a long wall built in pieces.
             plan->addPipe(-7000, 0, 7000, 0, 10300, "PA");
             plan->addLineArray("la-k2", 12, -4500, 0, 0, 10000);
@@ -6497,13 +6501,13 @@ private slots:
             // A black drape behind, to tell the arrays from in a sketch.
             plan->addShape("drape", -9000, 2000, 9000, 2000);
             plan->clearSelection();
-        } else if (qEnvironmentVariable("LXCAD_PLAN_SHOT") == "gobo") {
-            // Three spots in haze through a gobo, simulated (LXCAD_SHOT_TYPE=a library file).
-            const QString type = qEnvironmentVariable("LXCAD_SHOT_TYPE");
-            plan->addPipe(-4000, 0, 4000, 0, qEnvironmentVariable("LXCAD_SHOT_HEIGHT", "7000").toDouble(), "LX1");
+        } else if (qEnvironmentVariable("LXPLOT_PLAN_SHOT") == "gobo") {
+            // Three spots in haze through a gobo, simulated (LXPLOT_SHOT_TYPE=a library file).
+            const QString type = qEnvironmentVariable("LXPLOT_SHOT_TYPE");
+            plan->addPipe(-4000, 0, 4000, 0, qEnvironmentVariable("LXPLOT_SHOT_HEIGHT", "7000").toDouble(), "LX1");
             // Something to fall on besides the floor: a drape behind, a riser on the right.
             plan->addShape("drape", -8000, 4000, 8000, 4000);
-            if (qEnvironmentVariableIsEmpty("LXCAD_SHOT_STAGE")) {
+            if (qEnvironmentVariableIsEmpty("LXPLOT_SHOT_STAGE")) {
                 plan->addShape("box", 1500, -3000, 4500, -500);
             } else {
                 // A stage in two levels, the back one higher, beside the rig.
@@ -6514,23 +6518,23 @@ private slots:
                 }
                 plan->clearSelection();
             }
-            // Something in the beam: LXCAD_SHOT_BOX=x0,y0,x1,y1,tall (mm).
-            if (const QStringList b = qEnvironmentVariable("LXCAD_SHOT_BOX").split(','); b.size() == 5) {
+            // Something in the beam: LXPLOT_SHOT_BOX=x0,y0,x1,y1,tall (mm).
+            if (const QStringList b = qEnvironmentVariable("LXPLOT_SHOT_BOX").split(','); b.size() == 5) {
                 const QString box = plan->addShape("box", b[0].toDouble(), b[1].toDouble(), b[2].toDouble(), b[3].toDouble());
                 plan->select(box);
                 plan->setSelected("tall", b[4].toDouble());
                 plan->clearSelection();
             }
-            // Models standing in the light: LXCAD_SHOT_PROPS=1.
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PROPS")) {
+            // Models standing in the light: LXPLOT_SHOT_PROPS=1.
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_PROPS")) {
                 const QStringList models{"person", "guitarist", "drummer", "singer", "keyboardist", "lectern", "chair", "person-seated",
                                          "table", "round-table", "high-table", "music-stand", "armchair", "stool", "person-mic"};
                 for (int i = 0; i < models.size(); ++i)
                     plan->addProp(models[i], (i % 5 - 2) * 1800.0, -1500.0 - (i / 5) * 1800.0, 0);
                 plan->clearSelection();
             }
-            // A model from a file, in the middle: LXCAD_SHOT_MODEL=<path>.
-            if (const QString file = qEnvironmentVariable("LXCAD_SHOT_MODEL"); !file.isEmpty()) {
+            // A model from a file, in the middle: LXPLOT_SHOT_MODEL=<path>.
+            if (const QString file = qEnvironmentVariable("LXPLOT_SHOT_MODEL"); !file.isEmpty()) {
                 const QString id = plan->importModel(file);
                 QVERIFY2(!id.isEmpty(), qPrintable(file));
                 const QVector3D size = Props::size(id);
@@ -6539,7 +6543,7 @@ private slots:
                 plan->clearSelection();
             }
             QStringList spots;
-            const int count = std::max(1, qEnvironmentVariableIntValue("LXCAD_SHOT_COUNT") ?: 3);
+            const int count = std::max(1, qEnvironmentVariableIntValue("LXPLOT_SHOT_COUNT") ?: 3);
             for (int i = 0; i < count; ++i) {
                 const QString uuid = plan->addFixture(type, QString(), (i - (count - 1) / 2.0) * (count > 3 ? 7000.0 / (count - 1) : 3000), 0);
                 QVERIFY2(!uuid.isEmpty(), qPrintable(type));
@@ -6551,34 +6555,34 @@ private slots:
             for (const QString &uuid : spots)
                 plan->select(uuid, true);
             backend.simulator()->set("dimmer", 1.0);
-            backend.simulator()->set("tilt", qEnvironmentVariable("LXCAD_SHOT_TILT", "25").toDouble());
-            backend.simulator()->set("gobo", qEnvironmentVariableIntValue("LXCAD_SHOT_GOBO") ?: 3);
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_ZOOM"))
-                backend.simulator()->set("zoom", qEnvironmentVariable("LXCAD_SHOT_ZOOM").toDouble());
-            // Aimed at a point of the scene, LXCAD_SHOT_AIM=x,y,z (centimetres, Y up).
-            if (const QStringList aim = qEnvironmentVariable("LXCAD_SHOT_AIM").split(','); aim.size() == 3)
+            backend.simulator()->set("tilt", qEnvironmentVariable("LXPLOT_SHOT_TILT", "25").toDouble());
+            backend.simulator()->set("gobo", qEnvironmentVariableIntValue("LXPLOT_SHOT_GOBO") ?: 3);
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_ZOOM"))
+                backend.simulator()->set("zoom", qEnvironmentVariable("LXPLOT_SHOT_ZOOM").toDouble());
+            // Aimed at a point of the scene, LXPLOT_SHOT_AIM=x,y,z (centimetres, Y up).
+            if (const QStringList aim = qEnvironmentVariable("LXPLOT_SHOT_AIM").split(','); aim.size() == 3)
                 QVERIFY(backend.simulator()->aimAt(QVector3D(aim[0].toFloat(), aim[1].toFloat(), aim[2].toFloat())));
             plan->clearSelection();
         } else {
-            QVERIFY(plan->load(qEnvironmentVariable("LXCAD_PLAN_SHOT")));
+            QVERIFY(plan->load(qEnvironmentVariable("LXPLOT_PLAN_SHOT")));
         }
         window->setProperty("mode", 2);
         QTest::qWait(1500);
-        // How fast it draws, simulated: LXCAD_SHOT_PERF=part of a type's name,
+        // How fast it draws, simulated: LXPLOT_SHOT_PERF=part of a type's name,
         // those fixtures lit through a gobo, the camera turning; frames a second
-        // with LXCAD_SHOT_SHADOWS beams shadowed (16 unless set).
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PERF")) {
+        // with LXPLOT_SHOT_SHADOWS beams shadowed (16 unless set).
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_PERF")) {
             QStringList lit;
             for (const Fixture &f : plan->fixtures())
-                if (f.type.contains(qEnvironmentVariable("LXCAD_SHOT_PERF"), Qt::CaseInsensitive))
+                if (f.type.contains(qEnvironmentVariable("LXPLOT_SHOT_PERF"), Qt::CaseInsensitive))
                     lit << f.uuid;
             backend.simulator()->setActive(true);
             plan->selectFixtures(lit);
             backend.simulator()->set("dimmer", 1.0);
-            backend.simulator()->set("gobo", qEnvironmentVariableIntValue("LXCAD_SHOT_GOBO") ?: 3);
+            backend.simulator()->set("gobo", qEnvironmentVariableIntValue("LXPLOT_SHOT_GOBO") ?: 3);
             plan->clearSelection();
-            if (auto *atlas = window->findChild<QObject *>("shadowAtlas"); atlas && qEnvironmentVariableIsSet("LXCAD_SHOT_SHADOWS"))
-                atlas->setProperty("most", qEnvironmentVariableIntValue("LXCAD_SHOT_SHADOWS"));
+            if (auto *atlas = window->findChild<QObject *>("shadowAtlas"); atlas && qEnvironmentVariableIsSet("LXPLOT_SHOT_SHADOWS"))
+                atlas->setProperty("most", qEnvironmentVariableIntValue("LXPLOT_SHOT_SHADOWS"));
             QTest::qWait(1500);
             auto *camera = window->findChild<QObject *>("camera3d");
             QVERIFY(camera);
@@ -6595,24 +6599,24 @@ private slots:
             }
             qDebug("PERF %d fixtures lit, %d frames in %lld ms: %.1f fps", int(lit.size()), frames, clock.elapsed(),
                    frames * 1000.0 / std::max<qint64>(1, clock.elapsed()));
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/perf.png");
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/perf.png");
             return;
         }
-        window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d.png");
+        window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/plan3d.png");
         window->setProperty("sketch3d", true);
-        // In black and white: LXCAD_SHOT_MONO=1.
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_MONO"))
+        // In black and white: LXPLOT_SHOT_MONO=1.
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_MONO"))
             window->setProperty("sketchMono", true);
-        // By hand: LXCAD_SHOT_HAND=0 to 2.
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_HAND"))
-            window->setProperty("sketchHand", qEnvironmentVariable("LXCAD_SHOT_HAND").toDouble());
-        // Hatched: LXCAD_SHOT_HATCH=0 to 1.
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_HATCH"))
-            window->setProperty("sketchHatch", qEnvironmentVariable("LXCAD_SHOT_HATCH").toDouble());
+        // By hand: LXPLOT_SHOT_HAND=0 to 2.
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_HAND"))
+            window->setProperty("sketchHand", qEnvironmentVariable("LXPLOT_SHOT_HAND").toDouble());
+        // Hatched: LXPLOT_SHOT_HATCH=0 to 1.
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_HATCH"))
+            window->setProperty("sketchHatch", qEnvironmentVariable("LXPLOT_SHOT_HATCH").toDouble());
         QTest::qWait(800);
-        window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-sketch.png");
-        // Nearer: LXCAD_SHOT_AT=x,y,z (scene units, 10 mm) looked at from LXCAD_SHOT_FROM=pitch,yaw,distance.
-        if (const QStringList at = qEnvironmentVariable("LXCAD_SHOT_AT").split(','), from = qEnvironmentVariable("LXCAD_SHOT_FROM").split(',');
+        window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/plan3d-sketch.png");
+        // Nearer: LXPLOT_SHOT_AT=x,y,z (scene units, 10 mm) looked at from LXPLOT_SHOT_FROM=pitch,yaw,distance.
+        if (const QStringList at = qEnvironmentVariable("LXPLOT_SHOT_AT").split(','), from = qEnvironmentVariable("LXPLOT_SHOT_FROM").split(',');
             at.size() == 3 && from.size() == 3) {
             QObject *orbit = window->findChild<QObject *>("orbit"), *camera = window->findChild<QObject *>("camera3d");
             QVERIFY(orbit && camera);
@@ -6620,26 +6624,26 @@ private slots:
             orbit->setProperty("eulerRotation", QVector3D(from[0].toFloat(), from[1].toFloat(), 0));
             camera->setProperty("position", QVector3D(0, 0, from[2].toFloat()));
             QTest::qWait(600);
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near-sketch.png");
-            // And as a page of the PDF: LXCAD_SHOT_PDF=1.
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PDF")) {
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/plan3d-near-sketch.png");
+            // And as a page of the PDF: LXPLOT_SHOT_PDF=1.
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_PDF")) {
                 QObject *add = window->findChild<QObject *>("shotAdd");
                 QVERIFY(add);
                 QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
                 QTest::qWait(3000);
-                QVERIFY(plan->exportPdf(qEnvironmentVariable("LXCAD_SHOTS") + "/plan.pdf"));
+                QVERIFY(plan->exportPdf(qEnvironmentVariable("LXPLOT_SHOTS") + "/plan.pdf"));
             }
             window->setProperty("sketch3d", false);
             QTest::qWait(600);
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_FLIP"))
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_FLIP"))
                 if (QObject *view3d = window->findChild<QObject *>("view3d"))
-                    view3d->parent()->setProperty("shadowFlip", qEnvironmentVariable("LXCAD_SHOT_FLIP").toDouble());
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-window.png");
-            // The plan too, from above: LXCAD_SHOT_PLAN=1.
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PLAN")) {
+                    view3d->parent()->setProperty("shadowFlip", qEnvironmentVariable("LXPLOT_SHOT_FLIP").toDouble());
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/plan3d-window.png");
+            // The plan too, from above: LXPLOT_SHOT_PLAN=1.
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOT_PLAN")) {
                 window->setProperty("mode", 0);
                 QTest::qWait(800);
-                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan2d.png");
+                window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/plan2d.png");
                 window->setProperty("mode", 2);
                 QTest::qWait(800);
             }
@@ -6652,7 +6656,7 @@ private slots:
                 const QRectF r = view3d ? view3d->mapRectToScene(view3d->boundingRect()) : QRectF();
                 const qreal dpr = window->devicePixelRatio();
                 window->grabWindow().copy(QRectF(r.topLeft() * dpr, r.size() * dpr).toRect())
-                    .save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near.png");
+                    .save(qEnvironmentVariable("LXPLOT_SHOTS") + "/plan3d-near.png");
             }
         }
         plan->clearSelection();
@@ -6665,15 +6669,15 @@ private slots:
         auto *library = new Library(dir.path() + "/library");
         Backend backend(new FakePicker, library);
         library->loadNow(writeGdtf(library->folder()));
-        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+        qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
@@ -6734,15 +6738,15 @@ private slots:
         library->addMissing(":/conventional");
         const QString zoom = "Oxo@ColorZoom_180_W@LXCAD_1.gdtf";
         library->loadNow(library->folder() + "/" + zoom);
-        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+        qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
@@ -6788,15 +6792,15 @@ private slots:
         Theme theme(dir.path());
         auto *library = new Library(dir.path() + "/library");
         Backend backend(new FakePicker, library);
-        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+        qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         QStringList warnings;
         connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
@@ -6825,15 +6829,15 @@ private slots:
         QTRY_VERIFY(item(window->contentItem(), "lineArraySection") && item(window->contentItem(), "lineArraySection")->isVisible());
         QVERIFY(item(window->contentItem(), "arraySplay0") && item(window->contentItem(), "arraySplay0")->isVisible());
         QVERIFY(!item(window->contentItem(), "shapeWidth")->isVisible());
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS")) {
             QTest::qWait(300);
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/linearray-top.png");
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/linearray-top.png");
             window->setProperty("plotView", "side");
             QTest::qWait(300);
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/linearray-side.png");
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/linearray-side.png");
             window->setProperty("plotView", "front");
             QTest::qWait(300);
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/linearray-front.png");
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/linearray-front.png");
         }
         // Subs flown and put back by their box in the inspector, which shows each as it is.
         const QString subs = plan->addSubs("la-ks28", 4, 2, 0, 0, 0);
@@ -6849,12 +6853,12 @@ private slots:
             QCOMPARE(plan->lineArrayInfo(subs, 0).value("count").toInt(), 8);
             QTRY_VERIFY(item(window->contentItem(), "arrayFlown")->isVisible());
             QVERIFY(item(window->contentItem(), "arrayFlown")->property("checked").toBool());
-            if (round == 0 && !qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+            if (round == 0 && !qEnvironmentVariableIsEmpty("LXPLOT_SHOTS")) {
                 plan->setLineArray(subs, "cardioid", true);
                 for (const char *view : {"top", "side", "front"}) {
                     window->setProperty("plotView", view);
                     QTest::qWait(300);
-                    window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/flownsubs-" + view + ".png");
+                    window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/flownsubs-" + view + ".png");
                 }
             }
             toggle("arrayFlown");
@@ -6881,8 +6885,8 @@ private slots:
             // Elevation mm (across, up) to the page: 1:20, up the page, the floor near its foot.
             plan.paintSketch3d(painter, QRectF(0, 0, 800, 800), 1, "side", QTransform(0.05, 0, 0, -0.05, 400, 750), 0);
             painter.end();
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-                page.save(qEnvironmentVariable("LXCAD_SHOTS") + QString("/preview-side-%1.png").arg(splay));
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+                page.save(qEnvironmentVariable("LXPLOT_SHOTS") + QString("/preview-side-%1.png").arg(splay));
             int left = 800, right = -1;
             for (int y = 0; y < 800; ++y)
                 for (int x = 0; x < 800; ++x)
@@ -6947,9 +6951,9 @@ private slots:
         QVERIFY(find(plan, someone).size().width() > 1200);
         QVERIFY(find(plan, someone).middle().manhattanLength() < 1);
         // Kept in the file and in MVR, the same model, size, place and turn.
-        QVERIFY(plan.save(dir.path() + "/props.lxcad"));
+        QVERIFY(plan.save(dir.path() + "/props.lxplot"));
         Plan again(&library);
-        QVERIFY(again.load(dir.path() + "/props.lxcad"));
+        QVERIFY(again.load(dir.path() + "/props.lxplot"));
         QCOMPARE(find(again, someone).propModel, QString("drummer"));
         const QString mvr = dir.path() + "/props.mvr";
         QVERIFY(plan.exportMvr(mvr));
@@ -6988,9 +6992,9 @@ private slots:
         };
         QVERIFY(coloured(image) > 0);
         QCOMPARE(coloured(mono), 0);
-        QVERIFY(plan.save(dir.path() + "/mono.lxcad"));
+        QVERIFY(plan.save(dir.path() + "/mono.lxplot"));
         Plan monoAgain(&library);
-        QVERIFY(monoAgain.load(dir.path() + "/mono.lxcad"));
+        QVERIFY(monoAgain.load(dir.path() + "/mono.lxplot"));
         QVERIFY(monoAgain.sketchMono());
         plan.undo();
         QVERIFY(!plan.sketchMono());
@@ -7073,8 +7077,8 @@ private slots:
         const QString uuid = plan.addProp(obj, 2000, 1000, 0);
         QVERIFY(!uuid.isEmpty());
         QVERIFY(std::abs(find(plan, uuid).tall - 750) < 1);
-        QVERIFY(plan.save(dir.path() + "/imported.lxcad"));
-        QFile saved(dir.path() + "/imported.lxcad");
+        QVERIFY(plan.save(dir.path() + "/imported.lxplot"));
+        QFile saved(dir.path() + "/imported.lxplot");
         QVERIFY(saved.open(QIODevice::ReadOnly));
         const QJsonObject meshes = QJsonDocument::fromJson(saved.readAll()).object().value("propMeshes").toObject();
         QCOMPARE(meshes.keys(), QStringList{obj});
@@ -7082,7 +7086,7 @@ private slots:
         QVERIFY(Props::addImportedData("imported-again", "again", Props::importedData(obj)));
         QVERIFY((Props::size("imported-again") - sizeOf(obj)).length() < 0.5f);
         Plan again(&library);
-        QVERIFY(again.load(dir.path() + "/imported.lxcad"));
+        QVERIFY(again.load(dir.path() + "/imported.lxplot"));
         QCOMPARE(find(again, uuid).propModel, obj);
         QVERIFY(plan.exportMvr(dir.path() + "/imported.mvr"));
         Plan back(&library);
@@ -7129,7 +7133,7 @@ private slots:
         {
             const QByteArray glb = Zip::read(dir.path() + "/crate.mvr", [&] {
                 for (const QString &name : Zip::list(dir.path() + "/crate.mvr"))
-                    if (name.startsWith("lxcad_prop_" + crate))
+                    if (name.startsWith("lxplot_prop_" + crate))
                         return name;
                 return QString();
             }());
@@ -7374,9 +7378,9 @@ private slots:
         const QTransform t(0.02, 0, 0, -0.02, 500, 550);
         plan.paintSketch3d(painter, QRectF(0, 0, 1000, 600), 1, "front", t, 0);
         painter.end();
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
-            page.save(qEnvironmentVariable("LXCAD_SHOTS") + "/wall-front.png");
-            QVERIFY(plan.save(qEnvironmentVariable("LXCAD_SHOTS") + "/wall-doors.lxcad"));
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS")) {
+            page.save(qEnvironmentVariable("LXPLOT_SHOTS") + "/wall-front.png");
+            QVERIFY(plan.save(qEnvironmentVariable("LXPLOT_SHOTS") + "/wall-doors.lxplot"));
         }
         const int top = qRound(t.map(QPointF(0, 7000)).y()), bottom = qRound(t.map(QPointF(0, 3000)).y());
         const int left = qRound(t.map(QPointF(-6000, 0)).x()), right = qRound(t.map(QPointF(6000, 0)).x());
@@ -7388,8 +7392,8 @@ private slots:
             if (dark > (bottom - top) / 2)
                 lines << x;
         }
-        // A plan of one's own, from the side, for a look (LXCAD_WALL_PLAN, LXCAD_SHOTS).
-        if (const QString own = qEnvironmentVariable("LXCAD_WALL_PLAN"); !own.isEmpty()) {
+        // A plan of one's own, from the side, for a look (LXPLOT_WALL_PLAN, LXPLOT_SHOTS).
+        if (const QString own = qEnvironmentVariable("LXPLOT_WALL_PLAN"); !own.isEmpty()) {
             Plan other(&library);
             QVERIFY(other.load(own));
             QImage side(3000, 900, QImage::Format_RGB32);
@@ -7397,7 +7401,7 @@ private slots:
             QPainter p(&side);
             other.paintSketch3d(p, QRectF(0, 0, 3000, 900), 1, "side", QTransform(0.075, 0, 0, -0.075, 1500, 850), 0);
             p.end();
-            side.save(qEnvironmentVariable("LXCAD_SHOTS") + "/own-side.png");
+            side.save(qEnvironmentVariable("LXPLOT_SHOTS") + "/own-side.png");
         }
         QVERIFY2(lines.isEmpty(), qPrintable(QString("lines at %1").arg([&] { QStringList l; for (int x : lines) l << QString::number(x); return l.join(' '); }())));
     }
@@ -7571,15 +7575,15 @@ private slots:
         Theme theme(dir.path());
         auto *library = new Library(dir.path() + "/library");
         Backend backend(new FakePicker, library);
-        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+        qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
@@ -7656,15 +7660,15 @@ private slots:
         Theme theme(dir.path());
         auto *library = new Library(dir.path() + "/library");
         Backend backend(new FakePicker, library);
-        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+        qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", "owned by the backend");
         QQmlApplicationEngine engine;
         QStringList warnings;
         connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
@@ -7730,9 +7734,9 @@ private slots:
         tap(at(1000, 40));
         QVERIFY(window->property("picked").toMap().value("straight").toBool());
         QVERIFY(item(window->contentItem(), "pickSub")->isVisible());
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS")) {
             QTest::qWait(100);
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/pick.png");
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/pick.png");
         }
         press("pickWall");
         QCOMPARE(plan->tapes().size(), 1);
@@ -7848,15 +7852,15 @@ private slots:
         auto *library = new Library(dir.path() + "/library");
         Backend backend(new FakePicker, library);
         library->loadNow(writeGdtf(library->folder()));
-        qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-        qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-        qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-        qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-        qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-        qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-        qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-        qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-        qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", "owned by the backend");
+        qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+        qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+        qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+        qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+        qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+        qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+        qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+        qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+        qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", "owned by the backend");
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -8213,9 +8217,9 @@ private slots:
             }
             // F1 opens the guide, in English or French; its sections listed, searched.
             {
-                QVERIFY(backend.guide("en").startsWith("# LXCAD user guide"));
+                QVERIFY(backend.guide("en").startsWith("# LXPlot user guide"));
                 QVERIFY(backend.guide("fr").startsWith("# Guide d'utilisation"));
-                QVERIFY(backend.guide("xx").startsWith("# LXCAD user guide"));
+                QVERIFY(backend.guide("xx").startsWith("# LXPlot user guide"));
                 QVERIFY(!backend.version().isEmpty());
                 QTest::keyClick(window, Qt::Key_F1);
                 QVERIFY(item(window->contentItem(), "gearButton"));
@@ -8286,8 +8290,8 @@ private slots:
             QVERIFY(backend.plan()->pagePortrait("top") && !backend.plan()->pagePortrait("3d"));
             QTRY_VERIFY(portrait->property("highlighted").toBool());
             QTest::qWait(100);
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/portrait.png");
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/portrait.png");
             backend.plan()->undo();
             QVERIFY(!backend.plan()->pagePortrait("top"));
             // The pages, small: the first dragged after the second, one taken out, one opened.
@@ -8295,8 +8299,8 @@ private slots:
             auto *grid = item(window->contentItem(), "pageGrid");
             QTRY_VERIFY(grid->isVisible() && item(window->contentItem(), "pageTile_1"));
             QTest::qWait(100);
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/pages.png");
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/pages.png");
             const QStringList pagesBefore = backend.plan()->sheetPageList();
             auto *tile0 = item(window->contentItem(), "pageTile_0");
             auto *tile1 = item(window->contentItem(), "pageTile_1");
@@ -8307,8 +8311,8 @@ private slots:
             QTest::mousePress(window, Qt::LeftButton, {}, grab);
             for (int i = 1; i <= 16; ++i)
                 QTest::mouseMove(window, grab + (drop - grab) * i / 16, 5);
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/dragging.png");
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/dragging.png");
             QTest::mouseRelease(window, Qt::LeftButton, {}, drop);
             QStringList reordered = pagesBefore;
             reordered.move(0, 1);
@@ -8341,8 +8345,8 @@ private slots:
             auto *cell = item(window->contentItem(), "cell_0_patch");
             QTRY_VERIFY(cell && cell->isVisible() && cell->width() > 0);
             const QString first = backend.plan()->rows().first().toMap().value("uuid").toString();
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/patch.png");
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/patch.png");
             {
                 const QPoint at = cell->mapToScene(QPointF(cell->width() / 2, cell->height() / 2)).toPoint();
                 QTest::mouseMove(window, at);
@@ -8388,8 +8392,8 @@ private slots:
             // Numbered on and patched on from the bar above the list.
             auto *ids = item(window->contentItem(), "severalIds");
             QTRY_VERIFY(ids->isVisible());
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/several.png");
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+                window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/several.png");
             ids->forceActiveFocus();
             for (const char ch : QByteArray("41"))
                 QTest::keyClick(window, ch);
@@ -8440,8 +8444,8 @@ private slots:
         QTest::keyClick(window, Qt::Key_G);
         QTRY_VERIFY(share->property("opened").toBool());
         QTest::qWait(300);
-        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS"))
-            window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/share.png");
+        if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS"))
+            window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/share.png");
         // The User box hides users' files.
         auto *userBox = item(window->contentItem(), "shareShowUser");
         QVERIFY(userBox);
@@ -8473,9 +8477,9 @@ private slots:
             tap("makerProlyte");
             tap("shapetriangle");
             QTRY_COMPARE(list->property("count").toInt(), 1 + 3); // H30D, X30D, H40D
-            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOTS")) {
+            if (!qEnvironmentVariableIsEmpty("LXPLOT_SHOTS")) {
                 QTest::qWait(100);
-                window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/picker.png");
+                window->grabWindow().save(qEnvironmentVariable("LXPLOT_SHOTS") + "/picker.png");
             }
             QTest::qWait(100);
             tap("truss_prolyte-h30d");
@@ -8646,9 +8650,9 @@ private slots:
 
         // A saved plan shows under Recent; a copy left by a crash comes back
         // through the window as the plan, unsaved.
-        QVERIFY(backend.plan()->save(dir.path() + "/window.lxcad"));
+        QVERIFY(backend.plan()->save(dir.path() + "/window.lxplot"));
         QTRY_VERIFY(item(window->contentItem(), "recentButton")->isVisible());
-        const QString left = backend.recovery()->folder() + "/left.lxcad-recovery";
+        const QString left = backend.recovery()->folder() + "/left.lxplot-recovery";
         QJsonObject copy{{"of", ""}, {"name", "left"}, {"savedAt", "2026-12-12T05:40:00"}};
         Plan crashed(library);
         crashed.addFixture("Acme@Probe@1.gdtf", "", 0, 0);
@@ -8776,5 +8780,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(LxcadTests)
-#include "lxcad_tests.moc"
+QTEST_MAIN(LxplotTests)
+#include "lxplot_tests.moc"

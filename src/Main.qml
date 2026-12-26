@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
-import Lxcad
+import Lxplot
 
 ApplicationWindow {
     id: win
@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 560
     visible: true
-    title: (plan.dirty ? "• " : "") + plan.displayName + " — LXCAD"
+    title: (plan.dirty ? "• " : "") + plan.displayName + " — LXPlot"
     color: theme.background
 
     // The sketch's detail, seen as it will go in the PDF: from outlines only
@@ -829,7 +829,7 @@ ApplicationWindow {
                             MenuSeparator {}
                             MenuItem {
                                 objectName: "gearVersion"
-                                text: qsTr("LXCAD version %1").arg(backend.version)
+                                text: qsTr("LXPlot version %1").arg(backend.version)
                                 enabled: false
                             }
                         }
@@ -4333,7 +4333,7 @@ ApplicationWindow {
         id: lastDialog
         objectName: "lastDialog"
         property string file
-        readonly property string name: file.replace(/^.*\//, "").replace(/\.(lxcad|rigplan)$/, "")
+        readonly property string name: file.replace(/^.*\//, "").replace(/\.(lxplot|lxcad|rigplan)$/, "")
         anchors.centerIn: Overlay.overlay
         modal: true
         title: qsTr("Open %1?").arg(name)
@@ -4353,7 +4353,7 @@ ApplicationWindow {
         }
     }
 
-    // Work left unsaved when LXCAD last stopped (a crash, a power cut):
+    // Work left unsaved when LXPlot last stopped (a crash, a power cut):
     // brought back, thrown away, or kept for the next start. One at a time.
     readonly property var recoverable: backend.recovery.left.length > 0 ? backend.recovery.left[0] : null
     Timer {
@@ -4395,7 +4395,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 color: win.muted
                 text: win.recoverable
-                      ? qsTr("LXCAD stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.", "", win.recoverable.fixtures)
+                      ? qsTr("LXPlot stopped before these changes were saved. The copy is from %1 and has %Ln fixtures.", "", win.recoverable.fixtures)
                             .arg(win.recoverable.savedAt.toLocaleString(Qt.locale(), Locale.ShortFormat))
                       : ""
             }

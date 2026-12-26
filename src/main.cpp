@@ -1,4 +1,4 @@
-// lxcad: lighting plans from GDTF fixture types, exported to MVR, PDF and CSV.
+// lxplot: lighting plans from GDTF fixture types, exported to MVR, PDF and CSV.
 
 #include <QDir>
 #include <QFileInfo>
@@ -38,27 +38,30 @@
 #include "translator.h"
 
 namespace {
-// The app was called Rig Plan: its settings, library, recovery copies and
-// caches move to LXCAD's folders once, the first time it starts.
-void moveFromRigPlan() {
+// The app was called Rig Plan, then LXCAD: its settings, library, recovery
+// copies and caches move to LXPlot's folders once, the first time it starts.
+void moveFromOldNames() {
     const QList<QPair<QStandardPaths::StandardLocation, QStandardPaths::StandardLocation>> places = {
         {QStandardPaths::GenericConfigLocation, QStandardPaths::AppConfigLocation},
         {QStandardPaths::GenericDataLocation, QStandardPaths::AppLocalDataLocation},
         {QStandardPaths::GenericCacheLocation, QStandardPaths::GenericCacheLocation},
     };
-    for (const auto &[generic, own] : places) {
-        const QString from = QStandardPaths::writableLocation(generic) + QStringLiteral("/rigplan");
-        const QString to = own == generic ? QStandardPaths::writableLocation(generic) + QStringLiteral("/lxcad")
-                                          : QStandardPaths::writableLocation(own);
-        if (from == to || !QFileInfo(from).isDir() || QFileInfo::exists(to))
-            continue;
-        QDir().mkpath(QFileInfo(to).path());
-        if (!QDir().rename(from, to))
-            continue;
-        // Unsaved work left by LXCAD, under LXCAD's name.
-        QDir recovery(to + QStringLiteral("/recovery"));
-        for (const QFileInfo &f : recovery.entryInfoList({QStringLiteral("*.rigplan-recovery")}, QDir::Files))
-            recovery.rename(f.fileName(), f.completeBaseName() + QStringLiteral(".lxcad-recovery"));
+    // The latest name first: its folders are the ones in use.
+    for (const QString &name : {QStringLiteral("lxcad"), QStringLiteral("rigplan")}) {
+        for (const auto &[generic, own] : places) {
+            const QString from = QStandardPaths::writableLocation(generic) + QLatin1Char('/') + name;
+            const QString to = own == generic ? QStandardPaths::writableLocation(generic) + QStringLiteral("/lxplot")
+                                              : QStandardPaths::writableLocation(own);
+            if (from == to || !QFileInfo(from).isDir() || QFileInfo::exists(to))
+                continue;
+            QDir().mkpath(QFileInfo(to).path());
+            if (!QDir().rename(from, to))
+                continue;
+            // Unsaved work left under the old name.
+            QDir recovery(to + QStringLiteral("/recovery"));
+            for (const QFileInfo &f : recovery.entryInfoList({QStringLiteral("*.%1-recovery").arg(name)}, QDir::Files))
+                recovery.rename(f.fileName(), f.completeBaseName() + QStringLiteral(".lxplot-recovery"));
+        }
     }
 }
 } // namespace
@@ -72,7 +75,7 @@ int main(int argc, char *argv[]) {
     if (command) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
 #ifdef Q_OS_WIN
-        // LXCAD.exe is a windowed program: a command's output goes to the
+        // LXPlot.exe is a windowed program: a command's output goes to the
         // console it was typed in, when there is one.
         if (AttachConsole(ATTACH_PARENT_PROCESS)) {
             FILE *stream = nullptr;
@@ -88,16 +91,16 @@ int main(int argc, char *argv[]) {
 #else
     QGuiApplication app(argc, argv);
 #endif
-    app.setApplicationName("lxcad");
-    app.setApplicationVersion(QStringLiteral(LXCAD_VERSION));
+    app.setApplicationName("lxplot");
+    app.setApplicationVersion(QStringLiteral(LXPLOT_VERSION));
 
-    // Matches the window to lxcad.desktop, so the compositor (Wayland app_id)
+    // Matches the window to lxplot.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("lxcad");
-    app.setWindowIcon(QIcon::fromTheme("lxcad", QIcon(":/lxcad.svg")));
+    app.setDesktopFileName("lxplot");
+    app.setWindowIcon(QIcon::fromTheme("lxplot", QIcon(":/lxplot.svg")));
 
-    moveFromRigPlan();
+    moveFromOldNames();
     if (command)
         return Cli::run(app.arguments());
 
@@ -119,15 +122,15 @@ int main(int argc, char *argv[]) {
 #endif
     backend.library()->reload();
     backend.share()->start();
-    qmlRegisterType<PlanView>("Lxcad", 1, 0, "PlanView");
-    qmlRegisterType<SheetView>("Lxcad", 1, 0, "SheetView");
-    qmlRegisterType<TrussGeometry>("Lxcad", 1, 0, "TrussGeometry");
-    qmlRegisterType<DrapeGeometry>("Lxcad", 1, 0, "DrapeGeometry");
-    qmlRegisterType<PrismGeometry>("Lxcad", 1, 0, "PrismGeometry");
-    qmlRegisterType<DetailGeometry>("Lxcad", 1, 0, "DetailGeometry");
-    qmlRegisterType<PropLook>("Lxcad", 1, 0, "PropLook");
-    qmlRegisterType<UnderlayGeometry>("Lxcad", 1, 0, "UnderlayGeometry");
-    qmlRegisterUncreatableType<Plan>("Lxcad", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
+    qmlRegisterType<PlanView>("Lxplot", 1, 0, "PlanView");
+    qmlRegisterType<SheetView>("Lxplot", 1, 0, "SheetView");
+    qmlRegisterType<TrussGeometry>("Lxplot", 1, 0, "TrussGeometry");
+    qmlRegisterType<DrapeGeometry>("Lxplot", 1, 0, "DrapeGeometry");
+    qmlRegisterType<PrismGeometry>("Lxplot", 1, 0, "PrismGeometry");
+    qmlRegisterType<DetailGeometry>("Lxplot", 1, 0, "DetailGeometry");
+    qmlRegisterType<PropLook>("Lxplot", 1, 0, "PropLook");
+    qmlRegisterType<UnderlayGeometry>("Lxplot", 1, 0, "UnderlayGeometry");
+    qmlRegisterUncreatableType<Plan>("Lxplot", 1, 0, "Plan", QStringLiteral("The backend owns the plan"));
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

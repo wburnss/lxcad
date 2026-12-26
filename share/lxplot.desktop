@@ -1,18 +1,18 @@
 [Desktop Entry]
 Type=Application
-Name=LXCAD
-Name[fr]=LXCAD
+Name=LXPlot
+Name[fr]=LXPlot
 Comment=Lighting plans from GDTF fixtures, exported to MVR, PDF and CSV
 Comment[fr]=Plans lumière à partir de projecteurs GDTF, exportés en MVR, PDF et CSV
-Exec=lxcad %f
-Icon=lxcad
+Exec=lxplot %f
+Icon=lxplot
 Terminal=false
 Categories=Graphics;Engineering;
 Keywords=lighting;plot;gdtf;mvr;dmx;patch;
-StartupWMClass=lxcad
+StartupWMClass=lxplot
 Actions=nvidia;
 
 [Desktop Action nvidia]
 Name=Run on the NVIDIA card
 Name[fr]=Lancer sur la carte NVIDIA
-Exec=env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json __VK_LAYER_NV_optimus=NVIDIA_only lxcad %f
+Exec=env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json __VK_LAYER_NV_optimus=NVIDIA_only lxplot %f

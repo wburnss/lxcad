@@ -22,7 +22,7 @@ Mesh, box, frustum, glb, mul, T, Rx, BEAM_OUT, text, centred, thumbnail = (
     conv.Mesh, conv.box, conv.frustum, conv.glb, conv.mul, conv.T, conv.Rx, conv.BEAM_OUT, conv.text, conv.centred, conv.thumbnail)
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "Oxo@ColorZoom_180_W@LXCAD_1.gdtf"
-TIP = 45  # the body tipped toward the front, as LXCAD's conventionals hang
+TIP = 45  # the body tipped toward the front, as LXPlot's conventionals hang
 
 # ------------------------------------------------------------ shape (metres, GDTF axes: X across, -Y front, Z up)
 # From the dimension drawing: the body 245 across, 239 deep and its handle 20

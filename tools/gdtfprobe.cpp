@@ -1,4 +1,4 @@
-// Prints what lxcad reads from .gdtf files, to check the parser by hand.
+// Prints what lxplot reads from .gdtf files, to check the parser by hand.
 #include <QCoreApplication>
 #include <QTextStream>
 #include "gdtf.h"

@@ -20,7 +20,7 @@ struct Fixture;
 
 // The rig lit as DMX says: each fixture's GDTF mode read from its channels,
 // its yoke and head turned on pan and tilt, its beams given their intensity,
-// color, zoom and shutter. The DMX is LXCAD's own: a programmer sets values
+// color, zoom and shutter. The DMX is LXPlot's own: a programmer sets values
 // on the selected fixtures (intensity, position, color, zoom, strobe), and
 // each fixture's channels are worked out from its GDTF mode as a console
 // would send them.

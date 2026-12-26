@@ -113,7 +113,7 @@ QByteArray write(const Mesh &mesh, const QColor &color, bool flat) {
     }
     const QJsonObject gltf{
         {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")},
-                                              {QStringLiteral("generator"), QStringLiteral("lxcad")}}},
+                                              {QStringLiteral("generator"), QStringLiteral("lxplot")}}},
         {QStringLiteral("scene"), 0},
         {QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}}},
         {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("mesh"), 0}}}},
@@ -225,7 +225,7 @@ QByteArray writeMaterials(const Mesh &mesh) {
     }
     align();
     QJsonObject gltf{
-        {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")}, {QStringLiteral("generator"), QStringLiteral("lxcad")}}},
+        {QStringLiteral("asset"), QJsonObject{{QStringLiteral("version"), QStringLiteral("2.0")}, {QStringLiteral("generator"), QStringLiteral("lxplot")}}},
         {QStringLiteral("scene"), 0},
         {QStringLiteral("scenes"), QJsonArray{QJsonObject{{QStringLiteral("nodes"), QJsonArray{0}}}}},
         {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("mesh"), 0}}}},
