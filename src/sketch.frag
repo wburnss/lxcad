@@ -73,6 +73,19 @@ vec2 sketchStray(vec2 uv, float seed)
     return n * 2.0 * hand / INPUT_SIZE;
 }
 
+// How crowded with lines it is around uv, 0 to 1: a line or two crossing is
+// near 0, a grid of pipes seen at a graze near 1.
+float sketchCrowd(vec2 uv, vec2 px)
+{
+    float ink = 0.0;
+    // Points spread evenly over a disc (a sunflower's seeds), a few lines wide.
+    for (int i = 0; i < 16; ++i) {
+        float a = float(i) * 2.39996;
+        ink += sketchEdge(uv + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 16.0) * 9.0 * px, px);
+    }
+    return ink / 16.0;
+}
+
 // Where the point seen at uv is in the scene.
 vec3 sketchWorld(vec2 uv)
 {
@@ -152,8 +165,13 @@ void MAIN()
         // The pen pressed harder or lighter: the line wider or finer.
         // (More by hand: wider waves, finer and heavier, a second stroke.)
         float width = mix(0.5, 1.0 + 0.6 * handAmount, sketchNoise(at * 1.3 + vec2(13.0, 77.0)));
-        edge = sketchEdge(uv + sketchStray(uv, 0.0), px * width);
+        vec2 strayed = uv + sketchStray(uv, 0.0);
+        edge = sketchEdge(strayed, px * width);
         float lifted = mix(0.45, 1.0, smoothstep(0.08, 0.2, sketchNoise(at * 9.0 + vec2(5.0, 9.0))));
+        // Only along lines that stand apart: where they crowd into a dark mass,
+        // a lifted pen is not a gap in a line but a pale blot over them all.
+        if (edge > 0.0 && lifted < 1.0)
+            lifted = mix(lifted, 1.0, smoothstep(0.3, 0.55, sketchCrowd(strayed, px)));
         float pressure = mix(0.75, 1.0, sketchNoise(at * 0.8 + vec2(31.0, 2.0)));
         edge *= lifted * pressure;
         // Gone over again, here and there, a little beside the first.
