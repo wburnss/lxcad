@@ -6606,6 +6606,9 @@ private slots:
         // By hand: LXCAD_SHOT_HAND=0 to 2.
         if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_HAND"))
             window->setProperty("sketchHand", qEnvironmentVariable("LXCAD_SHOT_HAND").toDouble());
+        // Hatched: LXCAD_SHOT_HATCH=0 to 1.
+        if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_HATCH"))
+            window->setProperty("sketchHatch", qEnvironmentVariable("LXCAD_SHOT_HATCH").toDouble());
         QTest::qWait(800);
         window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-sketch.png");
         // Nearer: LXCAD_SHOT_AT=x,y,z (scene units, 10 mm) looked at from LXCAD_SHOT_FROM=pitch,yaw,distance.
@@ -6618,6 +6621,14 @@ private slots:
             camera->setProperty("position", QVector3D(0, 0, from[2].toFloat()));
             QTest::qWait(600);
             window->grabWindow().save(qEnvironmentVariable("LXCAD_SHOTS") + "/plan3d-near-sketch.png");
+            // And as a page of the PDF: LXCAD_SHOT_PDF=1.
+            if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_PDF")) {
+                QObject *add = window->findChild<QObject *>("shotAdd");
+                QVERIFY(add);
+                QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
+                QTest::qWait(3000);
+                QVERIFY(plan->exportPdf(qEnvironmentVariable("LXCAD_SHOTS") + "/plan.pdf"));
+            }
             window->setProperty("sketch3d", false);
             QTest::qWait(600);
             if (!qEnvironmentVariableIsEmpty("LXCAD_SHOT_FLIP"))

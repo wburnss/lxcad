@@ -28,6 +28,8 @@ Item {
     // How much the sketch looks drawn by hand, 0 (straight lines) to 2: its
     // lines curved, unfinished, pressed unevenly.
     property real sketchHand: 0
+    // How much the sketch's faces are hatched with pen strokes, 0 (flat) to 1.
+    property real sketchHatch: 0
     // Text over the view: the theme's, or ink on the sketch's paper.
     readonly property color ink: sketch ? "#23262d" : theme.foreground
     // What only the screen shows (the selection, conflicts, the front's mark),
@@ -213,9 +215,12 @@ Item {
             readonly property real inkAmount: 1
             readonly property real mono: stage.sketchMono ? 1 : 0
             // By hand: how far its lines stray (px) and over how long they curve.
-            readonly property real hand: 3 * stage.sketchHand * (0.6 + 0.4 * stage.sketchHand) * Math.max(1, Screen.devicePixelRatio)
+            readonly property real hand: 1.2 * stage.sketchHand * (0.8 + 0.2 * stage.sketchHand) * Math.max(1, Screen.devicePixelRatio)
             readonly property real handAmount: stage.sketchHand
             readonly property real handWave: 220 * Math.max(1, Screen.devicePixelRatio)
+            // The hatching, and how far apart its strokes are (px).
+            readonly property real hatch: stage.sketchHatch
+            readonly property real hatchGap: 3.5 * Math.max(1, Screen.devicePixelRatio)
             // The detail: how small a change of shade or slope is inked, from
             // outlines only (3) to the finest creases (0.3), evenly along the slider.
             readonly property real crease: 3 * Math.pow(0.3 / 3, (Math.max(0.5, Math.min(4, stage.sketchStrength)) - 0.5) / 3.5)
@@ -1045,6 +1050,8 @@ Item {
                 readonly property real hand: sketchEffect.hand * stage.shotSize.height / Math.max(1, view.height)
                 readonly property real handWave: sketchEffect.handWave * stage.shotSize.height / Math.max(1, view.height)
                 readonly property real handAmount: sketchEffect.handAmount
+                readonly property real hatch: sketchEffect.hatch
+                readonly property real hatchGap: sketchEffect.hatchGap * stage.shotSize.height / Math.max(1, view.height)
                 readonly property real lineWidth: sketchEffect.lineWidth * stage.shotSize.height / Math.max(1, view.height)
                 passes: Pass {
                     shaders: Shader {

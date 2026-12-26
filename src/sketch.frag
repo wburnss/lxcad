@@ -67,9 +67,74 @@ float sketchNoise(vec2 p)
 // How far a hand-drawn line strays at uv (in uv), `seed` another stroke.
 vec2 sketchStray(vec2 uv, float seed)
 {
-    vec2 p = uv * INPUT_SIZE / max(handWave, 1.0) + vec2(seed * 7.13, seed * 3.71);
+    // Over a longer way than the pressure changes: a straight line stays one.
+    vec2 p = uv * INPUT_SIZE / max(handWave * 1.8, 1.0) + vec2(seed * 7.13, seed * 3.71);
     vec2 n = vec2(sketchNoise(p), sketchNoise(p + vec2(19.7, 41.3))) - 0.5;
     return n * 2.0 * hand / INPUT_SIZE;
+}
+
+// Where the point seen at uv is in the scene.
+vec3 sketchWorld(vec2 uv)
+{
+    float d = texture(DEPTH_TEXTURE, uv).r;
+    float z = NEAR_CLIP_VALUE < 0.0 ? 2.0 * d - 1.0 : d;
+    vec2 xy = uv * 2.0 - 1.0;
+    if (NDC_Y_UP < 0.0)
+        xy.y = -xy.y;
+    vec4 v = INVERSE_PROJECTION_MATRIX * vec4(xy, z, 1.0);
+    return (inverse(VIEW_MATRIX) * (v / v.w)).xyz;
+}
+
+// The angle a face is hatched at: one for what lies flat, one for what faces
+// the audience, one for what faces the sides, so a solid's faces tell apart.
+float sketchHatchAngle(vec2 uv)
+{
+    // Over a few pixels, on the side where the depth changes least: across an
+    // outline the difference is not this face's.
+    vec2 px = 2.0 * max(1.0, hatchGap / 8.0) / INPUT_SIZE;
+    float d = sketchDistance(uv);
+    float sx = abs(sketchDistance(uv + vec2(px.x, 0.0)) - d) < abs(sketchDistance(uv - vec2(px.x, 0.0)) - d) ? 1.0 : -1.0;
+    float sy = abs(sketchDistance(uv + vec2(0.0, px.y)) - d) < abs(sketchDistance(uv - vec2(0.0, px.y)) - d) ? 1.0 : -1.0;
+    vec3 p = sketchWorld(uv);
+    vec3 n = abs(cross(sketchWorld(uv + vec2(sx * px.x, 0.0)) - p, sketchWorld(uv + vec2(0.0, sy * px.y)) - p));
+    if (n.y > max(n.x, n.z))
+        return 0.21;
+    return n.x > n.z ? 1.13 : 0.75;
+}
+
+// Pen strokes side by side at `angle`, `tone` (0 to 1) how heavy: 0 none.
+float sketchStrokes(vec2 at, float angle, float tone, float seed)
+{
+    if (tone <= 0.0)
+        return 0.0;
+    vec2 along = vec2(cos(angle), -sin(angle));
+    float u = dot(at, along) / hatchGap;
+    float v = dot(at, vec2(-along.y, along.x)) / hatchGap;
+    // None quite straight, nor quite as far from the next: more so by hand.
+    float loose = 0.2 + 0.15 * min(handAmount, 2.0);
+    v += (sketchNoise(vec2(u * 0.05, v * 0.15) + seed) - 0.5) * 2.0 * loose;
+    float row = floor(v);
+    float off = (sketchHash(vec2(row, seed)) - 0.5) * 0.5 * loose;
+    // Each row in strokes of its own length, the pen lifted between them.
+    float reach = 14.0 + 16.0 * sketchHash(vec2(row, seed + 3.0));
+    float t = u / reach + sketchHash(vec2(row, seed + 7.0));
+    float part = fract(t);
+    float ends = smoothstep(0.0, 0.05, part) * (1.0 - smoothstep(0.8, 0.97, part));
+    float press = mix(0.65, 1.0, sketchHash(vec2(row, floor(t) + seed)));
+    // Its width follows the tone, thinning towards the end.
+    float halfWidth = hatchGap * mix(0.05, 0.17, tone) * mix(0.6, 1.0, ends);
+    float away = abs(fract(v) - 0.5 - off) * hatchGap;
+    return (1.0 - smoothstep(halfWidth - 0.5, halfWidth + 0.6, away)) * ends * press * smoothstep(0.0, 0.15, tone);
+}
+
+// The hatching at uv for a face this dark: one way, then crossed, then a third time.
+float sketchHatch(vec2 uv, float dark)
+{
+    vec2 at = uv * INPUT_SIZE;
+    float angle = sketchHatchAngle(uv);
+    float strokes = sketchStrokes(at, angle, clamp((dark - 0.12) / 0.6, 0.0, 1.0), 1.0);
+    strokes = max(strokes, sketchStrokes(at, angle + 1.25, clamp((dark - 0.58) / 0.5, 0.0, 1.0), 23.0));
+    return max(strokes, sketchStrokes(at, angle + 0.6, clamp((dark - 0.82) / 0.4, 0.0, 1.0), 57.0));
 }
 
 void MAIN()
@@ -136,5 +201,14 @@ void MAIN()
     vec3 washed = mix(paper.rgb, rich, keep) * mix(0.62, 1.0, s);
     // Black and white: each face its lightness.
     washed = mix(washed, vec3(dot(washed, vec3(0.299, 0.587, 0.114))), mono);
+    // Hatched: the faces paler, their tone told by pen strokes instead, in ink
+    // on greys and in a deeper shade of their own on colors. Not the paper.
+    if (hatch > 0.0 && texture(DEPTH_TEXTURE, uv).r < 0.99999) {
+        float tone = dot(washed, vec3(0.299, 0.587, 0.114));
+        vec3 pen = mix(ink.rgb, washed * 0.45, smoothstep(0.08, 0.35, saturation) * (1.0 - mono));
+        float strokes = sketchHatch(uv, 1.0 - tone);
+        washed = mix(washed, paper.rgb, 0.6 * hatch);
+        washed = mix(washed, pen, strokes * 0.75 * hatch);
+    }
     FRAGCOLOR = vec4(mix(washed, ink.rgb, edge * inkAmount), 1.0);
 }

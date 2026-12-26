@@ -89,6 +89,30 @@ ApplicationWindow {
                 onToggled: win.sketchMono = checked
             }
         }
+        RowLayout {
+            Layout.alignment: Qt.AlignRight
+            spacing: 4
+            // Hatching: the faces' tone in pen strokes, from none (0) to all of it (1).
+            Label {
+                text: qsTr("Hatching")
+                font.pixelSize: 12
+                color: sketchDetail.textColor
+            }
+            Slider {
+                objectName: "sketchHatch"
+                Layout.preferredWidth: sketchDetail.sliderWidth * 0.6
+                from: 0
+                to: 1
+                stepSize: 0.1
+                snapMode: Slider.SnapAlways
+                value: win.sketchHatch
+                focusPolicy: Qt.NoFocus
+                onMoved: win.sketchHatch = Math.round(value * 10) / 10
+                ToolTip.visible: hovered || pressed
+                ToolTip.text: win.sketchHatch > 0 ? qsTr("Hatching %1").arg(win.sketchHatch.toLocaleString(Qt.locale(), "f", 1)) : qsTr("No hatching")
+                ToolTip.delay: 300
+            }
+        }
     }
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -168,6 +192,8 @@ ApplicationWindow {
     property bool sketchMono: false
     // How much the sketch looks drawn by hand, 0 to 2 (SketchDetail).
     property real sketchHand: 0
+    // How much the sketch's faces are hatched, 0 to 1 (SketchDetail).
+    property real sketchHatch: 0
     // Text over the 3D view: ink on the sketch's paper, else the theme's.
     readonly property color overInk: sketch3d ? "#23262d" : theme.foreground
     readonly property color overMuted: sketch3d ? "#6b6a66" : muted
@@ -2386,6 +2412,7 @@ ApplicationWindow {
                                     item.sketchStrength = Qt.binding(() => win.sketchStrength)
                                     item.sketchMono = Qt.binding(() => win.sketchMono)
                                     item.sketchHand = Qt.binding(() => win.sketchHand)
+                                    item.sketchHatch = Qt.binding(() => win.sketchHatch)
                                 }
                             }
                             HoverHandler { onHoveredChanged: if (hovered) win.activeView = "3d" }
@@ -2540,6 +2567,7 @@ ApplicationWindow {
                                 item.sketchStrength = Qt.binding(() => win.sketchStrength)
                                     item.sketchMono = Qt.binding(() => win.sketchMono)
                                     item.sketchHand = Qt.binding(() => win.sketchHand)
+                                    item.sketchHatch = Qt.binding(() => win.sketchHatch)
                                 item.rightReserve = Qt.binding(() => beamsRow.width + 10)
                                 item.aiming = Qt.binding(() => simPanel.aiming && backend.simulator.active)
                             }
